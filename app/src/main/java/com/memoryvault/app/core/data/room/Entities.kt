@@ -1,0 +1,61 @@
+package com.memoryvault.app.core.data.room
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "memories")
+data class MemoryEntity(
+    @PrimaryKey val id: String,
+    val filename: String,
+    val title: String,
+    val uploadDate: Long,
+    val modifiedDate: Long,
+    val mimeType: String,
+    val size: Long,
+    val tags: String,
+    val userNote: String,
+    val ocrText: String,
+    val extractedText: String,
+    val chunkIds: String,
+    val localPath: String,
+    val status: String,
+    val type: String,
+    val errorMessage: String,
+    val sourceUri: String = "",
+    val capturedDate: Long = 0L,
+)
+
+@Entity(tableName = "chunks")
+data class ChunkEntity(
+    @PrimaryKey val id: String,
+    val text: String,
+    val fileId: String,
+    val chunkIndex: Int,
+    val embeddingBlob: ByteArray? = null,
+)
+
+
+
+
+@Entity(tableName = "models")
+data class ModelEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String,
+    val ramRequirement: String,
+    val sizeBytes: Long,
+    val downloadUrl: String,
+    val status: String,
+    val isActive: Boolean,
+    val localPath: String,
+    val downloadProgress: Int,
+    val kind: String = "LLM",
+)
+
+@Entity(tableName = "indexed_folders")
+data class IndexedFolderEntity(
+    @PrimaryKey val uri: String,
+    val displayName: String,
+    val addedDate: Long,
+    val lastScanDate: Long,
+)

@@ -1,0 +1,87 @@
+package com.memoryvault.app.core.domain.model
+
+import java.util.UUID
+
+enum class MemoryStatus { PROCESSING, READY, ERROR }
+
+enum class MemoryType { IMAGE, PDF, TEXT, OTHER }
+
+data class MemoryItem(
+    val id: String = UUID.randomUUID().toString(),
+    val filename: String,
+    val title: String,
+    val uploadDate: Long = System.currentTimeMillis(),
+    val modifiedDate: Long = System.currentTimeMillis(),
+    val mimeType: String,
+    val size: Long,
+    val tags: List<String> = emptyList(),
+    val userNote: String = "",
+    val ocrText: String = "",
+    val extractedText: String = "",
+    val chunkIds: List<String> = emptyList(),
+    val localPath: String = "",
+    val status: MemoryStatus = MemoryStatus.PROCESSING,
+    val type: MemoryType = MemoryType.OTHER,
+    val errorMessage: String = "",
+    val sourceUri: String = "",
+    val capturedDate: Long = uploadDate,
+)
+
+data class Chunk(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val fileId: String,
+    val chunkIndex: Int,
+    val embedding: FloatArray? = null,
+)
+
+
+
+data class Source(
+    val fileId: String,
+    val filename: String,
+    val mimeType: String,
+    val snippet: String = "",
+    val score: Float = 0f,
+)
+
+data class ModelInfo(
+    val id: String,
+    val name: String,
+    val description: String,
+    val ramRequirement: String,
+    val sizeBytes: Long,
+    val downloadUrl: String,
+    val status: ModelStatus = ModelStatus.AVAILABLE,
+    val isActive: Boolean = false,
+    val localPath: String = "",
+    val downloadProgress: Int = 0,
+    val kind: ModelKind = ModelKind.LLM,
+    // Verified after download, before the file is trusted and loaded into the
+    // inference engine. Null means no pinned hash is available yet for this
+    // catalog entry, so the download is accepted unverified (same as today).
+    val expectedSha256: String? = null,
+)
+
+enum class ModelStatus { AVAILABLE, DOWNLOADING, DOWNLOADED }
+
+enum class ModelKind { LLM }
+
+data class RetrievalResult(
+    val chunks: List<Chunk>,
+    val sources: List<Source>,
+    val augmentedPrompt: String,
+)
+
+data class SearchResult(
+    val memoryItem: MemoryItem,
+    val score: Float,
+    val matchedSnippet: String = "",
+)
+
+data class IndexedFolder(
+    val uri: String,
+    val displayName: String,
+    val addedDate: Long = System.currentTimeMillis(),
+    val lastScanDate: Long = 0L,
+)

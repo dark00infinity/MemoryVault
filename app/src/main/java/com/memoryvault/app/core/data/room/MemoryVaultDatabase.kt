@@ -1,0 +1,26 @@
+package com.memoryvault.app.core.data.room
+
+import androidx.room.Database
+import androidx.room.RoomDatabase
+
+@Database(
+    entities = [
+        MemoryEntity::class,
+        ChunkEntity::class,
+        ModelEntity::class,
+        IndexedFolderEntity::class,
+    ],
+    version = 8,
+
+    exportSchema = true,
+)
+abstract class MemoryVaultDatabase : RoomDatabase() {
+    abstract fun memoryDao(): MemoryDao
+    abstract fun chunkDao(): ChunkDao
+    abstract fun modelDao(): ModelDao
+    abstract fun indexedFolderDao(): IndexedFolderDao
+
+    companion object {
+        const val DATABASE_NAME = "memoryvault.db"
+    }
+}

@@ -1,0 +1,153 @@
+package com.memoryvault.app.ml.storage
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.room.withTransaction
+import com.memoryvault.app.core.data.room.ChunkDao
+import com.memoryvault.app.core.data.room.MemoryVaultDatabase
+import com.memoryvault.app.core.data.room.toEntity
+import com.memoryvault.app.core.domain.model.MemoryStatus
+import com.memoryvault.app.core.domain.repository.FileStorageRepository
+import com.memoryvault.app.core.domain.repository.MemoryRepository
+import com.memoryvault.app.ml.ocr.OcrService
+import com.memoryvault.app.ml.rag.Chunker
+import com.memoryvault.app.ml.rag.EmbeddingService
+import com.memoryvault.app.ml.vector.VectorStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Orchestrates the full processing pipeline for an uploaded file:
+ * 1. Extract text (PDF text / image OCR / text file read)
+ * 2. Chunk the text
+ * 3. Generate embeddings for each chunk
+ * 4. Store chunks in Room and vectors in ObjectBox
+ * 5. Update the memory item status to READY
+ */
+@Singleton
+class FileProcessingService @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val database: MemoryVaultDatabase,
+    private val memoryRepository: MemoryRepository,
+    private val fileStorageRepository: FileStorageRepository,
+    private val chunkDao: ChunkDao,
+    private val ocrService: OcrService,
+    private val chunker: Chunker,
+    private val embeddingService: EmbeddingService,
+    private val vectorStore: VectorStore,
+) {
+    suspend fun processFile(memoryId: String) = withContext(Dispatchers.IO) {
+        val memory = memoryRepository.getMemoryById(memoryId) ?: return@withContext
+        try {
+            val file = File(memory.localPath)
+            if (!file.exists()) {
+                memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = "File not found"))
+                return@withContext
+            }
+
+            // Delete old chunks and vectors before re-processing (handles re-index after note save)
+            chunkDao.deleteChunksForFile(memoryId)
+            vectorStore.deleteByFileId(memoryId)
+
+            // Read file bytes through the storage repository (handles EncryptedFile decryption)
+            val fileBytes = runCatching { fileStorageRepository.readFile(memory.localPath) }.getOrDefault(ByteArray(0))
+
+
+            val extractedText = when (memory.type) {
+                com.memoryvault.app.core.domain.model.MemoryType.IMAGE -> {
+                    if (fileBytes.isNotEmpty()) {
+                        ocrService.recognizeText(fileBytes)
+                    } else {
+                        ""
+                    }
+                }
+                com.memoryvault.app.core.domain.model.MemoryType.PDF -> extractPdfText(file)
+                com.memoryvault.app.core.domain.model.MemoryType.TEXT -> {
+                    runCatching { fileStorageRepository.readFile(memory.localPath).decodeToString() }.getOrDefault("")
+                }
+                com.memoryvault.app.core.domain.model.MemoryType.OTHER -> ""
+            }
+
+            // Combine extracted text with user note for better retrieval
+            val combinedText = buildString {
+                if (extractedText.isNotBlank()) {
+                    append(extractedText)
+                }
+                if (memory.userNote.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append("User Note: ${memory.userNote}")
+                }
+            }
+
+            val chunks = chunker.chunk(combinedText, memoryId)
+            // Embedding generation is the slow part (ML inference) — do it before
+            // opening a transaction so the transaction only covers fast DB writes.
+            val embeddings = if (chunks.isNotEmpty()) embeddingService.embedBatch(chunks.map { it.text }) else emptyList()
+
+            val ocrText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) extractedText else ""
+            val finalExtractedText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) "" else extractedText
+
+            // Chunks, embeddings, and the READY status must land together — a crash
+            // partway through used to leave chunks/embeddings committed with the
+            // memory still stuck in PROCESSING (or vice versa).
+            database.withTransaction {
+                if (chunks.isNotEmpty()) {
+                    chunkDao.insertChunks(chunks.map { it.toEntity() })
+                    chunks.zip(embeddings).forEach { (chunk, embedding) ->
+                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding)
+                    }
+                }
+                memoryRepository.updateMemory(
+                    memory.copy(
+                        status = MemoryStatus.READY,
+                        ocrText = ocrText,
+                        extractedText = finalExtractedText,
+                        chunkIds = chunks.map { it.id },
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            // Roll back any chunks/embeddings already written this run so a failed
+            // file's content doesn't stay permanently searchable under an ERROR status.
+            chunkDao.deleteChunksForFile(memoryId)
+            vectorStore.deleteByFileId(memoryId)
+            memoryRepository.updateMemory(
+                memory.copy(status = MemoryStatus.ERROR, errorMessage = e.message ?: "Processing failed"),
+            )
+        }
+    }
+
+
+    private fun extractPdfText(file: File): String {
+        // PDF text extraction using Android's PdfRenderer is limited to rendering.
+        // For text extraction, a library like PDFBox-Android would be used.
+        // For now, returns empty string — the pipeline still works with user notes.
+        return ""
+    }
+
+    /** Quietly rebuilds embeddings after a model change; no-op when everything is already embedded. */
+    suspend fun reindexIfNeeded() = withContext(Dispatchers.IO) {
+        if (chunkDao.countUnembedded() > 0) reindexAll()
+    }
+
+    suspend fun reindexAll() = withContext(Dispatchers.IO) {
+        vectorStore.deleteAll()
+        chunkDao.deleteAllChunks()
+        // Re-process all ready memories
+        val allMemories = memoryRepository.getAllMemories().first()
+
+        for (memory in allMemories) {
+            if (memory.status == MemoryStatus.READY || memory.status == MemoryStatus.ERROR) {
+                processFile(memory.id)
+            }
+        }
+    }
+
+}
