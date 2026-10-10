@@ -1,0 +1,79 @@
+# MemoryVault
+
+An Android app that remembers things for you. Save photos, screenshots, files and short notes, then find them later by asking in plain language: *"was there an electricity bill last week?"* or *"who is my friend Aman?"*
+
+Everything is stored encrypted on your phone. There is no account, no cloud sync and no analytics.
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="22%" alt="Home" />
+  <img src="docs/screenshots/add.png" width="22%" alt="Add sheet" />
+  <img src="docs/screenshots/settings.png" width="22%" alt="Settings" />
+  <img src="docs/screenshots/about.png" width="22%" alt="About" />
+</p>
+
+## Features
+
+- **Ask or search.** One box does both: keyword search, and natural-language questions answered from your own saved items with sources.
+- **Reads your photos.** Text in photos and screenshots is extracted on-device (ML Kit OCR) so bills, receipts and notes become searchable.
+- **Add context.** After saving a photo you can attach a short note (for example, "he is my friend") that becomes part of what the search can find.
+- **Understands "last week".** Queries like "yesterday", "last week" or "this month" boost items captured in that period.
+- **Watched folders (optional).** Pick folders such as Screenshots or Downloads and new files are added automatically. Access uses Android's folder picker, so the app never asks for broad storage permission.
+- **App lock (optional).** Fingerprint or face unlock when opening the app.
+- **Works offline.** After the one-time AI download, nothing leaves the device.
+
+## How it works
+
+1. A file is copied into app-private storage, encrypted with `EncryptedFile` (AES-256-GCM, Android Keystore).
+2. Text is extracted (OCR for images), split into chunks, and each chunk is turned into an embedding with Google's MediaPipe text embedder. The embedder model ships inside the app, so there is nothing to download for search.
+3. Each embedding is also reduced to a 2048-bit binary sketch. A search ranks everything by Hamming distance (fast integer popcount), then re-ranks the shortlist with exact cosine similarity.
+4. Vector results are fused with keyword results (reciprocal rank fusion) and nudged by any date phrase in the question.
+5. For questions, the top passages go to an on-device language model (Gemma 4 E2B, GGUF) which writes the answer. Without the model, search still works and answers fall back to showing the best matching passage.
+
+## Requirements
+
+- Android 10 (API 29) or newer
+- 64-bit ARM device (arm64-v8a). The bundled AI engine has no 32-bit build.
+- About 6 GB of RAM recommended for the AI model, and about 3 GB of free storage for its download
+
+## Build
+
+Open the project in Android Studio (JDK 17+), or use Gradle:
+
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+```
+
+The repository does not include `gradle/wrapper/gradle-wrapper.jar`. If `./gradlew` fails to start, run `gradle wrapper` once with a locally installed Gradle, or just open the project in Android Studio.
+
+### Release signing
+
+Release builds are signed from a local, git-ignored `keystore.properties` in the project root:
+
+```properties
+storeFile=/path/to/your.keystore
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Without that file, `assembleRelease` produces an unsigned APK. Keep your keystore safe: losing it means you can no longer publish updates under the same app identity.
+
+## Project layout
+
+```
+app/src/main/java/com/memoryvault/app/
+  core/          data (Room, repositories, settings), domain models, theme
+  ml/            embeddings, vector search, retrieval, LLM, file processing, model download
+  feature_*/     screens and view models (home, upload, viewer, settings)
+  di/            Hilt modules
+```
+
+## Status and known limitations
+
+This is an early version. It builds and the unit tests pass, and the screens above were captured on an Android emulator, but it has not yet had real-device testing. In particular:
+
+- Loading Gemma 4 in the bundled llama.cpp engine has not been verified on a physical phone.
+- PDF text extraction is not implemented yet. PDFs are stored and can carry a note, but their contents are not searchable.
+- Model downloads are checked against a pinned SHA-256, but the model comes from a third-party Hugging Face repository.
+- Search quality with the bundled embedder has not been benchmarked against alternatives.
