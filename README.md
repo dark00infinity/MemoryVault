@@ -84,6 +84,8 @@ adb shell "am instrument -w -e class com.memoryvault.app.quality.EnglishQualityT
 
 Last result on the Gemma 4 E2B emulator build: 82 of 83 answers correct. The one miss gives the wifi name but leaves out the password.
 
+`HeldOutQualityTest` is the same kind of check on a second collection that the search was never tuned on: 26 new items among 150 look-alike invoices, receipts and appointments, and 89 differently worded questions (several phrasings per fact, typos, one-word queries, questions whose answer is not saved). Last result: retrieval put the right item in the top five for 75 of 79 answerable questions, and 77 of 89 answers were correct (87%). Direct lookups did well (50 of 52); the weak spots are questions whose answer is not saved (6 of 10: the model sometimes answers from a similar item), typos, and "due this week" style questions, which look at the saved date rather than the due date. The 99% on the first collection overstates real-world quality, so treat the held-out figure as the honest one.
+
 
 ### Design notes
 

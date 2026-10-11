@@ -42,7 +42,7 @@ import java.util.Calendar
 import java.util.Locale
 
 /** A fully wired copy of the app's search and answer path over the [Corpus], using the real engines. */
-class QualityHarness private constructor(val context: Context) {
+class QualityHarness private constructor(val context: Context, private val docs: List<Doc>) {
 
     lateinit var db: MemoryVaultDatabase
     lateinit var pipeline: RetrievalPipeline
@@ -72,7 +72,7 @@ class QualityHarness private constructor(val context: Context) {
         )
 
         val dir = File(context.cacheDir, "quality").apply { deleteRecursively(); mkdirs() }
-        for (doc in Corpus.docs) {
+        for (doc in docs) {
             val (bytes, mime, type) = when (doc.kind) {
                 Kind.TEXT -> Triple(doc.lines.joinToString("\n").toByteArray(), "text/plain", MemoryType.TEXT)
                 Kind.IMAGE -> Triple(png(doc.lines), "image/png", MemoryType.IMAGE)
@@ -146,7 +146,7 @@ class QualityHarness private constructor(val context: Context) {
     companion object {
         const val MODEL_ID = "gemma-4-e2b-it-q4km"
 
-        suspend fun create(context: Context): QualityHarness = QualityHarness(context).build()
+        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs): QualityHarness = QualityHarness(context, docs).build()
 
         /** Does [answer] satisfy [case]? Returns the reasons it does not (empty means it passes). */
         fun judge(case: Case, answer: String, notFoundMessage: String): List<String> {
