@@ -71,7 +71,19 @@ adb shell am instrument -w -e class com.memoryvault.app.DeviceMlTest \
     com.memoryvault.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The on-device language model itself is checked by hand on an emulator.
+### English quality suite
+
+`EnglishQualityTest` checks the whole path in English with the real model: a collection of 20 items (bills, PDFs, photos with notes, text files, one note that tries to give orders) and 83 questions in nine groups: direct lookups, questions that share no words with the item, day and period questions, date reasoning ("is my bill overdue"), yes/no, things that are not saved, messy phrasing, and hidden instructions. It needs the model downloaded on the device and takes about 45 seconds per question on an emulator.
+
+```bash
+adb shell am instrument -w -e class com.memoryvault.app.quality.EnglishQualityTest#answersAreCorrect \
+    -e categories lookup,semantic com.memoryvault.app.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.memoryvault.app.quality.EnglishQualityTest#retrievalFindsTheRightItem ...
+adb shell "am instrument -w -e class com.memoryvault.app.quality.EnglishQualityTest#explainOneQuestion -e explain 'where am I flying to' ..."
+```
+
+Last result on the Gemma 4 E2B emulator build: 82 of 83 answers correct. The one miss gives the wifi name but leaves out the password.
+
 
 ### Design notes
 
