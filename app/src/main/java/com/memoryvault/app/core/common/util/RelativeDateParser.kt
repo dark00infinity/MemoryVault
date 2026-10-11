@@ -45,6 +45,43 @@ class RelativeDateParser @Inject constructor() {
         return dayRange(now, daysAgo)
     }
 
+    /** A date found in free text: [start, end) are character offsets, [dayStartMillis] is local midnight. */
+    data class DatedSpan(val start: Int, val end: Int, val dayStartMillis: Long)
+
+    /**
+     * Finds explicit days such as "12 October 2026" or "oct 12" in document text. Without a
+     * year the occurrence nearest to now wins, so "due 30 November" read in October means this year.
+     */
+    fun findDates(text: String, nowMillis: Long = System.currentTimeMillis()): List<DatedSpan> {
+        val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val found = ArrayList<DatedSpan>()
+        fun add(m: MatchResult, day: String, monthName: String, year: String) {
+            val month = MONTHS[monthName.lowercase().take(3)] ?: return
+            val d = day.toInt()
+            val chosen = if (year.isNotEmpty()) {
+                dayAt(now, year.toInt(), month, d)
+            } else {
+                (-1..1).mapNotNull { dayAt(now, now.get(Calendar.YEAR) + it, month, d) }
+                    .minByOrNull { kotlin.math.abs(it.timeInMillis - nowMillis) }
+            } ?: return
+            found.add(DatedSpan(m.range.first, m.range.last + 1, chosen.timeInMillis))
+        }
+        DAY_MONTH_ANY.findAll(text).forEach { add(it, it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+        MONTH_DAY_ANY.findAll(text).forEach { add(it, it.groupValues[2], it.groupValues[1], it.groupValues[3]) }
+        // The two patterns can match the same text; keep the first of any overlapping pair.
+        val result = ArrayList<DatedSpan>()
+        for (span in found.sortedBy { it.start }) {
+            if (result.isEmpty() || span.start >= result.last().end) result.add(span)
+        }
+        return result
+    }
+
+    private fun dayAt(now: Calendar, year: Int, month: Int, day: Int): Calendar? =
+        (startOfDay(now)).apply {
+            isLenient = false
+            set(year, month, day)
+        }.let { c -> runCatching { c.timeInMillis; c }.getOrNull() }
+
     /** "12 oct", "oct 12th", "12 october 2025". Without a year, the latest such day not after now. */
     private fun explicitDayRange(now: Calendar, lower: String): LongRange? {
         val dayFirst = DAY_MONTH.find(lower)
@@ -55,11 +92,7 @@ class RelativeDateParser @Inject constructor() {
             else -> return null
         }
         val month = MONTHS[monthName.take(3)] ?: return null
-        val start = startOfDay(now)
-        fun candidate(y: Int): Calendar? = (start.clone() as Calendar).apply {
-            isLenient = false
-            set(y, month, day.toInt())
-        }.let { c -> runCatching { c.timeInMillis; c }.getOrNull() }
+        fun candidate(y: Int): Calendar? = dayAt(now, y, month, day.toInt())
 
         val chosen = if (year.isNotEmpty()) {
             candidate(year.toInt())
@@ -113,6 +146,8 @@ class RelativeDateParser @Inject constructor() {
                 "sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
         val DAY_MONTH = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($MONTH_NAMES)\b(?:,?\s+(\d{4}))?""")
         val MONTH_DAY = Regex("""\b($MONTH_NAMES)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""")
+        val DAY_MONTH_ANY = Regex(DAY_MONTH.pattern, RegexOption.IGNORE_CASE)
+        val MONTH_DAY_ANY = Regex(MONTH_DAY.pattern, RegexOption.IGNORE_CASE)
         val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
             .withIndex().associate { (i, m) -> m to i }
         val WEEKDAYS = mapOf(

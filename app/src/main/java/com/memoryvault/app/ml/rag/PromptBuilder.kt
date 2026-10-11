@@ -1,5 +1,6 @@
 package com.memoryvault.app.ml.rag
 
+import com.memoryvault.app.core.common.util.DateAnnotator
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.Source
@@ -12,10 +13,12 @@ import javax.inject.Singleton
 @Singleton
 class PromptBuilder @Inject constructor() {
 
+    private val dateAnnotator = DateAnnotator()
+
     // Kept short: every prompt token costs on-device prefill time.
     private val systemPrompt = """
         Answer the question using ONLY the context below, speaking to the user as "you".
-        You may compare dates in the context with today's date.
+        Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". A due date that is already in the past means overdue.
         If the context does not mention what is asked, reply exactly: "I couldn't find this information in your stored memories."
         Write plain text only: no markdown, no asterisks, no em dashes.
     """.trimIndent()
@@ -47,7 +50,7 @@ class PromptBuilder @Inject constructor() {
                         formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
                     }
                     append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
-                    append(chunk.text)
+                    append(dateAnnotator.annotate(chunk.text, nowMillis))
                     append("\n\n")
                 }
                 append("</context>\n\n")

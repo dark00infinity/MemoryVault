@@ -113,4 +113,11 @@ class PromptBuilderTest {
         )
         assertTrue(prompt.contains("Nothing was saved on 12 Oct 2025."))
     }
+
+    @Test
+    fun `dates in context are labelled relative to today`() {
+        val chunk = Chunk(id = "c1", text = "Due date: 12 October 2026", fileId = "f1", chunkIndex = 0)
+        val prompt = promptBuilder.buildPrompt("is it overdue", listOf(chunk), emptyList(), nowMillis = fixedNow)
+        assertTrue(prompt.contains("Due date: 12 October 2026 (tomorrow)"))
+    }
 }
