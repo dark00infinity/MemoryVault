@@ -5,11 +5,13 @@ An Android app that remembers things for you. Save photos, screenshots, files an
 Everything is stored encrypted on your phone. There is no account, no cloud sync and no analytics.
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="22%" alt="Home" />
-  <img src="docs/screenshots/add.png" width="22%" alt="Add sheet" />
-  <img src="docs/screenshots/settings.png" width="22%" alt="Settings" />
-  <img src="docs/screenshots/about.png" width="22%" alt="About" />
+  <img src="docs/screenshots/search.png" width="23%" alt="Search results for 'hotel'" />
+  <img src="docs/screenshots/answer-bill.png" width="23%" alt="Answer to 'electricity bill due date'" />
+  <img src="docs/screenshots/answer-friend.png" width="23%" alt="Answer to 'who is Aman'" />
+  <img src="docs/screenshots/answer-not-found.png" width="23%" alt="Answer when nothing matches" />
 </p>
+
+*Real queries on an emulator: search as you type, then Ask for an answer with sources, including a question the saved memories cannot answer.*
 
 ## Features
 
