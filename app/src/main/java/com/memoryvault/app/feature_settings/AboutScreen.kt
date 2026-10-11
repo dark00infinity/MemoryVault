@@ -9,9 +9,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.memoryvault.app.BuildConfig
+import com.memoryvault.app.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -19,10 +22,10 @@ fun AboutScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("About") },
+                title = { Text(stringResource(R.string.about)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
             )
@@ -43,7 +46,7 @@ fun AboutScreen(navController: NavController) {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                "MemoryVault",
+                stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -53,25 +56,33 @@ fun AboutScreen(navController: NavController) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text("Your offline memory assistant.", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(
+                        stringResource(R.string.about_tagline),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        "MemoryVault keeps your files, photos and notes on your phone and lets you find them by asking in plain language. Everything is stored encrypted on this device.",
+                        stringResource(R.string.about_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Key Features", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.about_features_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
-                    FeatureItem("Works offline after the one-time AI download")
-                    FeatureItem("Reads text in photos and screenshots")
-                    FeatureItem("Optional fingerprint / face lock")
-                    FeatureItem("No account, no analytics, no tracking")
+                    FeatureItem(stringResource(R.string.about_feature_offline))
+                    FeatureItem(stringResource(R.string.about_feature_ocr))
+                    FeatureItem(stringResource(R.string.about_feature_lock))
+                    FeatureItem(stringResource(R.string.about_feature_private))
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                "Version 1.0",
+                stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

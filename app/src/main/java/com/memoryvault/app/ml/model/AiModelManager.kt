@@ -1,6 +1,8 @@
 package com.memoryvault.app.ml.model
 
 import android.content.Context
+import com.memoryvault.app.core.common.error.UserFacingException
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.data.repository.ModelCatalog
 import com.memoryvault.app.core.domain.model.ModelStatus
@@ -28,7 +30,7 @@ sealed interface AiModelState {
     data object NotDownloaded : AiModelState
     data class Downloading(val progress: Int) : AiModelState
     data object Ready : AiModelState
-    data class Failed(val message: String) : AiModelState
+    data class Failed(val error: UserMessage, val detail: String? = null) : AiModelState
 }
 
 /**
@@ -68,16 +70,14 @@ class AiModelManager @Inject constructor(
 
     fun download() {
         if (downloadJob?.isActive == true || _state.value is AiModelState.Ready) return
-        DeviceSupport.message(DeviceSupport.evaluate(context))?.let {
+        DeviceSupport.errorFor(DeviceSupport.evaluate(context))?.let {
             _state.value = AiModelState.Failed(it)
             return
         }
         val existing = if (partFile.exists()) partFile.length() else 0L
         if (!DownloadPolicy.hasEnoughSpace(modelsDir.usableSpace, existing, model.sizeBytes)) {
             val needed = model.sizeBytes - existing + DownloadPolicy.SPACE_MARGIN_BYTES
-            _state.value = AiModelState.Failed(
-                "Not enough free storage. About ${DownloadPolicy.gbLabel(needed)} GB is needed.",
-            )
+            _state.value = AiModelState.Failed(UserMessage.DOWNLOAD_NO_SPACE, DownloadPolicy.gbLabel(needed))
             return
         }
         downloadJob = scope.launch {
@@ -88,7 +88,10 @@ class AiModelManager @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = AiModelState.Failed(e.message ?: "Download failed. Check your connection and try again.")
+                _state.value = when (e) {
+                    is UserFacingException -> AiModelState.Failed(e.kind, e.detail)
+                    else -> AiModelState.Failed(UserMessage.DOWNLOAD_FAILED)
+                }
             }
         }
     }
@@ -127,13 +130,14 @@ class AiModelManager @Inject constructor(
                 DownloadPolicy.Action.AlreadyComplete -> return // fully downloaded earlier; just verify
                 DownloadPolicy.Action.DiscardAndRetry -> {
                     partFile.delete()
-                    throw IllegalStateException("Download restarted, please try again")
+                    throw UserFacingException(UserMessage.DOWNLOAD_RESTARTED)
                 }
-                is DownloadPolicy.Action.Fail -> throw IllegalStateException(action.message)
+                is DownloadPolicy.Action.Fail ->
+                    throw UserFacingException(UserMessage.DOWNLOAD_HTTP_ERROR, action.httpCode.toString())
                 DownloadPolicy.Action.Resume -> true
                 DownloadPolicy.Action.StartOver -> false
             }
-            val body = response.body ?: throw IllegalStateException("Empty response")
+            val body = response.body ?: throw UserFacingException(UserMessage.DOWNLOAD_EMPTY)
             if (!resumed) existing = 0L
             val total = existing + body.contentLength()
 
@@ -156,7 +160,7 @@ class AiModelManager @Inject constructor(
                         }
                     }
                     if (body.contentLength() > 0 && written < total) {
-                        throw IllegalStateException("Download interrupted, tap Download to resume")
+                        throw UserFacingException(UserMessage.DOWNLOAD_INTERRUPTED)
                     }
                 }
             }
@@ -169,11 +173,11 @@ class AiModelManager @Inject constructor(
             val actual = DownloadPolicy.sha256Hex(partFile)
             if (!actual.equals(expected, ignoreCase = true)) {
                 partFile.delete()
-                throw IllegalStateException("The downloaded file failed its integrity check. Please try again.")
+                throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
             }
         }
         finalFile.delete()
-        if (!partFile.renameTo(finalFile)) throw IllegalStateException("Couldn't save the model file")
+        if (!partFile.renameTo(finalFile)) throw UserFacingException(UserMessage.MODEL_SAVE_FAILED)
 
         modelRepository.updateModel(
             model.copy(status = ModelStatus.DOWNLOADED, localPath = finalFile.absolutePath, downloadProgress = 100),

@@ -2,6 +2,8 @@ package com.memoryvault.app.ml.storage
 
 import android.content.Context
 import androidx.room.Room
+import com.memoryvault.app.core.common.error.UserFacingException
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
 import com.memoryvault.app.core.domain.model.MemoryItem
@@ -132,12 +134,12 @@ class FileProcessingServiceTest {
 
     @Test
     fun `a pdf that cannot be opened is an error with a readable message`() = runTest {
-        coEvery { pdf.extract(any()) } throws IllegalStateException("This PDF is password protected")
+        coEvery { pdf.extract(any()) } throws UserFacingException(UserMessage.PDF_PASSWORD_PROTECTED)
         val id = add(MemoryType.PDF, ByteArray(500))
         service.processFile(id)
         val m = status(id)
         assertEquals(MemoryStatus.ERROR, m.status)
-        assertEquals("This PDF is password protected", m.errorMessage)
+        assertEquals(UserMessage.PDF_PASSWORD_PROTECTED.name, m.errorMessage)
     }
 
     @Test
@@ -215,7 +217,7 @@ class FileProcessingServiceTest {
         service.processFile(id)
         val m = status(id)
         assertEquals(MemoryStatus.ERROR, m.status)
-        assertEquals("File not found", m.errorMessage)
+        assertEquals(UserMessage.FILE_NOT_FOUND.name, m.errorMessage)
     }
 
     @Test
@@ -226,7 +228,7 @@ class FileProcessingServiceTest {
         service.processFile(id)
         val m = status(id)
         assertEquals(MemoryStatus.ERROR, m.status)
-        assertEquals("Couldn't read the stored file", m.errorMessage)
+        assertEquals(UserMessage.FILE_UNREADABLE.name, m.errorMessage)
         assertEquals(0, db.chunkDao().getChunksForFile(id).size)
     }
 
@@ -255,7 +257,7 @@ class FileProcessingServiceTest {
         val id = add(MemoryType.IMAGE, ByteArray(10))
         service.processFile(id)
         assertEquals(MemoryStatus.ERROR, status(id).status)
-        assertEquals("ml kit unavailable", status(id).errorMessage)
+        assertEquals(UserMessage.PROCESSING_FAILED.name, status(id).errorMessage)
     }
 
     @Test

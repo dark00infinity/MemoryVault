@@ -1,61 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MemoryVault</string>
-    <string name="home_title">MemoryVault</string>
-    <string name="search_hint">Search your memories…</string>
-    <string name="upload_image">Upload Image</string>
-    <string name="upload_pdf">Upload PDF</string>
-    <string name="upload_file">Upload File</string>
-    <string name="add_note">Add Note</string>
-    <string name="note_hint">Attach a note to this memory (optional)…</string>
-    <string name="chat_hint">Ask about your memories…</string>
-    <string name="send">Send</string>
+
+    <!-- Shared -->
+    <string name="action_ok">OK</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_save">Save</string>
+    <string name="action_skip">Skip</string>
+    <string name="action_add">Add</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_download">Download</string>
+    <string name="action_try_again">Try again</string>
+    <string name="action_unlock">Unlock</string>
+    <string name="action_back">Back</string>
+    <string name="loading">Loading…</string>
     <string name="settings">Settings</string>
-    <string name="models">Models</string>
     <string name="about">About</string>
-    <string name="theme">Theme</string>
-    <string name="theme_light">Light</string>
-    <string name="theme_dark">Dark</string>
-    <string name="theme_system">System</string>
-    <string name="selected_model">Selected Model</string>
-    <string name="storage_used">Storage Used</string>
-    <string name="embeddings_count">Embeddings Count</string>
-    <string name="indexed_files">Indexed Files</string>
-    <string name="reindex_database">Re-index Database</string>
-    <string name="delete_all_memories">Delete All Memories</string>
-    <string name="export_database">Export Database</string>
-    <string name="import_database">Import Database</string>
-    <string name="biometric_lock">Biometric Lock</string>
-    <string name="download">Download</string>
-    <string name="delete">Delete</string>
-    <string name="activate">Activate</string>
-    <string name="active">Active</string>
-    <string name="downloaded">Downloaded</string>
-    <string name="downloading">Downloading</string>
-    <string name="available">Available</string>
-    <string name="processing">Processing…</string>
-    <string name="ready">Ready</string>
-    <string name="error">Error</string>
-    <string name="regenerate">Regenerate</string>
-    <string name="copy">Copy</string>
-    <string name="sources">Sources</string>
-    <string name="no_memories">No memories yet. Tap + to upload.</string>
-    <string name="no_results">No results found</string>
-    <string name="no_model_selected">No model selected</string>
-    <string name="model_not_downloaded">Model not downloaded</string>
-    <string name="generating">Generating…</string>
-    <string name="typing">Typing</string>
-    <string name="cancel">Cancel</string>
-    <string name="save">Save</string>
-    <string name="confirm">Confirm</string>
-    <string name="ram_requirement">RAM Requirement</string>
-    <string name="model_size">Model Size</string>
-    <string name="description">Description</string>
+    <string name="saved_on">Saved %1$s</string>
+
+    <!-- Home -->
+    <string name="search_placeholder">Search or ask your memories</string>
+    <string name="action_ask">Ask</string>
+    <string name="action_answering">Answering</string>
+    <string name="action_clear_answer">Clear answer</string>
+    <string name="answer_title">Answer</string>
+    <string name="answer_sources">Sources</string>
+    <string name="answer_searching">Searching memories…</string>
+    <string name="answer_writing">Writing answer…</string>
+    <string name="no_matching_memories">No matching memories</string>
+    <string name="no_matching_memories_hint">Ask from the same box or try different words</string>
+    <string name="no_memories_yet">No memories yet</string>
+    <string name="no_memories_yet_hint">Tap + to upload your first file</string>
     <string name="recent_uploads">Recent Uploads</string>
-    <string name="biometric_prompt_title">Unlock MemoryVault</string>
-    <string name="biometric_prompt_subtitle">Authenticate to access your memories</string>
-    <string name="biometric_prompt_negative">Cancel</string>
-    <string name="could_not_find">I couldn\'t find this information in your stored memories.</string>
+    <string name="uploading">Uploading…</string>
+    <string name="upload_failed_title">Upload Failed</string>
+    <string name="add_take_photo">Take a photo</string>
+    <string name="add_choose_file">Choose a photo or file</string>
+    <string name="cd_upload">Upload</string>
+    <string name="ai_banner_title">Get smart answers</string>
+    <string name="ai_banner_offer">Download the on-device AI once (%1$s GB, Wi-Fi recommended). Search already works without it.</string>
+    <string name="ai_downloading">Downloading… %1$d%%</string>
+    <string name="splash_tagline">Your offline memory assistant</string>
+
+    <!-- Answers -->
     <string name="answer_not_found">I couldn\'t find this information in your saved items.</string>
     <string name="answer_from_saved_items">From your saved items: %1$s</string>
-    <string name="answer_failed">The AI could not answer just now. Please try again.</string>
+
+    <!-- Settings -->
+    <string name="settings_ai_section">AI assistant</string>
+    <string name="ai_model_name">Gemma 4 E2B</string>
+    <string name="ai_ready">Ready, works offline</string>
+    <string name="ai_not_downloaded">Not downloaded (%1$s GB)</string>
+    <string name="settings_library_section">Library</string>
+    <string name="watched_folders">Watched folders</string>
+    <string name="watched_folders_hint">Automatically add screenshots, downloads and more</string>
+    <string name="settings_privacy_section">Privacy</string>
+    <string name="app_lock">App lock</string>
+    <string name="app_lock_hint">Ask for fingerprint or face to open</string>
+    <string name="settings_appearance_section">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_more_section">More</string>
+    <string name="delete_all_data">Delete all my data</string>
+    <string name="delete_all_title">Delete everything?</string>
+    <string name="delete_all_text">This permanently deletes all your files, notes and search data. It cannot be undone.</string>
+    <string name="remove_ai_title">Remove AI assistant?</string>
+    <string name="remove_ai_text">Frees about %1$s GB. Search keeps working and you can download it again anytime.</string>
+
+    <!-- Watched folders -->
+    <string name="folders_title">Auto-Index Folders</string>
+    <string name="folders_scan_now">Scan now</string>
+    <string name="folders_add">Add Folder</string>
+    <string name="folders_empty">No folders watched yet</string>
+    <string name="folders_empty_hint">Add a folder (Screenshots, Downloads, …) and new files there are read with on-device text recognition and made searchable automatically.</string>
+    <string name="folders_intro">Files added to these folders are read and made searchable in the background, with no need to open Upload.</string>
+    <string name="folders_last_scanned">Last scanned %1$s</string>
+    <string name="folders_not_scanned">Not scanned yet</string>
+
+    <!-- Add note -->
+    <string name="add_note_title">Add Note</string>
+    <string name="add_note_intro">Attach a note to help you find this later</string>
+    <string name="field_title">Title</string>
+    <string name="field_note">Note (optional)</string>
+    <string name="field_note_example">e.g. My car keys are inside this blue drawer.</string>
+    <string name="field_tags">Tags (comma separated)</string>
+    <string name="field_tags_example">e.g. car, keys, important</string>
+
+    <!-- Viewer -->
+    <string name="viewer_title">Viewer</string>
+    <string name="memory_not_found">Memory not found</string>
+    <string name="processing">Processing…</string>
+    <string name="action_reindex">Re-index</string>
+    <string name="delete_memory_title">Delete Memory?</string>
+    <string name="delete_memory_text">This will permanently delete this file and all its associated data.</string>
+    <string name="detail_title">Title</string>
+    <string name="detail_filename">Filename</string>
+    <string name="detail_type">Type</string>
+    <string name="detail_size">Size</string>
+    <string name="detail_saved">Saved</string>
+    <string name="detail_note">Note</string>
+    <string name="detail_tags">Tags</string>
+    <string name="detail_recognised_text">Recognised text</string>
+    <string name="detail_extracted_text">Extracted text</string>
+    <string name="detail_chunks">Search index</string>
+    <plurals name="chunks_indexed">
+        <item quantity="one">%1$d chunk indexed</item>
+        <item quantity="other">%1$d chunks indexed</item>
+    </plurals>
+
+    <!-- About -->
+    <string name="about_tagline">Your offline memory assistant.</string>
+    <string name="about_body">MemoryVault keeps your files, photos and notes on your phone and lets you find them by asking in plain language. Everything is stored encrypted on this device.</string>
+    <string name="about_features_title">Key Features</string>
+    <string name="about_feature_offline">Works offline after the one-time AI download</string>
+    <string name="about_feature_ocr">Reads text in photos, screenshots and PDFs</string>
+    <string name="about_feature_lock">Optional fingerprint / face lock</string>
+    <string name="about_feature_private">No account, no analytics, no tracking</string>
+    <string name="about_version">Version %1$s</string>
+
+    <!-- App lock -->
+    <string name="lock_title">MemoryVault is locked</string>
+    <string name="biometric_prompt_title">Unlock MemoryVault</string>
+    <string name="biometric_prompt_subtitle">Authenticate to open your vault</string>
+
+    <!-- Errors -->
+    <string name="error_file_not_found">File not found</string>
+    <string name="error_file_unreadable">Couldn\'t read the stored file</string>
+    <string name="error_pdf_password">This PDF is password protected</string>
+    <string name="error_pdf_unreadable">This PDF could not be opened</string>
+    <string name="error_processing_failed">Processing failed</string>
+    <string name="error_upload_failed">The file could not be added. Please try again.</string>
+    <string name="error_answer_failed">The AI could not answer just now. Please try again.</string>
+    <string name="error_download_failed">Download failed. Check your connection and try again.</string>
+    <string name="error_download_http">Download failed (HTTP %1$s)</string>
+    <string name="error_download_restarted">Download restarted, please try again</string>
+    <string name="error_download_interrupted">Download interrupted, tap Download to resume</string>
+    <string name="error_download_empty">The server sent an empty response</string>
+    <string name="error_download_corrupt">The downloaded file failed its integrity check. Please try again.</string>
+    <string name="error_download_no_space">Not enough free storage. About %1$s GB is needed.</string>
+    <string name="error_model_save">Couldn\'t save the model file</string>
+    <string name="error_device_memory">This phone doesn\'t have enough memory for the on-device AI. Search still works.</string>
+    <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
 </resources>

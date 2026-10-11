@@ -11,15 +11,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.memoryvault.app.R
 import com.memoryvault.app.core.common.navigation.Route
+import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.ml.model.AiModelState
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,10 +36,10 @@ fun SettingsScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(stringResource(R.string.settings)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
             )
@@ -50,7 +52,7 @@ fun SettingsScreen(navController: NavController) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { SectionHeader("AI assistant") }
+            item { SectionHeader(stringResource(R.string.settings_ai_section)) }
             item {
                 AiAssistantCard(
                     state = aiState,
@@ -60,42 +62,42 @@ fun SettingsScreen(navController: NavController) {
                 )
             }
 
-            item { SectionHeader("Library") }
+            item { SectionHeader(stringResource(R.string.settings_library_section)) }
             item {
                 SettingsRow(
                     icon = Icons.Filled.FolderSpecial,
-                    title = "Watched folders",
-                    subtitle = "Automatically add screenshots, downloads and more",
+                    title = stringResource(R.string.watched_folders),
+                    subtitle = stringResource(R.string.watched_folders_hint),
                     onClick = { navController.navigate(Route.IndexedFolders.route) },
                 )
             }
 
-            item { SectionHeader("Privacy") }
+            item { SectionHeader(stringResource(R.string.settings_privacy_section)) }
             item {
                 SwitchRow(
                     icon = Icons.Filled.Fingerprint,
-                    title = "App lock",
-                    subtitle = "Ask for fingerprint or face to open",
+                    title = stringResource(R.string.app_lock),
+                    subtitle = stringResource(R.string.app_lock_hint),
                     checked = biometricEnabled,
                     onCheckedChange = viewModel::setBiometricEnabled,
                 )
             }
 
-            item { SectionHeader("Appearance") }
+            item { SectionHeader(stringResource(R.string.settings_appearance_section)) }
             item { ThemeChips(current = themeMode, onSelected = viewModel::setThemeMode) }
 
-            item { SectionHeader("More") }
+            item { SectionHeader(stringResource(R.string.settings_more_section)) }
             item {
                 SettingsRow(
                     icon = Icons.Filled.Info,
-                    title = "About",
+                    title = stringResource(R.string.about),
                     onClick = { navController.navigate(Route.About.route) },
                 )
             }
             item {
                 SettingsRow(
                     icon = Icons.Filled.DeleteForever,
-                    title = "Delete all my data",
+                    title = stringResource(R.string.delete_all_data),
                     onClick = { showDeleteDialog = true },
                     isDestructive = true,
                 )
@@ -106,8 +108,8 @@ fun SettingsScreen(navController: NavController) {
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete everything?") },
-            text = { Text("This permanently deletes all your files, notes and search data. It cannot be undone.") },
+            title = { Text(stringResource(R.string.delete_all_title)) },
+            text = { Text(stringResource(R.string.delete_all_text)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -115,29 +117,27 @@ fun SettingsScreen(navController: NavController) {
                         showDeleteDialog = false
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.action_delete)) }
             },
-            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 
     if (showRemoveAiDialog) {
         AlertDialog(
             onDismissRequest = { showRemoveAiDialog = false },
-            title = { Text("Remove AI assistant?") },
-            text = { Text("Frees about ${gbLabel(viewModel.aiModelSizeBytes)} GB. Search keeps working and you can download it again anytime.") },
+            title = { Text(stringResource(R.string.remove_ai_title)) },
+            text = { Text(stringResource(R.string.remove_ai_text, PlatformFormats.gigabytes(viewModel.aiModelSizeBytes))) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.removeAiModel()
                     showRemoveAiDialog = false
-                }) { Text("Remove") }
+                }) { Text(stringResource(R.string.action_remove)) }
             },
-            dismissButton = { TextButton(onClick = { showRemoveAiDialog = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showRemoveAiDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
-
-private fun gbLabel(bytes: Long) = String.format(Locale.getDefault(), "%.1f", bytes / 1_073_741_824.0)
 
 @Composable
 private fun AiAssistantCard(
@@ -152,13 +152,13 @@ private fun AiAssistantCard(
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Gemma 4 E2B", style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.ai_model_name), style = MaterialTheme.typography.bodyLarge)
                     Text(
                         when (state) {
-                            AiModelState.Ready -> "Ready, works offline"
-                            AiModelState.NotDownloaded -> "Not downloaded (${gbLabel(sizeBytes)} GB)"
-                            is AiModelState.Downloading -> "Downloading... ${state.progress}%"
-                            is AiModelState.Failed -> state.message
+                            AiModelState.Ready -> stringResource(R.string.ai_ready)
+                            AiModelState.NotDownloaded -> stringResource(R.string.ai_not_downloaded, PlatformFormats.gigabytes(sizeBytes))
+                            is AiModelState.Downloading -> stringResource(R.string.ai_downloading, state.progress)
+                            is AiModelState.Failed -> stringResource(state.error.res, state.detail.orEmpty())
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (state is AiModelState.Failed) MaterialTheme.colorScheme.error
@@ -170,9 +170,11 @@ private fun AiAssistantCard(
                 is AiModelState.Downloading ->
                     LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                 AiModelState.Ready ->
-                    OutlinedButton(onClick = onRemove) { Text("Remove") }
+                    OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
                 else ->
-                    Button(onClick = onDownload) { Text(if (state is AiModelState.Failed) "Try again" else "Download") }
+                    Button(onClick = onDownload) {
+                        Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))
+                    }
             }
         }
     }
@@ -185,10 +187,16 @@ private fun ThemeChips(current: ThemeMode, onSelected: (ThemeMode) -> Unit) {
             FilterChip(
                 selected = current == mode,
                 onClick = { onSelected(mode) },
-                label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                label = { Text(stringResource(themeLabel(mode))) },
             )
         }
     }
+}
+
+private fun themeLabel(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.SYSTEM -> R.string.theme_system
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
 }
 
 @Composable

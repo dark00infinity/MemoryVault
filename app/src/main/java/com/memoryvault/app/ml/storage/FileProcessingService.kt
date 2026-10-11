@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.room.withTransaction
+import com.memoryvault.app.core.common.error.UserFacingException
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
 import com.memoryvault.app.core.data.room.toEntity
@@ -51,7 +53,7 @@ class FileProcessingService @Inject constructor(
         try {
             val file = File(memory.localPath)
             if (!file.exists()) {
-                memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = "File not found"))
+                memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = UserMessage.FILE_NOT_FOUND.name))
                 return@withContext
             }
 
@@ -67,7 +69,7 @@ class FileProcessingService @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                throw IllegalStateException("Couldn't read the stored file", e)
+                throw UserFacingException(UserMessage.FILE_UNREADABLE, cause = e)
             }
 
             val extractedText = when (memory.type) {
@@ -131,7 +133,10 @@ class FileProcessingService @Inject constructor(
             chunkDao.deleteChunksForFile(memoryId)
             vectorStore.deleteByFileId(memoryId)
             memoryRepository.updateMemory(
-                memory.copy(status = MemoryStatus.ERROR, errorMessage = e.message ?: "Processing failed"),
+                memory.copy(
+                    status = MemoryStatus.ERROR,
+                    errorMessage = ((e as? UserFacingException)?.kind ?: UserMessage.PROCESSING_FAILED).name,
+                ),
             )
         }
     }

@@ -22,7 +22,7 @@ object DownloadPolicy {
         /** The partial file is unusable (longer than the model, or the server disagrees). */
         data object DiscardAndRetry : Action
 
-        data class Fail(val message: String) : Action
+        data class Fail(val httpCode: Int) : Action
     }
 
     fun actionFor(httpCode: Int, existingBytes: Long, expectedBytes: Long): Action = when {
@@ -31,7 +31,7 @@ object DownloadPolicy {
             else Action.DiscardAndRetry
         httpCode == 206 -> Action.Resume
         httpCode == 200 -> Action.StartOver
-        else -> Action.Fail("Download failed (HTTP $httpCode)")
+        else -> Action.Fail(httpCode)
     }
 
     fun hasEnoughSpace(usableBytes: Long, existingBytes: Long, expectedBytes: Long): Boolean {

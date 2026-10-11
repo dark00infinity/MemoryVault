@@ -52,14 +52,31 @@ The repository does not include `gradle/wrapper/gradle-wrapper.jar`. If `./gradl
 
 ## Testing
 
-`./gradlew :app:testDebugUnitTest` runs about 370 unit and integration tests in under a minute, with no device needed:
+`./gradlew :app:testDebugUnitTest` runs about 445 unit and integration tests in under a minute, with no device needed:
 
-- **Pure logic**: date parsing (daylight saving, time zones, leap days, year boundaries), keyword extraction, rank fusion and context selection, chunking (emoji, no-separator text, 1 MB input), answer clean-up, prompt building, download resume and integrity rules, device support, file-name safety, folder-scan policy.
+- **Pure logic**: date handling (daylight saving, time zones, leap days, year boundaries, English, French and Hindi), word weighting, rank fusion and context selection, chunking (emoji, no-separator text, 1 MB input), answer clean-up and no-answer detection, prompt building, download resume and integrity rules, device support, file-name safety, folder-scan policy.
 - **Vector search**: the real `VectorStore` and `RandomProjection` with thousands of vectors, recall and speed checks, cache invalidation, corrupt data and concurrent inserts.
 - **Database and pipeline** (Robolectric, real Room): date-range queries, uniqueness, SQL-injection and wildcard input, deletes, the full file-processing pipeline including failures, cancellation and re-indexing, and the full retrieval pipeline including date questions.
 - **View model**: asking, streaming, failures, cancellation, stale searches.
 
-The on-device model, OCR and the real embedder are not unit tested; they were exercised on an emulator (see below).
+Robolectric needs JDK 17 or 21.
+
+`DeviceMlTest` (12 tests) runs on a device or emulator against the real engines that unit tests cannot reach: ML Kit text recognition, Android's PDF renderer, the bundled embedder, and the whole search path, including questions that share no words with the stored text. Run it without losing the app's data (Gradle's `connectedAndroidTest` uninstalls the app afterwards, which would delete a downloaded model):
+
+```bash
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e class com.memoryvault.app.DeviceMlTest \
+    com.memoryvault.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The on-device language model itself is checked by hand on an emulator.
+
+### Design notes
+
+- No hand-written word lists or regular expressions decide meaning. Which words of a question matter is learned from your own stored text (rare words count more). Dates come from the phone's locale data: relative phrases ("yesterday", "last friday", "3 days ago") from ICU, month names and numeric date order from `java.time`, in every language set on the phone plus English. Dates, sizes and "x minutes ago" are formatted by the platform.
+- Everything the app tells the user is a string resource (`UserMessage` codes for errors), so it can be translated.
 
 A release build is shrunk with R8. To run a release build on an x86_64 emulator, include that ABI:
 `./gradlew :app:assembleRelease -Pabis=arm64-v8a,x86_64`. Real devices need only the default (arm64-v8a).

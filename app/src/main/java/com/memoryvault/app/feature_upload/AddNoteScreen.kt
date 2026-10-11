@@ -6,16 +6,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.memoryvault.app.R
 import com.memoryvault.app.core.common.navigation.Route
+import com.memoryvault.app.core.common.ui.memoryTypeIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,10 +37,10 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add Note") },
+                title = { Text(stringResource(R.string.add_note_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
             )
@@ -58,15 +61,10 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = when (memory.type) {
-                                com.memoryvault.app.core.domain.model.MemoryType.IMAGE -> Icons.Filled.Image
-                                com.memoryvault.app.core.domain.model.MemoryType.PDF -> Icons.Filled.PictureAsPdf
-                                com.memoryvault.app.core.domain.model.MemoryType.TEXT -> Icons.Filled.Description
-                                com.memoryvault.app.core.domain.model.MemoryType.OTHER -> Icons.Filled.InsertDriveFile
-                            },
+                            imageVector = memoryTypeIcon(memory.type),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                         )
@@ -81,7 +79,7 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
             }
 
             Text(
-                "Attach a note to help you find this later",
+                stringResource(R.string.add_note_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -89,7 +87,7 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
             OutlinedTextField(
                 value = uiState.title,
                 onValueChange = viewModel::onTitleChange,
-                label = { Text("Title") },
+                label = { Text(stringResource(R.string.field_title)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 singleLine = true,
@@ -98,22 +96,22 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
             OutlinedTextField(
                 value = uiState.note,
                 onValueChange = viewModel::onNoteChange,
-                label = { Text("Note (optional)") },
+                label = { Text(stringResource(R.string.field_note)) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 120.dp),
                 shape = RoundedCornerShape(16.dp),
-                placeholder = { Text("e.g. My car keys are inside this blue drawer.") },
+                placeholder = { Text(stringResource(R.string.field_note_example)) },
             )
 
             OutlinedTextField(
                 value = uiState.tags,
                 onValueChange = viewModel::onTagsChange,
-                label = { Text("Tags (comma separated)") },
+                label = { Text(stringResource(R.string.field_tags)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
                 singleLine = true,
-                placeholder = { Text("e.g. car, keys, important") },
+                placeholder = { Text(stringResource(R.string.field_tags_example)) },
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -126,7 +124,7 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                     onClick = { viewModel.skip() },
                     modifier = Modifier.weight(1f).height(52.dp),
                     shape = RoundedCornerShape(28.dp),
-                ) { Text("Skip") }
+                ) { Text(stringResource(R.string.action_skip)) }
                 Button(
                     onClick = { viewModel.save() },
                     modifier = Modifier.weight(1f).height(52.dp),
@@ -136,7 +134,7 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                     if (uiState.isSaving) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Save")
+                        Text(stringResource(R.string.action_save))
                     }
                 }
             }

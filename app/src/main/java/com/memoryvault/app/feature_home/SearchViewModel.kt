@@ -2,6 +2,7 @@ package com.memoryvault.app.feature_home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.domain.model.Source
 import com.memoryvault.app.core.domain.model.SearchResult
 import com.memoryvault.app.core.domain.usecase.SearchMemoriesUseCase
@@ -25,7 +26,7 @@ data class SearchUiState(
     val isRetrievingAnswer: Boolean = false,
     val quickAnswer: String = "",
     val answerSources: List<Source> = emptyList(),
-    val answerError: String? = null,
+    val answerError: UserMessage? = null,
 )
 
 @HiltViewModel
@@ -121,7 +122,7 @@ class SearchViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isAnswering = false,
                     isRetrievingAnswer = false,
-                    answerError = e.message ?: "Unable to answer right now",
+                    answerError = UserMessage.ANSWER_FAILED,
                 )
             }
         }

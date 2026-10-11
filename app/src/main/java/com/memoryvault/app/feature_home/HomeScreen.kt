@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -23,16 +24,17 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.memoryvault.app.R
 import com.memoryvault.app.core.common.navigation.Route
 import com.memoryvault.app.core.common.ui.EmptyState
+import com.memoryvault.app.core.common.ui.PlatformFormats
+import com.memoryvault.app.core.common.ui.memoryTypeIcon
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.model.Source
 import com.memoryvault.app.feature_upload.UploadViewModel
 import com.memoryvault.app.ml.model.AiModelState
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,14 +102,14 @@ fun HomeScreen(navController: NavController) {
             TopAppBar(
                 title = {
                     Text(
-                        "MemoryVault",
+                        stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                     )
                 },
                 actions = {
                     IconButton(onClick = { navController.navigate(Route.Settings.route) }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
                     }
                 },
             )
@@ -115,8 +117,8 @@ fun HomeScreen(navController: NavController) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { showUploadMenu = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = "Upload") },
-                text = { Text("Add") },
+                icon = { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_upload)) },
+                text = { Text(stringResource(R.string.action_add)) },
             )
         },
     ) { paddingValues ->
@@ -131,12 +133,12 @@ fun HomeScreen(navController: NavController) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text("Search or ask your memories") },
+                placeholder = { Text(stringResource(R.string.search_placeholder)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchUiState.query.isNotEmpty()) {
                         IconButton(onClick = { searchViewModel.onQueryChange("") }) {
-                            Icon(Icons.Filled.Clear, contentDescription = "Clear")
+                            Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.action_clear))
                         }
                     }
                 },
@@ -160,11 +162,11 @@ fun HomeScreen(navController: NavController) {
                     ) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (searchUiState.isAnswering) "Answering" else "Ask")
+                        Text(stringResource(if (searchUiState.isAnswering) R.string.action_answering else R.string.action_ask))
                     }
                     if (searchUiState.quickAnswer.isNotBlank() || searchUiState.answerError != null || searchUiState.isAnswering) {
                         TextButton(onClick = searchViewModel::clearAnswer) {
-                            Text("Clear answer")
+                            Text(stringResource(R.string.action_clear_answer))
                         }
                     }
                 }
@@ -184,8 +186,8 @@ fun HomeScreen(navController: NavController) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 } else if (searchUiState.results.isEmpty() && searchUiState.query.length >= 2) {
                     EmptyState(
-                        title = "No matching memories",
-                        subtitle = "Ask from the same box or try different words",
+                        title = stringResource(R.string.no_matching_memories),
+                        subtitle = stringResource(R.string.no_matching_memories_hint),
                     )
                 } else {
                     LazyColumn(
@@ -221,20 +223,20 @@ fun HomeScreen(navController: NavController) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("Uploading...", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.uploading), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
 
                 if (recentMemories.isEmpty() && !uploadState.isUploading) {
                     EmptyState(
-                        title = "No memories yet",
-                        subtitle = "Tap + to upload your first file",
+                        title = stringResource(R.string.no_memories_yet),
+                        subtitle = stringResource(R.string.no_memories_yet_hint),
                         icon = { Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(48.dp)) },
                     )
                 } else if (recentMemories.isNotEmpty()) {
                     Text(
-                        text = "Recent Uploads",
+                        text = stringResource(R.string.recent_uploads),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -260,11 +262,11 @@ fun HomeScreen(navController: NavController) {
     if (showUploadMenu) {
         ModalBottomSheet(onDismissRequest = { showUploadMenu = false }) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                UploadOption("Take a photo", Icons.Filled.CameraAlt) {
+                UploadOption(stringResource(R.string.add_take_photo), Icons.Filled.CameraAlt) {
                     showUploadMenu = false
                     takePhoto()
                 }
-                UploadOption("Choose a photo or file", Icons.Filled.AttachFile) {
+                UploadOption(stringResource(R.string.add_choose_file), Icons.Filled.AttachFile) {
                     showUploadMenu = false
                     filePicker.launch("*/*")
                 }
@@ -275,10 +277,10 @@ fun HomeScreen(navController: NavController) {
     if (uploadState.error != null) {
         AlertDialog(
             onDismissRequest = { uploadViewModel.resetState() },
-            title = { Text("Upload Failed") },
-            text = { Text(uploadState.error!!) },
+            title = { Text(stringResource(R.string.upload_failed_title)) },
+            text = { Text(stringResource(uploadState.error!!.res, "")) },
             confirmButton = {
-                TextButton(onClick = { uploadViewModel.resetState() }) { Text("OK") }
+                TextButton(onClick = { uploadViewModel.resetState() }) { Text(stringResource(R.string.action_ok)) }
             },
         )
     }
@@ -301,7 +303,7 @@ private fun AiModelBanner(
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    "Get smart answers",
+                    stringResource(R.string.ai_banner_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -311,21 +313,20 @@ private fun AiModelBanner(
                 is AiModelState.Downloading -> {
                     LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "Downloading� ${state.progress}%",
+                        stringResource(R.string.ai_downloading, state.progress),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
                 else -> {
-                    val gb = String.format(Locale.getDefault(), "%.1f", sizeBytes / 1_073_741_824.0)
                     Text(
-                        if (state is AiModelState.Failed) state.message
-                        else "Download the on-device AI once ($gb GB, Wi-Fi recommended). Search already works without it.",
+                        if (state is AiModelState.Failed) stringResource(state.error.res, state.detail.orEmpty())
+                        else stringResource(R.string.ai_banner_offer, PlatformFormats.gigabytes(sizeBytes)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Button(onClick = onDownload) {
-                        Text(if (state is AiModelState.Failed) "Try again" else "Download")
+                        Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))
                     }
                 }
             }
@@ -353,13 +354,13 @@ private fun QuickAnswerCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Answer", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.answer_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
 
             when {
                 uiState.answerError != null -> {
                     Text(
-                        text = uiState.answerError,
+                        text = stringResource(uiState.answerError.res, ""),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -368,14 +369,14 @@ private fun QuickAnswerCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Searching memories...", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.answer_searching), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 uiState.quickAnswer.isBlank() && uiState.isAnswering -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Writing answer...", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.answer_writing), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 else -> {
@@ -386,7 +387,7 @@ private fun QuickAnswerCard(
             if (uiState.answerSources.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Sources",
+                        text = stringResource(R.string.answer_sources),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -412,12 +413,7 @@ private fun SourceRow(source: Source, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = when {
-                source.mimeType.startsWith("image/") -> Icons.Filled.Image
-                source.mimeType == "application/pdf" -> Icons.Filled.PictureAsPdf
-                source.mimeType.startsWith("text/") -> Icons.Filled.Description
-                else -> Icons.Filled.InsertDriveFile
-            },
+            imageVector = memoryTypeIcon(MemoryType.fromMime(source.mimeType)),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(16.dp),
@@ -449,12 +445,7 @@ private fun SearchResultCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = when (memory.type) {
-                    MemoryType.IMAGE -> Icons.Filled.Image
-                    MemoryType.PDF -> Icons.Filled.PictureAsPdf
-                    MemoryType.TEXT -> Icons.Filled.Description
-                    MemoryType.OTHER -> Icons.Filled.InsertDriveFile
-                },
+                imageVector = memoryTypeIcon(memory.type),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp),
@@ -476,6 +467,14 @@ private fun SearchResultCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text = stringResource(
+                        R.string.saved_on,
+                        PlatformFormats.date(LocalContext.current, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -492,7 +491,7 @@ private fun UploadOption(title: String, icon: androidx.compose.ui.graphics.vecto
 
 @Composable
 fun MemoryCard(memory: MemoryItem, onClick: () -> Unit) {
-    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
+    val context = LocalContext.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -504,12 +503,7 @@ fun MemoryCard(memory: MemoryItem, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = when (memory.type) {
-                    MemoryType.IMAGE -> Icons.Filled.Image
-                    MemoryType.PDF -> Icons.Filled.PictureAsPdf
-                    MemoryType.TEXT -> Icons.Filled.Description
-                    MemoryType.OTHER -> Icons.Filled.InsertDriveFile
-                },
+                imageVector = memoryTypeIcon(memory.type),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp),
@@ -532,7 +526,7 @@ fun MemoryCard(memory: MemoryItem, onClick: () -> Unit) {
                     )
                 }
                 Text(
-                    text = dateFormat.format(Date(memory.uploadDate)),
+                    text = PlatformFormats.date(context, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

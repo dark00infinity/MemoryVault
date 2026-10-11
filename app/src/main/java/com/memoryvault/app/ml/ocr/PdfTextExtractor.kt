@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import com.memoryvault.app.core.common.error.UserFacingException
+import com.memoryvault.app.core.common.error.UserMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -28,7 +30,7 @@ class PdfTextExtractor @Inject constructor(
 
     /**
      * Text of the first [MAX_PAGES] pages, pages separated by a blank line.
-     * Throws IllegalStateException with a user-readable message for PDFs that cannot be opened.
+     * Throws [UserFacingException] for PDFs that cannot be opened.
      */
     suspend fun extract(pdfBytes: ByteArray): String = withContext(Dispatchers.IO) {
         if (pdfBytes.isEmpty()) return@withContext ""
@@ -41,9 +43,9 @@ class PdfTextExtractor @Inject constructor(
                 val renderer = try {
                     PdfRenderer(descriptor)
                 } catch (e: SecurityException) {
-                    throw IllegalStateException("This PDF is password protected", e)
+                    throw UserFacingException(UserMessage.PDF_PASSWORD_PROTECTED, cause = e)
                 } catch (e: IOException) {
-                    throw IllegalStateException("This PDF could not be opened", e)
+                    throw UserFacingException(UserMessage.PDF_UNREADABLE, cause = e)
                 }
                 renderer.use { readPages(it) }
             }

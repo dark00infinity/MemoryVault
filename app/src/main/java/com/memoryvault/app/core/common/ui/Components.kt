@@ -30,7 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import com.memoryvault.app.R
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -76,7 +78,7 @@ private fun Dot(alpha: Float) {
 }
 
 @Composable
-fun LoadingScreen(message: String = "Loading...") {
+fun LoadingScreen(message: String = stringResource(R.string.loading)) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,

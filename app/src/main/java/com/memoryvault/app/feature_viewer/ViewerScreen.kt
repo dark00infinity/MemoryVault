@@ -8,44 +8,55 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.memoryvault.app.R
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.common.ui.LoadingScreen
+import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.model.MemoryType
-import java.text.SimpleDateFormat
-import java.util.*
-
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ViewerScreen(navController: NavController, memoryId: String) {
     val viewModel: ViewerViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(uiState.memory?.title ?: "Viewer") },
+                title = { Text(uiState.memory?.title ?: stringResource(R.string.viewer_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
                 actions = {
+                    val memory = uiState.memory
+                    if (memory != null && memory.status != MemoryStatus.PROCESSING) {
+                        IconButton(onClick = viewModel::reindex) {
+                            Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.action_reindex))
+                        }
+                    }
                     IconButton(onClick = { showDeleteDialog = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.action_delete))
                     }
                 },
             )
@@ -55,7 +66,7 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
             uiState.isLoading -> LoadingScreen()
             uiState.memory == null -> {
                 Box(Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
-                    Text("Memory not found")
+                    Text(stringResource(R.string.memory_not_found))
                 }
             }
             else -> {
@@ -84,7 +95,6 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                         }
                     }
 
-
                     if (memory.status == MemoryStatus.PROCESSING) {
                         Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -93,7 +103,7 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Text("Processing...", style = MaterialTheme.typography.bodyMedium)
+                                Text(stringResource(R.string.processing), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -104,8 +114,9 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
+                            val error = UserMessage.fromCode(memory.errorMessage) ?: UserMessage.PROCESSING_FAILED
                             Text(
-                                text = memory.errorMessage.ifBlank { "Processing error" },
+                                text = stringResource(error.res, ""),
                                 modifier = Modifier.padding(16.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -113,26 +124,31 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                         }
                     }
 
-                    DetailCard("Title", memory.title)
-                    DetailCard("Filename", memory.filename)
-                    DetailCard("Type", memory.mimeType)
-                    DetailCard("Size", formatBytes(memory.size))
-                    val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy 'at' HH:mm", Locale.getDefault()) }
-                    DetailCard("Uploaded", dateFormat.format(Date(memory.uploadDate)))
+                    DetailCard(stringResource(R.string.detail_title), memory.title)
+                    DetailCard(stringResource(R.string.detail_filename), memory.filename)
+                    DetailCard(stringResource(R.string.detail_type), memory.mimeType)
+                    DetailCard(stringResource(R.string.detail_size), PlatformFormats.fileSize(context, memory.size))
+                    DetailCard(
+                        stringResource(R.string.detail_saved),
+                        PlatformFormats.dateTime(context, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
+                    )
                     if (memory.userNote.isNotBlank()) {
-                        DetailCard("Note", memory.userNote)
+                        DetailCard(stringResource(R.string.detail_note), memory.userNote)
                     }
                     if (memory.tags.isNotEmpty()) {
-                        DetailCard("Tags", memory.tags.joinToString(", "))
+                        DetailCard(stringResource(R.string.detail_tags), memory.tags.joinToString(", "))
                     }
                     if (memory.ocrText.isNotBlank()) {
-                        DetailCard("OCR Text", memory.ocrText)
+                        DetailCard(stringResource(R.string.detail_recognised_text), memory.ocrText)
                     }
                     if (memory.extractedText.isNotBlank()) {
-                        DetailCard("Extracted Text", memory.extractedText.take(2000))
+                        DetailCard(stringResource(R.string.detail_extracted_text), memory.extractedText.take(2000))
                     }
                     if (memory.chunkIds.isNotEmpty()) {
-                        DetailCard("Chunks", "${memory.chunkIds.size} chunks indexed")
+                        DetailCard(
+                            stringResource(R.string.detail_chunks),
+                            pluralStringResource(R.plurals.chunks_indexed, memory.chunkIds.size, memory.chunkIds.size),
+                        )
                     }
                 }
             }
@@ -142,8 +158,8 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Memory?") },
-            text = { Text("This will permanently delete this file and all its associated data.") },
+            title = { Text(stringResource(R.string.delete_memory_title)) },
+            text = { Text(stringResource(R.string.delete_memory_text)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -151,10 +167,10 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                         viewModel.deleteMemory { navController.popBackStack() }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showDeleteDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -189,14 +205,4 @@ private fun decodeSampledBitmap(bytes: ByteArray, reqSize: Int): android.graphic
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-}
-
-private fun formatBytes(bytes: Long): String {
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    return when {
-        mb >= 1 -> "${String.format("%.1f", mb)} MB"
-        kb >= 1 -> "${String.format("%.0f", kb)} KB"
-        else -> "$bytes B"
-    }
 }

@@ -41,11 +41,9 @@ class DownloadPolicyTest {
     }
 
     @Test
-    fun `error codes fail with the code in the message`() {
+    fun `error codes fail and carry the code`() {
         for (code in listOf(301, 400, 401, 403, 404, 429, 500, 502, 503)) {
-            val action = DownloadPolicy.actionFor(code, 0, total)
-            assertTrue("code $code", action is DownloadPolicy.Action.Fail)
-            assertTrue((action as DownloadPolicy.Action.Fail).message.contains(code.toString()))
+            assertEquals("code $code", DownloadPolicy.Action.Fail(code), DownloadPolicy.actionFor(code, 0, total))
         }
     }
 

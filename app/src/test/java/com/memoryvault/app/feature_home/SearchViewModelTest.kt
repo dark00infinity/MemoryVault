@@ -1,5 +1,6 @@
 package com.memoryvault.app.feature_home
 
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.RetrievalResult
 import com.memoryvault.app.core.domain.model.SearchResult
@@ -142,7 +143,7 @@ class SearchViewModelTest {
         vm.onQueryChange("question here")
         vm.askCurrentQuestion()
         val state = vm.uiState.value
-        assertEquals("database is locked", state.answerError)
+        assertEquals(UserMessage.ANSWER_FAILED, state.answerError)
         assertFalse(state.isAnswering)
         assertFalse(state.isRetrievingAnswer)
     }
@@ -153,7 +154,7 @@ class SearchViewModelTest {
         vm.onQueryChange("question here")
         vm.askCurrentQuestion()
         assertNotNull(vm.uiState.value.answerError)
-        assertTrue(vm.uiState.value.answerError!!.isNotBlank())
+        assertEquals(UserMessage.ANSWER_FAILED, vm.uiState.value.answerError)
     }
 
     @Test
@@ -164,7 +165,7 @@ class SearchViewModelTest {
         vm.askCurrentQuestion()
         val state = vm.uiState.value
         assertEquals("Half an", state.quickAnswer)
-        assertEquals("model crashed", state.answerError)
+        assertEquals(UserMessage.ANSWER_FAILED, state.answerError)
         assertFalse(state.isAnswering)
     }
 

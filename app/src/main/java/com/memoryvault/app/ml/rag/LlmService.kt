@@ -178,7 +178,7 @@ class LlmService @Inject constructor(
             Log.e(TAG, "Generation failed", e)
             runCatching { engine.cleanUp() }
             isLoaded = false
-            emit("\n" + context.getString(R.string.answer_failed))
+            emit("\n" + context.getString(R.string.error_answer_failed))
         }
     }
 

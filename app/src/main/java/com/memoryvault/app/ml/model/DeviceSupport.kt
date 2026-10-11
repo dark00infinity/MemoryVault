@@ -3,6 +3,7 @@ package com.memoryvault.app.ml.model
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import com.memoryvault.app.core.common.error.UserMessage
 
 /**
  * Whether this phone can run the on-device language model. Loading a 3 GB model on a phone
@@ -30,11 +31,9 @@ object DeviceSupport {
         return evaluate(info.totalMem, Build.SUPPORTED_ABIS)
     }
 
-    fun message(result: Result): String? = when (result) {
+    fun errorFor(result: Result): UserMessage? = when (result) {
         Result.OK -> null
-        Result.TOO_LITTLE_MEMORY ->
-            "This phone doesn't have enough memory for the on-device AI. Search still works."
-        Result.UNSUPPORTED_CPU ->
-            "This phone's processor isn't supported by the on-device AI. Search still works."
+        Result.TOO_LITTLE_MEMORY -> UserMessage.DEVICE_LOW_MEMORY
+        Result.UNSUPPORTED_CPU -> UserMessage.DEVICE_UNSUPPORTED_CPU
     }
 }

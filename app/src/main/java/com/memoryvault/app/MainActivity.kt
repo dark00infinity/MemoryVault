@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -69,10 +70,10 @@ class MainActivity : FragmentActivity() {
             },
         )
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock MemoryVault")
-            .setSubtitle("Authenticate to open your vault")
+            .setTitle(getString(R.string.biometric_prompt_title))
+            .setSubtitle(getString(R.string.biometric_prompt_subtitle))
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            .setNegativeButtonText("Cancel")
+            .setNegativeButtonText(getString(R.string.action_cancel))
             .build()
         prompt.authenticate(promptInfo)
     }
@@ -153,9 +154,9 @@ private fun BiometricLockScreen(onUnlockClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.height(56.dp),
             )
-            Text("MemoryVault is locked", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.titleLarge)
             Button(onClick = onUnlockClick) {
-                Text("Unlock")
+                Text(stringResource(R.string.action_unlock))
             }
         }
     }

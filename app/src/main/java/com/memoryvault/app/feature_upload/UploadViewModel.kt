@@ -3,6 +3,7 @@ package com.memoryvault.app.feature_upload
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.model.MemoryType
@@ -21,7 +22,7 @@ import javax.inject.Inject
 data class UploadUiState(
     val isUploading: Boolean = false,
     val uploadedMemoryId: String? = null,
-    val error: String? = null,
+    val error: UserMessage? = null,
 )
 
 @HiltViewModel
@@ -60,7 +61,7 @@ class UploadViewModel @Inject constructor(
                 _uiState.value = UploadUiState(uploadedMemoryId = memoryId)
 
             } catch (e: Exception) {
-                _uiState.value = UploadUiState(error = e.message ?: "Upload failed")
+                _uiState.value = UploadUiState(error = UserMessage.UPLOAD_FAILED)
             }
         }
     }

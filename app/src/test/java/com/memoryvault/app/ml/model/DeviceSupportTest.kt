@@ -1,7 +1,7 @@
 package com.memoryvault.app.ml.model
 
+import com.memoryvault.app.core.common.error.UserMessage
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -56,12 +56,9 @@ class DeviceSupportTest {
     }
 
     @Test
-    fun `messages exist for every unsupported result and mention search still works`() {
-        assertNull(DeviceSupport.message(DeviceSupport.Result.OK))
-        for (result in listOf(DeviceSupport.Result.TOO_LITTLE_MEMORY, DeviceSupport.Result.UNSUPPORTED_CPU)) {
-            val message = DeviceSupport.message(result)
-            assertNotNull(message)
-            assertEquals(true, message!!.contains("Search still works"))
-        }
+    fun `every unsupported result maps to its own message`() {
+        assertNull(DeviceSupport.errorFor(DeviceSupport.Result.OK))
+        assertEquals(UserMessage.DEVICE_LOW_MEMORY, DeviceSupport.errorFor(DeviceSupport.Result.TOO_LITTLE_MEMORY))
+        assertEquals(UserMessage.DEVICE_UNSUPPORTED_CPU, DeviceSupport.errorFor(DeviceSupport.Result.UNSUPPORTED_CPU))
     }
 }

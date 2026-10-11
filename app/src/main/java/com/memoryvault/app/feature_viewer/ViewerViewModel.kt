@@ -4,9 +4,12 @@ import android.graphics.BitmapFactory
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
 import com.memoryvault.app.core.domain.model.MemoryItem
+import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.core.domain.repository.MemoryRepository
+import com.memoryvault.app.ml.storage.FileProcessingWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,7 @@ data class ViewerUiState(
 class ViewerViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val fileStorageRepository: FileStorageRepository,
+    private val workManager: WorkManager,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -52,6 +56,15 @@ class ViewerViewModel @Inject constructor(
                 }
                 _uiState.value = ViewerUiState(memory = memory, isLoading = false, imageBytes = imageBytes)
             }
+        }
+    }
+
+    /** Reads the file again and rebuilds its search index, for example after an error. */
+    fun reindex() {
+        viewModelScope.launch {
+            val memory = _uiState.value.memory ?: return@launch
+            memoryRepository.updateMemory(memory.copy(status = MemoryStatus.PROCESSING, errorMessage = ""))
+            FileProcessingWorker.enqueue(workManager, memory.id)
         }
     }
 
