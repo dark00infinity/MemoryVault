@@ -38,6 +38,7 @@ class SearchViewModel @Inject constructor(
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
     private var searchJob: Job? = null
     private var answerJob: Job? = null
+    private var warmedUp = false
 
     fun onQueryChange(query: String) {
         answerJob?.cancel()
@@ -50,6 +51,12 @@ class SearchViewModel @Inject constructor(
             answerError = null,
         )
         if (query.length >= 2) {
+            // Start loading the language model while the user is still typing, so the
+            // first answer does not also pay the model load time.
+            if (!warmedUp) {
+                warmedUp = true
+                viewModelScope.launch { llmService.ensureModelLoaded() }
+            }
             search(query)
         } else {
             searchJob?.cancel()

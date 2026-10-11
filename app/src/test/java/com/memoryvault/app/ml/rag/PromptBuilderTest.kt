@@ -15,8 +15,8 @@ class PromptBuilderTest {
     @Test
     fun `prompt contains system instructions`() {
         val prompt = promptBuilder.buildPrompt("test question", emptyList(), emptyList())
-        assertTrue(prompt.contains("offline memory assistant"))
-        assertTrue(prompt.contains("ONLY using the provided context"))
+        assertTrue(prompt.contains("Answer the question"))
+        assertTrue(prompt.contains("ONLY the context below"))
         assertTrue(prompt.contains("couldn't find"))
     }
 

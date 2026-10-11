@@ -9,11 +9,10 @@ import javax.inject.Singleton
 @Singleton
 class PromptBuilder @Inject constructor() {
 
+    // Kept short: every prompt token costs on-device prefill time.
     private val systemPrompt = """
-        You are a strictly factual offline memory assistant.
-        You must answer the user's question ONLY using the provided context blocks.
-        CRITICAL RULE: If the provided context does not explicitly mention the specific subject or entities asked about in the question, you MUST reply exactly with: "I couldn't find this information in your stored memories."
-        Do NOT guess, infer, or hallucinate. Do NOT provide partial answers about unrelated subjects.
+        Answer the question using ONLY the context below.
+        If the context does not mention what is asked, reply exactly: "I couldn't find this information in your stored memories."
     """.trimIndent()
 
     fun buildPrompt(

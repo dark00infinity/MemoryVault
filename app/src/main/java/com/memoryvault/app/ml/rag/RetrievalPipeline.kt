@@ -30,29 +30,15 @@ class RetrievalPipeline @Inject constructor(
     private val memoryDao: MemoryDao,
     private val chunkDao: ChunkDao,
     private val promptBuilder: PromptBuilder,
-    private val llmService: LlmService,
     private val relativeDateParser: RelativeDateParser,
 ) {
 
     suspend fun retrieve(question: String): RetrievalResult = withContext(Dispatchers.Default) {
-        val expandedQueries = mutableListOf(question)
-        if (llmService.isModelLoaded()) {
-            val queries = llmService.generateExpansion(question)
-            expandedQueries.addAll(queries)
-        }
-
-        val denseRanking = mutableListOf<Pair<String, com.memoryvault.app.ml.vector.VectorSearchResult>>()
-        for (q in expandedQueries) {
-            val denseResults = vectorStore.search(q, topK = DENSE_CANDIDATES)
-            denseRanking.addAll(denseResults.map { it.chunkId to it })
-        }
-
-        // We can still optionally run keyword search for robustness on individual queries
-        val keywordRanking = mutableListOf<Pair<String, com.memoryvault.app.core.data.room.ChunkEntity>>()
-        for (q in expandedQueries) {
-            val keywordResults = chunkDao.searchChunks(q)
-            keywordRanking.addAll(keywordResults.map { it.id to it })
-        }
+        // No LLM query expansion: it cost a full model pass before every answer, and the
+        // hybrid vector + keyword search already covers paraphrases.
+        val denseRanking = vectorStore.search(question, topK = DENSE_CANDIDATES)
+            .map { it.chunkId to it }
+        val keywordRanking = chunkDao.searchChunks(question).map { it.id to it }
 
         val chunkFileIds = HashMap<String, String>()
         denseRanking.forEach { (id, r) -> chunkFileIds[id] = r.fileId }
@@ -71,9 +57,21 @@ class RetrievalPipeline @Inject constructor(
 
         val fused = rrfFuse(denseRanking, keywordRanking, chunkFileIds, dateBoostFileIds)
 
-        val topChunkIds = fused.take(FINAL_TOP_N).map { it.first }
-        val chunkEntities = chunkDao.getChunksByIds(topChunkIds)
-        val chunks = chunkEntities.map { it.toDomain() }
+        // Prompt processing dominates answer latency, so cap both the chunk count and the
+        // total characters, and drop chunks whose text is already in the prompt.
+        val candidates = chunkDao.getChunksByIds(fused.take(FINAL_TOP_N * 2).map { it.first })
+            .associateBy { it.id }
+        val chunks = ArrayList<Chunk>()
+        val seenTexts = HashSet<String>()
+        var budget = CONTEXT_CHAR_BUDGET
+        for ((chunkId, _) in fused) {
+            if (chunks.size >= FINAL_TOP_N) break
+            val entity = candidates[chunkId] ?: continue
+            if (!seenTexts.add(entity.text.trim())) continue
+            if (chunks.isNotEmpty() && entity.text.length > budget) continue
+            budget -= entity.text.length
+            chunks.add(entity.toDomain())
+        }
 
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
@@ -122,7 +120,8 @@ class RetrievalPipeline @Inject constructor(
 
     companion object {
         private const val DENSE_CANDIDATES = 20
-        private const val FINAL_TOP_N = 8
+        private const val FINAL_TOP_N = 5
+        private const val CONTEXT_CHAR_BUDGET = 4000
         private const val RRF_K = 60
         private const val DATE_BOOST = 1.0 / RRF_K
     }

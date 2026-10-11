@@ -27,7 +27,6 @@ import javax.inject.Singleton
  */
 interface LlmProvider {
     fun generateStream(prompt: String): Flow<String>
-    suspend fun generateExpansion(query: String): List<String>
     suspend fun isModelLoaded(): Boolean
     suspend fun loadModel(path: String): Boolean
     fun stopGeneration()
@@ -75,10 +74,14 @@ class LlmService @Inject constructor(
 
     override suspend fun loadModel(path: String): Boolean = withContext(Dispatchers.IO) {
         engineMutex.withLock {
+            // A warm-up and a question can race here; the second caller finds it loaded.
+            if (engine.state.value.isModelLoaded) {
+                isLoaded = true
+                return@withLock true
+            }
             isLoaded = false
             if (!java.io.File(path).exists()) return@withLock false
             try {
-                if (engine.state.value.isModelLoaded) engine.cleanUp()
                 // The native library initialises asynchronously after the engine is created.
                 engine.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
                 if (engine.state.value is InferenceEngine.State.Error) engine.cleanUp()
@@ -137,33 +140,6 @@ class LlmService @Inject constructor(
             isLoaded = false
             emit("\n[Model execution failed: ${e.message}]")
         }
-    }
-
-    override suspend fun generateExpansion(query: String): List<String> = withContext(Dispatchers.IO) {
-        if (!isLoaded) return@withContext emptyList()
-
-        val prompt = """
-            Extract 1 or 2 core entity keywords from the question to search in a database.
-            Focus ONLY on specific names, places, and subjects (e.g., "Deepak", "hotel", "Ixigo").
-            Do NOT include adjectives like "good", "bad", "best".
-            Return ONLY the keywords separated by newlines. Do not add numbers, bullets, or explanations.
-            Question: $query
-        """.trimIndent()
-
-        val response = StringBuilder()
-        try {
-            engineMutex.withLock {
-                generateWithModel(prompt, EXPANSION_TOKENS).collect { response.append(it) }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Query expansion failed", e)
-        }
-
-        response.toString().trim().lines()
-            .map { it.replace(Regex("^\\d+\\.\\s*"), "").removePrefix("- ").removePrefix("* ").trim() }
-            .filter { it.isNotBlank() }
     }
 
     /**
@@ -257,8 +233,7 @@ class LlmService @Inject constructor(
     private companion object {
         const val TAG = "LlmService"
         const val ANSWER_TOKENS = 1024
-        const val EXPANSION_TOKENS = 64
         const val SYSTEM_PROMPT =
-            "You are MemoryVault, a private assistant that answers only from the user's saved memories."
+            "You are MemoryVault, a private memory assistant."
     }
 }
