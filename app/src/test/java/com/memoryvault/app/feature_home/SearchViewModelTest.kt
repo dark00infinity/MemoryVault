@@ -10,6 +10,7 @@ class SearchViewModelTest {
     fun `standard not found reply is detected`() {
         assertTrue(SearchViewModel.isNotFoundAnswer("I couldn't find this information in your stored memories."))
         assertTrue(SearchViewModel.isNotFoundAnswer("  i couldn't find this information"))
+        assertTrue(SearchViewModel.isNotFoundAnswer("Nothing was saved on 5 Oct 2026."))
     }
 
     @Test

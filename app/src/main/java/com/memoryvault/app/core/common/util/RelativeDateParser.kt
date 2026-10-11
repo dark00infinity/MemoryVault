@@ -5,9 +5,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Recognizes relative-date phrases in a search query ("last week", "yesterday", ...)
- * and turns them into an epoch-millis range, for soft-boosting recency-relevant
- * results in retrieval. No Android dependencies so it's plain-JVM testable.
+ * Recognizes date phrases in a search query and turns them into an epoch-millis range
+ * used to find memories captured then. Understands "today", "yesterday", "N days ago",
+ * "last friday", "last/this week", "last/this month" and explicit days such as
+ * "12 oct", "oct 12th" or "12 october 2025". No Android dependencies so it's plain-JVM
+ * testable.
  */
 @Singleton
 class RelativeDateParser @Inject constructor() {
@@ -17,14 +19,57 @@ class RelativeDateParser @Inject constructor() {
         val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
 
         return when {
+            "day before yesterday" in lower -> dayRange(now, daysAgo = 2)
             "yesterday" in lower -> dayRange(now, daysAgo = 1)
             "today" in lower -> dayRange(now, daysAgo = 0)
+            DAYS_AGO.containsMatchIn(lower) ->
+                dayRange(now, daysAgo = DAYS_AGO.find(lower)!!.groupValues[1].toInt())
+            LAST_WEEKDAY.containsMatchIn(lower) -> lastWeekdayRange(now, lower)
+            else -> explicitDayRange(now, lower) ?: periodRange(now, lower)
+        }
+    }
+
+    private fun periodRange(now: Calendar, lower: String): LongRange? {
+        return when {
             "last week" in lower -> weekRange(now, weeksAgo = 1)
             "this week" in lower -> weekRange(now, weeksAgo = 0)
             "last month" in lower -> monthRange(now, monthsAgo = 1)
             "this month" in lower -> monthRange(now, monthsAgo = 0)
             else -> null
         }
+    }
+
+    private fun lastWeekdayRange(now: Calendar, lower: String): LongRange {
+        val target = WEEKDAYS.getValue(LAST_WEEKDAY.find(lower)!!.groupValues[1].take(3))
+        val daysAgo = ((now.get(Calendar.DAY_OF_WEEK) - target + 6) % 7) + 1 // 1..7, never today
+        return dayRange(now, daysAgo)
+    }
+
+    /** "12 oct", "oct 12th", "12 october 2025". Without a year, the latest such day not after now. */
+    private fun explicitDayRange(now: Calendar, lower: String): LongRange? {
+        val dayFirst = DAY_MONTH.find(lower)
+        val monthFirst = MONTH_DAY.find(lower)
+        val (day, monthName, year) = when {
+            dayFirst != null -> Triple(dayFirst.groupValues[1], dayFirst.groupValues[2], dayFirst.groupValues[3])
+            monthFirst != null -> Triple(monthFirst.groupValues[2], monthFirst.groupValues[1], monthFirst.groupValues[3])
+            else -> return null
+        }
+        val month = MONTHS[monthName.take(3)] ?: return null
+        val start = startOfDay(now)
+        fun candidate(y: Int): Calendar? = (start.clone() as Calendar).apply {
+            isLenient = false
+            set(y, month, day.toInt())
+        }.let { c -> runCatching { c.timeInMillis; c }.getOrNull() }
+
+        val chosen = if (year.isNotEmpty()) {
+            candidate(year.toInt())
+        } else {
+            val thisYear = candidate(now.get(Calendar.YEAR))
+            if (thisYear != null && thisYear.timeInMillis <= now.timeInMillis) thisYear
+            else candidate(now.get(Calendar.YEAR) - 1)
+        } ?: return null
+        val end = (chosen.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+        return chosen.timeInMillis until end.timeInMillis
     }
 
     private fun dayRange(now: Calendar, daysAgo: Int): LongRange {
@@ -58,5 +103,22 @@ class RelativeDateParser @Inject constructor() {
 
     private fun startOfMonth(cal: Calendar): Calendar = startOfDay(cal).apply {
         set(Calendar.DAY_OF_MONTH, 1)
+    }
+
+    private companion object {
+        val DAYS_AGO = Regex("""\b(\d{1,3})\s+days?\s+ago\b""")
+        val LAST_WEEKDAY = Regex("""\blast\s+(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b""")
+        const val MONTH_NAMES =
+            "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|" +
+                "sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+        val DAY_MONTH = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?($MONTH_NAMES)\b(?:,?\s+(\d{4}))?""")
+        val MONTH_DAY = Regex("""\b($MONTH_NAMES)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""")
+        val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+            .withIndex().associate { (i, m) -> m to i }
+        val WEEKDAYS = mapOf(
+            "sun" to Calendar.SUNDAY, "mon" to Calendar.MONDAY, "tue" to Calendar.TUESDAY,
+            "wed" to Calendar.WEDNESDAY, "thu" to Calendar.THURSDAY, "fri" to Calendar.FRIDAY,
+            "sat" to Calendar.SATURDAY,
+        )
     }
 }

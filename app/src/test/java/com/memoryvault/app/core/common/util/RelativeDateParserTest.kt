@@ -63,4 +63,58 @@ class RelativeDateParserTest {
         assertNull(parser.parse("Electricity Bill", now))
         assertTrue(parser.parse("Bill From LAST WEEK", now) != null)
     }
+
+    private fun dayOf(range: LongRange): Triple<Int, Int, Int> {
+        val c = Calendar.getInstance().apply { timeInMillis = range.first }
+        return Triple(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH))
+    }
+
+    @Test
+    fun `explicit day without year picks the latest such day not after now`() {
+        // now is 16 Sep 2026, so 12 Oct has not happened yet this year
+        assertEquals(Triple(2025, Calendar.OCTOBER, 12), dayOf(parser.parse("document uploaded on 12 oct", now)!!))
+        // 5 Sep already happened this year
+        assertEquals(Triple(2026, Calendar.SEPTEMBER, 5), dayOf(parser.parse("bill from sep 5th", now)!!))
+    }
+
+    @Test
+    fun `explicit day with year and long month name`() {
+        assertEquals(Triple(2024, Calendar.DECEMBER, 31), dayOf(parser.parse("files from 31 December 2024", now)!!))
+    }
+
+    @Test
+    fun `explicit day spans exactly one day`() {
+        val range = parser.parse("12 oct", now)!!
+        assertEquals(dayMillis, range.last + 1 - range.first)
+    }
+
+    @Test
+    fun `invalid calendar day is ignored`() {
+        assertNull(parser.parse("bill from 31 feb", now))
+    }
+
+    @Test
+    fun `the word may alone is not a date`() {
+        assertNull(parser.parse("may I see my insurance", now))
+    }
+
+    @Test
+    fun `n days ago`() {
+        val today = parser.parse("today", now)!!
+        val range = parser.parse("receipt from 3 days ago", now)!!
+        assertEquals(today.first - 3 * dayMillis, range.first)
+    }
+
+    @Test
+    fun `last weekday is never today`() {
+        // now is a Wednesday
+        assertEquals(Triple(2026, Calendar.SEPTEMBER, 11), dayOf(parser.parse("what did I save last friday", now)!!))
+        assertEquals(Triple(2026, Calendar.SEPTEMBER, 9), dayOf(parser.parse("last wednesday", now)!!))
+    }
+
+    @Test
+    fun `day before yesterday`() {
+        val today = parser.parse("today", now)!!
+        assertEquals(today.first - 2 * dayMillis, parser.parse("the day before yesterday", now)!!.first)
+    }
 }

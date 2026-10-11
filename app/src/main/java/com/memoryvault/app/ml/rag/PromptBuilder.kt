@@ -3,6 +3,9 @@ package com.memoryvault.app.ml.rag
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.Source
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -11,15 +14,28 @@ class PromptBuilder @Inject constructor() {
 
     // Kept short: every prompt token costs on-device prefill time.
     private val systemPrompt = """
-        Answer the question using ONLY the context below.
+        Answer the question using ONLY the context below, speaking to the user as "you".
+        You may compare dates in the context with today's date.
         If the context does not mention what is asked, reply exactly: "I couldn't find this information in your stored memories."
         Write plain text only: no markdown, no asterisks, no em dashes.
     """.trimIndent()
 
+    fun formatDate(millis: Long): String =
+        SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
+
+    private fun formatToday(millis: Long): String =
+        SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).format(Date(millis))
+
+    /**
+     * [dateNote] is an extra fact for the model, e.g. that nothing was saved on the date
+     * the user asked about. [nowMillis] is injectable so tests are deterministic.
+     */
     fun buildPrompt(
         question: String,
         chunks: List<Chunk>,
         memories: List<MemoryItem>,
+        dateNote: String? = null,
+        nowMillis: Long = System.currentTimeMillis(),
     ): String {
         val contextBlock = buildString {
             if (chunks.isNotEmpty()) {
@@ -27,7 +43,10 @@ class PromptBuilder @Inject constructor() {
                 chunks.forEachIndexed { index, chunk ->
                     val mem = memories.firstOrNull { it.id == chunk.fileId }
                     val sourceName = mem?.filename ?: "Document"
-                    append("[${index + 1}] (Source: $sourceName)\n")
+                    val saved = mem?.let {
+                        formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
+                    }
+                    append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
                     append(chunk.text)
                     append("\n\n")
                 }
@@ -44,6 +63,8 @@ class PromptBuilder @Inject constructor() {
         }
         return buildString {
             append(systemPrompt)
+            append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
+            if (dateNote != null) append("\n$dateNote")
             append("\n\n")
             if (contextBlock.isNotBlank()) {
                 append(contextBlock)

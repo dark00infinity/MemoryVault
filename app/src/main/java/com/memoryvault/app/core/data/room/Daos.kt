@@ -13,6 +13,9 @@ interface MemoryDao {
     @Query("SELECT * FROM memories ORDER BY uploadDate DESC")
     fun getAllMemories(): Flow<List<MemoryEntity>>
 
+    @Query("SELECT * FROM memories WHERE capturedDate >= :start AND capturedDate < :end ORDER BY capturedDate DESC LIMIT :limit")
+    suspend fun getMemoriesCapturedBetween(start: Long, end: Long, limit: Int): List<MemoryEntity>
+
     @Query("SELECT * FROM memories ORDER BY uploadDate DESC LIMIT :limit")
     fun getRecentMemories(limit: Int): Flow<List<MemoryEntity>>
 

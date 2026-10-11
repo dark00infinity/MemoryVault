@@ -18,7 +18,7 @@ Everything is stored encrypted on your phone. There is no account, no cloud sync
 - **Ask or search.** One box does both: keyword search, and natural-language questions answered from your own saved items with sources.
 - **Reads your photos.** Text in photos and screenshots is extracted on-device (ML Kit OCR) so bills, receipts and notes become searchable.
 - **Add context.** After saving a photo you can attach a short note (for example, "he is my friend") that becomes part of what the search can find.
-- **Understands "last week".** Queries like "yesterday", "last week" or "this month" boost items captured in that period.
+- **Understands dates.** Ask about "yesterday", "3 days ago", "last friday", "last week" or a specific day such as "12 oct", and the answer comes from what you saved then. If nothing was saved on that day, it says so. The model is told today's date and when each item was saved.
 - **Watched folders (optional).** Pick folders such as Screenshots or Downloads and new files are added automatically. Access uses Android's folder picker, so the app never asks for broad storage permission.
 - **App lock (optional).** Fingerprint or face unlock when opening the app.
 - **Works offline.** After the one-time AI download, nothing leaves the device.

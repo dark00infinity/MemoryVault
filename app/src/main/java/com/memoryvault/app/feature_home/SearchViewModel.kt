@@ -138,8 +138,11 @@ class SearchViewModel @Inject constructor(
     }
 
     companion object {
-        /** True when the reply is the standard "nothing in your memories" message. */
+        /** True when the reply says nothing matched, so its closest-match sources should not be shown. */
         internal fun isNotFoundAnswer(answer: String): Boolean =
-            answer.trimStart().startsWith("I couldn't find", ignoreCase = true)
+            answer.trimStart().let {
+                it.startsWith("I couldn't find", ignoreCase = true) ||
+                    it.startsWith("Nothing was saved", ignoreCase = true)
+            }
     }
 }

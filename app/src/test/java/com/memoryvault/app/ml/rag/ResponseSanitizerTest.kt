@@ -22,7 +22,7 @@ class ResponseSanitizerTest {
 
     @Test
     fun `line start bullet becomes a dash`() {
-        assertEquals("- one\n- two", run("* one\n", "* two"))
+        assertEquals("- One\n- two", run("* one\n", "* two"))
     }
 
     @Test
@@ -34,5 +34,15 @@ class ResponseSanitizerTest {
     fun `no asterisk or em dash survives`() {
         val out = run("*a* \u2014 **b**\n* c")
         assertEquals(false, out.contains('*') || out.contains('\u2014'))
+    }
+
+    @Test
+    fun `first letter is capitalized once`() {
+        assertEquals("You saved a note, and more", run("you ", "saved a note, ", "and more"))
+    }
+
+    @Test
+    fun `later lowercase sentences are left alone`() {
+        assertEquals("Done. then", run("done", ". then"))
     }
 }

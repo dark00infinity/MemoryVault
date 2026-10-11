@@ -45,39 +45,61 @@ class RetrievalPipeline @Inject constructor(
         keywordRanking.forEach { (id, e) -> chunkFileIds[id] = e.fileId }
 
         val dateRange = relativeDateParser.parse(question)
-        val dateBoostFileIds: Set<String> = if (dateRange != null) {
-            chunkFileIds.values.distinct()
-                .mapNotNull { fileId -> memoryDao.getMemoryById(fileId) }
-                .filter { it.capturedDate in dateRange }
-                .map { it.id }
-                .toSet()
-        } else {
-            emptySet()
-        }
+        // Everything captured inside the asked-for period, found directly rather than
+        // through similarity, so "what did I upload on 12 Oct" lists those items.
+        val inRangeMemories = dateRange?.let {
+            memoryDao.getMemoriesCapturedBetween(it.first, it.last + 1, DATE_MODE_MEMORIES)
+        }.orEmpty()
+        val dateBoostFileIds: Set<String> = inRangeMemories.map { it.id }.toSet()
 
         val fused = rrfFuse(denseRanking, keywordRanking, chunkFileIds, dateBoostFileIds)
 
         // Prompt processing dominates answer latency, so cap both the chunk count and the
         // total characters, and drop chunks whose text is already in the prompt.
-        val candidates = chunkDao.getChunksByIds(fused.take(FINAL_TOP_N * 2).map { it.first })
-            .associateBy { it.id }
+        val dateMode = inRangeMemories.isNotEmpty()
+        val rankedIds: List<String>
+        val candidates: Map<String, com.memoryvault.app.core.data.room.ChunkEntity>
+        if (dateMode) {
+            // Only items from that period, best match first, then any remaining chunks.
+            val inRangeChunks = inRangeMemories
+                .flatMap { chunkDao.getChunksForFile(it.id) }
+                .associateBy { it.id }
+            val byScore = fused.map { it.first }.filter { it in inRangeChunks }
+            rankedIds = byScore + inRangeChunks.keys.filter { it !in byScore.toSet() }
+            candidates = inRangeChunks
+        } else {
+            rankedIds = fused.map { it.first }
+            candidates = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N * 2)).associateBy { it.id }
+        }
         val chunks = ArrayList<Chunk>()
         val seenTexts = HashSet<String>()
+        val perFile = HashMap<String, Int>()
         var budget = CONTEXT_CHAR_BUDGET
-        for ((chunkId, _) in fused) {
+        for (chunkId in rankedIds) {
             if (chunks.size >= FINAL_TOP_N) break
             val entity = candidates[chunkId] ?: continue
             if (!seenTexts.add(entity.text.trim())) continue
+            // In date mode keep one or two chunks per item so every item from that day shows up.
+            if (dateMode && (perFile[entity.fileId] ?: 0) >= 2) continue
             if (chunks.isNotEmpty() && entity.text.length > budget) continue
             budget -= entity.text.length
+            perFile.merge(entity.fileId, 1, Int::plus)
             chunks.add(entity.toDomain())
+        }
+
+        // A date was asked for but nothing was captured then: say so instead of guessing.
+        val dateNote = if (dateRange != null && !dateMode) {
+            "Nothing was saved on ${promptBuilder.formatDate(dateRange.first)}" +
+                if (dateRange.last - dateRange.first > DAY_MILLIS) " (or that period)." else "."
+        } else {
+            null
         }
 
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
 
         val sources = promptBuilder.buildSources(chunks, memories)
-        val prompt = promptBuilder.buildPrompt(question, chunks, memories)
+        val prompt = promptBuilder.buildPrompt(question, chunks, memories, dateNote)
 
         RetrievalResult(
             chunks = chunks,
@@ -121,6 +143,8 @@ class RetrievalPipeline @Inject constructor(
     companion object {
         private const val DENSE_CANDIDATES = 20
         private const val FINAL_TOP_N = 5
+        private const val DATE_MODE_MEMORIES = 10
+        private const val DAY_MILLIS = 24L * 60 * 60 * 1000
         private const val CONTEXT_CHAR_BUDGET = 4000
         private const val RRF_K = 60
         private const val DATE_BOOST = 1.0 / RRF_K

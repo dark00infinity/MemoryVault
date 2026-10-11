@@ -81,4 +81,36 @@ class PromptBuilderTest {
         val sources = promptBuilder.buildSources(listOf(chunk), emptyList())
         assertTrue(sources.isEmpty())
     }
+
+    private val fixedNow = java.util.Calendar.getInstance().apply {
+        set(2026, java.util.Calendar.OCTOBER, 11, 9, 0, 0)
+    }.timeInMillis
+
+    @Test
+    fun `prompt states today's date`() {
+        val prompt = promptBuilder.buildPrompt("q", emptyList(), emptyList(), nowMillis = fixedNow)
+        assertTrue(prompt.contains("Today is Sunday, 11 October 2026"))
+    }
+
+    @Test
+    fun `each source shows the date it was saved`() {
+        val saved = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.OCTOBER, 10, 15, 0, 0)
+        }.timeInMillis
+        val chunk = Chunk(id = "c1", text = "Amount due Rs 1,284.50", fileId = "f1", chunkIndex = 0)
+        val memory = MemoryItem(
+            id = "f1", filename = "bill.png", title = "bill", uploadDate = saved, modifiedDate = saved,
+            mimeType = "image/png", size = 0, capturedDate = saved,
+        )
+        val prompt = promptBuilder.buildPrompt("q", listOf(chunk), listOf(memory), nowMillis = fixedNow)
+        assertTrue(prompt.contains("(Source: bill.png, saved 10 Oct 2026)"))
+    }
+
+    @Test
+    fun `date note is included when given`() {
+        val prompt = promptBuilder.buildPrompt(
+            "q", emptyList(), emptyList(), dateNote = "Nothing was saved on 12 Oct 2025.", nowMillis = fixedNow,
+        )
+        assertTrue(prompt.contains("Nothing was saved on 12 Oct 2025."))
+    }
 }
