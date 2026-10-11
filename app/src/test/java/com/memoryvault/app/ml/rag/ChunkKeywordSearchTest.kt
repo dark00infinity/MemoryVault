@@ -133,6 +133,24 @@ class ChunkKeywordSearchTest {
     }
 
     @Test
+    fun `a rare word is strong evidence`() = runTest {
+        stub(100, "insurance" to listOf(chunk("a")))
+        assertTrue(search.search(listOf("insurance")).strong)
+    }
+
+    @Test
+    fun `only common words are not strong evidence`() = runTest {
+        stub(100, "my" to (1..30).map { chunk("m$it") })
+        assertTrue(!search.search(listOf("my")).strong)
+    }
+
+    @Test
+    fun `no match is not strong evidence`() = runTest {
+        stub(100, "ghost" to emptyList())
+        assertTrue(!search.search(listOf("ghost")).strong)
+    }
+
+    @Test
     fun `no items means no label search`() = runTest {
         coEvery { dao.getChunkCount() } returns 5
         coEvery { dao.countMatching(any()) } returns 0

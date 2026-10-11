@@ -19,7 +19,8 @@ class ChunkKeywordSearch @Inject constructor(
     private val memoryDao: MemoryDao,
 ) {
 
-    data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>)
+    /** [strong] is true when at least one rare, telling word of the question was found in the text. */
+    data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>, val strong: Boolean = false)
 
     suspend fun search(words: List<String>): Result {
         val candidates = words.distinct().take(MAX_QUESTION_WORDS)
@@ -49,7 +50,7 @@ class ChunkKeywordSearch @Inject constructor(
             .filter { it.value >= best * MIN_SHARE_OF_BEST }
             .sortedByDescending { it.value }
             .mapNotNull { byId[it.key] }
-        return Result(ranked, keywords)
+        return Result(ranked, keywords, strong = keywords.any { KeywordWeighting.isTelling(it, total) })
     }
 
     private suspend fun addLabelMatches(

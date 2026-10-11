@@ -23,6 +23,17 @@ object KeywordWeighting {
     fun weight(documentFrequency: Int, totalDocuments: Int): Double =
         ln((totalDocuments + 1.0) / (documentFrequency + 0.5))
 
+    /** A word needs at least this share of the best possible weight to count as a rare, telling word. */
+    const val TELLING_SHARE = 0.6
+
+    /**
+     * True when [word] is rare enough in a collection of [totalDocuments] to tell items apart
+     * ("insurance" in a few items), as opposed to a word that is merely present in a fair share of
+     * them ("my", "bill"). Used to judge whether a keyword match is real evidence.
+     */
+    fun isTelling(word: WeightedWord, totalDocuments: Int): Boolean =
+        totalDocuments > 0 && word.weight >= TELLING_SHARE * weight(0, totalDocuments)
+
     /**
      * [documentFrequency] maps each distinct question word (in question order) to the number of
      * stored items containing it. Returns up to [max] words, most informative first; equal weights

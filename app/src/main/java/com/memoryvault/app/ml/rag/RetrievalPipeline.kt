@@ -34,6 +34,7 @@ class RetrievalPipeline @Inject constructor(
     private val keywordSearch: ChunkKeywordSearch,
     private val promptBuilder: PromptBuilder,
     private val dateResolver: DateResolver,
+    private val expander: QueryExpander,
 ) {
 
     suspend fun retrieve(question: String): RetrievalResult = withContext(Dispatchers.Default) {
@@ -46,7 +47,15 @@ class RetrievalPipeline @Inject constructor(
             .map { it.text }
 
         val dense = vectorStore.search(question, topK = DENSE_CANDIDATES)
-        val keywordHits = keywordSearch.search(contentWords).chunks
+        val keywordResult = keywordSearch.search(contentWords)
+        val keywordHits = keywordResult.chunks
+
+        // No rare word in common with anything saved (only words like "my" or "where"): ask the
+        // model what an answering document would say, and search for those words too. Skipped for
+        // day questions and when the plain keyword search found real evidence.
+        val expansion = if (!keywordResult.strong && mention == null) expander.expand(question) else emptyList()
+        val expandedDense = if (expansion.isEmpty()) emptyList() else vectorStore.search(expansion.joinToString(" "), topK = DENSE_CANDIDATES)
+        val expandedKeyword = if (expansion.isEmpty()) emptyList() else keywordSearch.search(expansion).chunks
 
         val inRangeMemories = mention?.let {
             memoryDao.getMemoriesCapturedBetween(it.range.first, it.range.last + 1, DATE_MEMORIES)
@@ -59,6 +68,8 @@ class RetrievalPipeline @Inject constructor(
             rankings = listOfNotNull(
                 dense.map { it.chunkId },
                 keywordHits.map { it.id },
+                expandedKeyword.map { it.id }.takeIf { it.isNotEmpty() },
+                expandedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
                 // Lets items from the mentioned day surface even when nothing else matched them.
                 inRangeChunks.keys.toList().takeIf { it.isNotEmpty() },
             ),

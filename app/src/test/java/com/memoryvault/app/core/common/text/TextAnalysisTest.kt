@@ -162,4 +162,22 @@ class KeywordWeightingTest {
         assertEquals("बिजली", result.first().word)
         assertFalse(result.any { it.word.isEmpty() })
     }
+
+    @Test
+    fun `a rare word is telling and a frequent word is not`() {
+        val rare = WeightedWord("insurance", KeywordWeighting.weight(1, 100))
+        val frequent = WeightedWord("my", KeywordWeighting.weight(30, 100))
+        assertTrue(KeywordWeighting.isTelling(rare, 100))
+        assertFalse(KeywordWeighting.isTelling(frequent, 100))
+    }
+
+    @Test
+    fun `telling needs a collection`() {
+        assertFalse(KeywordWeighting.isTelling(WeightedWord("x", 5.0), 0))
+    }
+
+    @Test
+    fun `a word in one of a few items is telling`() {
+        assertTrue(KeywordWeighting.isTelling(WeightedWord("a", KeywordWeighting.weight(1, 30)), 30))
+    }
 }

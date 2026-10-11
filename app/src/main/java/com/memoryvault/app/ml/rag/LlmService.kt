@@ -45,7 +45,7 @@ class LlmService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val modelRepository: ModelRepository,
     private val settingsDataStore: SettingsDataStore,
-) : LlmProvider {
+) : LlmProvider, QueryExpander {
 
     @Volatile
     private var isLoaded = false
@@ -114,6 +114,28 @@ class LlmService @Inject constructor(
         } else {
             context.getString(R.string.answer_saved_many, period, names.size, names.joinToString(", "))
         }
+    }
+
+    /**
+     * Asks the model which words an answering document might contain. Only used for questions
+     * the plain search found nothing for, so most questions never pay for it.
+     */
+    override suspend fun expand(question: String): List<String> {
+        if (!isLoaded) return emptyList()
+        val prompt = "List up to 8 single words that would appear in a saved document, note or bill that answers " +
+            "this question. Reply with only the words, separated by commas.\nQuestion: $question"
+        val reply = StringBuilder()
+        try {
+            engineMutex.withLock {
+                generateWithModel(prompt, EXPANSION_TOKENS).collect { reply.append(it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Query expansion failed", e)
+            return emptyList()
+        }
+        return ExpansionParser.words(reply.toString(), question)
     }
 
     // Checked once: loading the native engine on a phone it cannot run on would crash the app.
@@ -205,6 +227,7 @@ class LlmService @Inject constructor(
     private companion object {
         const val TAG = "LlmService"
         const val ANSWER_TOKENS = 1024
+        const val EXPANSION_TOKENS = 48
         const val ENGINE_INIT_TIMEOUT_MS = 30_000L
         const val SYSTEM_PROMPT =
             "You are MemoryVault, a private memory assistant."

@@ -1,0 +1,41 @@
+package com.memoryvault.app.ml.rag
+
+import com.memoryvault.app.core.common.text.WordTokenizer
+
+/**
+ * Suggests words a saved item that answers a question might contain, for questions that share no
+ * words with it ("where am I flying to" and a document that says "flight" and "boarding").
+ * Returns nothing when no suggestion is available.
+ */
+interface QueryExpander {
+    suspend fun expand(question: String): List<String>
+}
+
+/** Used where no language model is available. */
+object NoQueryExpansion : QueryExpander {
+    override suspend fun expand(question: String): List<String> = emptyList()
+}
+
+/** Turns the model's reply to an expansion request into a short list of distinct words. */
+object ExpansionParser {
+
+    const val MAX_WORDS = 12
+
+    /**
+     * Words of [reply] that are not already in [question], lower case, without repeats. A reply that
+     * is the no-answer marker, or that is far too long to be a list of words, gives nothing.
+     */
+    fun words(reply: String, question: String): List<String> {
+        val trimmed = reply.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith(NoAnswerDetector.NO_ANSWER_MARKER)) return emptyList()
+        if (trimmed.length > MAX_REPLY_CHARACTERS) return emptyList()
+        val asked = WordTokenizer.words(question).map { it.text }.toSet()
+        return WordTokenizer.words(trimmed)
+            .map { it.text }
+            .filter { it !in asked && it.length > 1 }
+            .distinct()
+            .take(MAX_WORDS)
+    }
+
+    private const val MAX_REPLY_CHARACTERS = 400
+}

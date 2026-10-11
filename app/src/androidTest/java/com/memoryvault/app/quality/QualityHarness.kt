@@ -98,10 +98,6 @@ class QualityHarness private constructor(val context: Context) {
         val dates = IcuRelativeDates(locales)
         val resolver = DateResolver(dates, locales)
         keywordSearch = ChunkKeywordSearch(db.chunkDao(), db.memoryDao())
-        pipeline = RetrievalPipeline(
-            store, db.memoryDao(), db.chunkDao(), keywordSearch,
-            PromptBuilder(DateAnnotator(resolver, dates)), resolver,
-        )
 
         val models = object : ModelRepository {
             override fun getModels(): Flow<List<ModelInfo>> = emptyFlow()
@@ -117,6 +113,10 @@ class QualityHarness private constructor(val context: Context) {
         val settings = SettingsDataStore(context)
         settings.setActiveModel(MODEL_ID)
         llm = LlmService(context, models, settings)
+        pipeline = RetrievalPipeline(
+            store, db.memoryDao(), db.chunkDao(), keywordSearch,
+            PromptBuilder(DateAnnotator(resolver, dates)), resolver, llm,
+        )
         return this
     }
 

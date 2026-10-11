@@ -34,6 +34,10 @@ class RetrievalPipelineIntegrationTest {
     private lateinit var db: MemoryVaultDatabase
     private val vectors = mockk<VectorStore>()
     private lateinit var pipeline: RetrievalPipeline
+    private var expansion: List<String> = emptyList()
+    private val expander = object : QueryExpander {
+        override suspend fun expand(question: String): List<String> = expansion
+    }
 
     private val now = System.currentTimeMillis()
     private val day = 24L * 60 * 60 * 1000
@@ -48,7 +52,7 @@ class RetrievalPipelineIntegrationTest {
         val resolver = DateResolver(dates, locales)
         pipeline = RetrievalPipeline(
             vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
-            PromptBuilder(DateAnnotator(resolver, dates)), resolver,
+            PromptBuilder(DateAnnotator(resolver, dates)), resolver, expander,
         )
     }
 
@@ -460,5 +464,64 @@ class RetrievalPipelineIntegrationTest {
         memory("a", "a.txt", captured = now)
         chunk("ca", "a", "plain text")
         assertEquals(null, pipeline.retrieve("what did I upload").listing)
+    }
+
+    // ---- questions that share no words with the item: the model suggests some ----
+
+    @Test
+    fun `suggested words find an item the question shares no words with`() = runTest {
+        memory("flight", "flight_ticket.pdf")
+        chunk("f1", "flight", "Indigo flight 6E-512 Delhi to Mumbai, boarding at 07:15")
+        memory("other", "car_keys.txt")
+        chunk("k1", "other", "My car keys are inside the blue drawer")
+        expansion = listOf("flight", "ticket", "boarding")
+        val result = pipeline.retrieve("where am I flying to")
+        assertEquals("f1", result.chunks.first().id)
+    }
+
+    @Test
+    fun `suggestions are not asked for when the plain search already found something`() = runTest {
+        memory("m", "a.txt")
+        chunk("c1", "m", "insurance premium")
+        for (i in 1..25) chunk("filler$i", "m", "unrelated filler text number $i", i) // enough text for a word to be rare
+        var asked = 0
+        val counting = RetrievalPipeline(
+            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
+            PromptBuilder(DateAnnotator(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), IcuRelativeDates(listOf(Locale.ENGLISH)))),
+            DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)),
+            object : QueryExpander {
+                override suspend fun expand(question: String): List<String> { asked++; return emptyList() }
+            },
+        )
+        counting.retrieve("insurance premium")
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun `suggestions are not asked for a question about a day`() = runTest {
+        var asked = 0
+        val locales = listOf(Locale.ENGLISH)
+        val dates = IcuRelativeDates(locales)
+        val resolver = DateResolver(dates, locales)
+        val counting = RetrievalPipeline(
+            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
+            PromptBuilder(DateAnnotator(resolver, dates)), resolver,
+            object : QueryExpander {
+                override suspend fun expand(question: String): List<String> { asked++; return emptyList() }
+            },
+        )
+        counting.retrieve("what did I upload yesterday")
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun `a suggestion that matches nothing changes nothing`() = runTest {
+        memory("m", "a.txt")
+        chunk("c1", "m", "plain text about gardening")
+        expansion = listOf("zebra", "volcano")
+        val withSuggestion = pipeline.retrieve("what is my blood group").chunks.map { it.id }
+        expansion = emptyList()
+        val without = pipeline.retrieve("what is my blood group").chunks.map { it.id }
+        assertEquals(without, withSuggestion)
     }
 }
