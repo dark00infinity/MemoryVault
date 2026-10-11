@@ -13,6 +13,7 @@ class PromptBuilder @Inject constructor() {
     private val systemPrompt = """
         Answer the question using ONLY the context below.
         If the context does not mention what is asked, reply exactly: "I couldn't find this information in your stored memories."
+        Write plain text only: no markdown, no asterisks, no em dashes.
     """.trimIndent()
 
     fun buildPrompt(

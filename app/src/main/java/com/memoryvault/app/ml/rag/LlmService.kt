@@ -54,18 +54,19 @@ class LlmService @Inject constructor(
 
     override fun generateStream(prompt: String): Flow<String> = flow {
         stopRequested = false
+        val sanitizer = ResponseSanitizer()
         ensureModelLoaded()
         if (isLoaded) {
             engineMutex.withLock {
                 generateWithModel(prompt, ANSWER_TOKENS).collect { token ->
                     if (stopRequested) return@collect
-                    emit(token)
+                    emit(sanitizer.clean(token))
                 }
             }
         } else {
             extractAnswerFromPrompt(prompt).collect { token ->
                 if (stopRequested) return@collect
-                emit(token)
+                emit(sanitizer.clean(token))
             }
         }
     }
