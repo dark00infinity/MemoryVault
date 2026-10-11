@@ -18,6 +18,7 @@ class PromptBuilder @Inject constructor(
     // Kept short: every prompt token costs on-device prefill time.
     private val systemPrompt = """
         Answer the question using ONLY the context below, speaking to the user as "you".
+        Reply in one complete sentence that states the key detail from the context (the date, amount or name), even for yes or no questions. Never reply with just yes or no.
         Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". A due date that is already in the past means overdue.
         If the context does not mention what is asked, reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER} and nothing else.
         Write plain text only: no markdown, no asterisks, no em dashes.

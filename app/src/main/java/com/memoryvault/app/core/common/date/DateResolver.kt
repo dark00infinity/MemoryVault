@@ -74,19 +74,29 @@ class DateResolver(
         for (phrase in vocabulary.phrases) {
             val length = phrase.words.size
             if (length <= bestLength || length > words.size) continue
-            val at = indexOfPhrase(words, phrase.words)
+            val at = indexOfPhrase(words, phrase)
             if (at < 0) continue
+            val spec = if (phrase.countSlot == RelativePhrase.NO_SLOT) {
+                phrase.spec
+            } else {
+                val count = numberOf(words[at + phrase.countSlot].text) ?: continue
+                val unit = (phrase.spec as RelativeSpec.Counted).unit
+                RelativeSpec.Offset(unit, -count)
+            }
             bestLength = length
-            best = Mention(rangeFor(phrase.spec, nowMillis), at, at + length - 1)
+            best = Mention(rangeFor(spec, nowMillis), at, at + length - 1)
         }
         return best
     }
 
-    private fun indexOfPhrase(words: List<Word>, phrase: List<String>): Int {
-        for (start in 0..words.size - phrase.size) {
+    /** Start of the first place in [words] where [phrase] fits; a count slot fits any number. */
+    private fun indexOfPhrase(words: List<Word>, phrase: RelativePhrase): Int {
+        for (start in 0..words.size - phrase.words.size) {
             var matches = true
-            for (offset in phrase.indices) {
-                if (words[start + offset].text != phrase[offset]) {
+            for (offset in phrase.words.indices) {
+                val word = words[start + offset].text
+                val fits = if (offset == phrase.countSlot) numberOf(word) != null else word == phrase.words[offset]
+                if (!fits) {
                     matches = false
                     break
                 }
@@ -94,6 +104,18 @@ class DateResolver(
             if (matches) return start
         }
         return -1
+    }
+
+    /** The whole number written in [word] in any script's digits ("3", "३", "٣"), or null. */
+    private fun numberOf(word: String): Int? {
+        if (word.isEmpty() || word.length > MAX_COUNT_DIGITS) return null
+        var value = 0
+        for (c in word) {
+            val digit = Character.digit(c, 10)
+            if (digit < 0) return null
+            value = value * 10 + digit
+        }
+        return value.takeIf { it >= 1 }
     }
 
     private fun rangeFor(spec: RelativeSpec, nowMillis: Long): LongRange {
@@ -105,6 +127,7 @@ class DateResolver(
                 CalendarUnit.MONTH -> span(startOfMonth(now).apply { add(Calendar.MONTH, spec.amount) }, Calendar.MONTH)
                 CalendarUnit.YEAR -> span(startOfYear(now).apply { add(Calendar.YEAR, spec.amount) }, Calendar.YEAR)
             }
+            is RelativeSpec.Counted -> error("a counted phrase needs its number first")
             is RelativeSpec.LastWeekday -> {
                 val daysAgo = ((now.get(Calendar.DAY_OF_WEEK) - spec.dayOfWeek + 6) % 7) + 1 // 1..7, never today
                 span(startOfDay(now).apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }, Calendar.DAY_OF_YEAR)
@@ -303,6 +326,7 @@ class DateResolver(
     private companion object {
         val MONTH_STYLES = listOf(TextStyle.FULL, TextStyle.SHORT, TextStyle.FULL_STANDALONE, TextStyle.SHORT_STANDALONE)
         const val MAX_ORDINAL_ENDING = 3
+        const val MAX_COUNT_DIGITS = 4
         const val MIN_YEAR = 1900
         const val MAX_YEAR = 2200
         const val MIN_NUMERIC_DATE = 6

@@ -30,7 +30,9 @@ class FakeRelativeDates : RelativeDateVocabulary, RelativeDateLabeler {
         add(RelativePhrase(listOf("last", "year"), RelativeSpec.Offset(CalendarUnit.YEAR, -1)))
         add(RelativePhrase(listOf("last", "friday"), RelativeSpec.LastWeekday(Calendar.FRIDAY)))
         add(RelativePhrase(listOf("last", "wednesday"), RelativeSpec.LastWeekday(Calendar.WEDNESDAY)))
-        for (n in 1..31) add(RelativePhrase(listOf("$n", "days", "ago"), RelativeSpec.Offset(CalendarUnit.DAY, -n)))
+        add(RelativePhrase(listOf("", "days", "ago"), RelativeSpec.Counted(CalendarUnit.DAY), countSlot = 0))
+        add(RelativePhrase(listOf("", "weeks", "ago"), RelativeSpec.Counted(CalendarUnit.WEEK), countSlot = 0))
+        add(RelativePhrase(listOf("", "months", "ago"), RelativeSpec.Counted(CalendarUnit.MONTH), countSlot = 0))
     }
 
     override fun label(daysFromToday: Long): String = when {

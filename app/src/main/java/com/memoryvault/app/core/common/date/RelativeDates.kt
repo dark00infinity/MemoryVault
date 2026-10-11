@@ -1,6 +1,7 @@
 package com.memoryvault.app.core.common.date
 
 import android.icu.text.DisplayContext
+import android.icu.text.PluralRules
 import android.icu.text.RelativeDateTimeFormatter
 import android.icu.text.RelativeDateTimeFormatter.AbsoluteUnit
 import android.icu.text.RelativeDateTimeFormatter.Direction
@@ -20,9 +21,25 @@ sealed interface RelativeSpec {
 
     /** The most recent given weekday before today, a [Calendar] constant such as Calendar.FRIDAY. */
     data class LastWeekday(val dayOfWeek: Int) : RelativeSpec
+
+    /** "N units ago" with N taken from the question; only the unit is known up front. */
+    data class Counted(val unit: CalendarUnit) : RelativeSpec
 }
 
-data class RelativePhrase(val words: List<String>, val spec: RelativeSpec)
+/**
+ * A relative phrase as lower-case words. For counted phrases ("3 days ago") [countSlot] is the
+ * index of the word that holds the number, which matches any number; [spec] then gives the unit
+ * and the number found in the question sets how far back.
+ */
+data class RelativePhrase(
+    val words: List<String>,
+    val spec: RelativeSpec,
+    val countSlot: Int = NO_SLOT,
+) {
+    companion object {
+        const val NO_SLOT = -1
+    }
+}
 
 /** The relative date phrases a language uses, as lists of lower-case words. */
 interface RelativeDateVocabulary {
@@ -72,13 +89,15 @@ class IcuRelativeDates(
         )
 
     private fun buildPhrases(): List<RelativePhrase> {
-        val result = LinkedHashMap<List<String>, RelativeSpec>()
+        val result = LinkedHashMap<Pair<List<String>, Int>, RelativeSpec>()
         for (locale in locales.distinct()) {
             val f = formatter(locale)
-            fun add(text: String?, spec: RelativeSpec) {
+            fun add(text: String?, spec: RelativeSpec, countSlot: Int = RelativePhrase.NO_SLOT) {
                 if (text.isNullOrBlank()) return
-                val words = WordTokenizer.words(text, locale).map { it.text }
-                if (words.isNotEmpty()) result.putIfAbsent(words, spec)
+                val words = WordTokenizer.words(text, locale).map { it.text }.toMutableList()
+                if (words.isEmpty()) return
+                if (countSlot != RelativePhrase.NO_SLOT) words[countSlot] = ""
+                result.putIfAbsent(words to countSlot, spec)
             }
 
             // Only the present and the past: the app searches what was saved, never the future.
@@ -96,16 +115,28 @@ class IcuRelativeDates(
             for ((absolute, dayOfWeek) in WEEKDAYS) {
                 add(f.format(Direction.LAST, absolute), RelativeSpec.LastWeekday(dayOfWeek))
             }
-            for ((relative, unit, max) in COUNTED_UNITS) {
-                for (n in 1..max) {
-                    add(f.format(n.toDouble(), Direction.LAST, relative), RelativeSpec.Offset(unit, -n))
+            // "N units ago" for any N. Languages word the phrase differently for different counts
+            // (one, two, few, many), so one example number per plural category of the language
+            // gives every form, and the number itself is read from the question.
+            val categories = PluralRules.forLocale(ULocale.forLocale(locale))
+            for ((relative, unit) in COUNTED_UNITS) {
+                for (keyword in categories.keywords) {
+                    val example = categories.getSamples(keyword)
+                        .firstOrNull { it >= 1.0 && it == Math.floor(it) && it < MAX_EXAMPLE } ?: continue
+                    val text = f.format(example, Direction.LAST, relative) ?: continue
+                    val slot = WordTokenizer.words(text, locale).indexOfFirst { word -> word.text.all(Character::isDigit) }
+                    if (slot >= 0) {
+                        add(text, RelativeSpec.Counted(unit), slot)
+                    } else {
+                        // Some languages spell the small counts out ("a day ago", "two days ago")
+                        // instead of writing digits, so those are fixed phrases for that count.
+                        add(text, RelativeSpec.Offset(unit, -example.toInt()))
+                    }
                 }
             }
         }
-        return result.map { (words, spec) -> RelativePhrase(words, spec) }
+        return result.map { (key, spec) -> RelativePhrase(key.first, spec, key.second) }
     }
-
-    private data class Counted(val relative: RelativeUnit, val unit: CalendarUnit, val max: Int)
 
     private companion object {
         val WEEKDAYS = listOf(
@@ -118,12 +149,14 @@ class IcuRelativeDates(
             AbsoluteUnit.SATURDAY to Calendar.SATURDAY,
         )
 
-        // "3 days ago" up to about a month, "6 weeks ago", "5 months ago", "2 years ago".
         val COUNTED_UNITS = listOf(
-            Counted(RelativeUnit.DAYS, CalendarUnit.DAY, 31),
-            Counted(RelativeUnit.WEEKS, CalendarUnit.WEEK, 8),
-            Counted(RelativeUnit.MONTHS, CalendarUnit.MONTH, 24),
-            Counted(RelativeUnit.YEARS, CalendarUnit.YEAR, 5),
+            RelativeUnit.DAYS to CalendarUnit.DAY,
+            RelativeUnit.WEEKS to CalendarUnit.WEEK,
+            RelativeUnit.MONTHS to CalendarUnit.MONTH,
+            RelativeUnit.YEARS to CalendarUnit.YEAR,
         )
+
+        /** Example numbers for plural categories are taken below this, so they stay one or two digits. */
+        const val MAX_EXAMPLE = 1000.0
     }
 }
