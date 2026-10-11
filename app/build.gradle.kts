@@ -49,7 +49,7 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // The bundled GGUF engine only ships arm64-v8a and x86_64 libraries, so 32-bit
+            // The llama.cpp engine is built for arm64-v8a and x86_64 only, so 32-bit
             // ABIs would crash on first AI use; ship arm64 only for real devices.
             ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = false
@@ -141,8 +141,8 @@ dependencies {
     // SAF folder auto-indexing
     implementation(libs.androidx.documentfile)
 
-    // GGUF Engine
-    implementation(files("../libs/gguf_lib-release.aar"))
+    // On-device llama.cpp engine (built from upstream examples/llama.android, see libs/README.md)
+    implementation(files("../libs/llama-android-release.aar"))
 
     // Security
     implementation(libs.androidx.security.crypto)

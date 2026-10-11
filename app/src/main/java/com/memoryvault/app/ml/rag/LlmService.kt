@@ -1,9 +1,14 @@
 package com.memoryvault.app.ml.rag
 
 import android.content.Context
+import android.util.Log
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import com.arm.aichat.isModelLoaded
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -16,8 +21,8 @@ import javax.inject.Singleton
 
 /**
  * LLM inference abstraction. Supports streaming token generation.
- * When a real model is loaded via MediaPipe/LiteRT, it delegates to the
- * MediaPipe LLM Inference API. Otherwise falls back to a context-based
+ * When a real model is loaded it delegates to the on-device llama.cpp engine.
+ * Otherwise falls back to a context-based
  * extraction that returns relevant snippets from the retrieved context.
  */
 interface LlmProvider {
@@ -39,121 +44,68 @@ class LlmService @Inject constructor(
     private var isLoaded = false
 
     @Volatile
-    private var isGenerating = false
-
-    @Volatile
     private var stopRequested = false
 
-    // Set only around loadModel()'s engine.unload()/engine.load() calls, so
-    // stopGeneration() can skip the native stop call during that narrow window
-    // instead of racing a concurrent load/unload on the same native engine.
-    @Volatile
-    private var isLoadingModel = false
-
-    // Guards the GGMLEngine singleton against concurrent native calls — e.g. the
-    // Search quick-answer and the full chat flow both go through this service.
-    // stopGeneration() deliberately does NOT take this lock: it must be able to
-    // interrupt a call already holding it.
+    // Serialises native calls: the Search quick-answer and the chat flow share one engine.
+    // stopGeneration() deliberately does NOT take this lock so it can interrupt a running call.
     private val engineMutex = Mutex()
 
+    // On-device llama.cpp engine (official Android example library, com.arm.aichat).
+    private val engine: InferenceEngine by lazy { AiChat.getInferenceEngine(context) }
+
     override fun generateStream(prompt: String): Flow<String> = flow {
-        isGenerating = true
         stopRequested = false
-        try {
-            ensureModelLoaded()
-            if (isLoaded) {
-                engineMutex.withLock {
-                    generateWithModel(prompt).collect { token ->
-                        if (stopRequested) return@collect
-                        emit(token)
-                    }
-                }
-            } else {
-                extractAnswerFromPrompt(prompt).collect { token ->
+        ensureModelLoaded()
+        if (isLoaded) {
+            engineMutex.withLock {
+                generateWithModel(prompt, ANSWER_TOKENS).collect { token ->
                     if (stopRequested) return@collect
                     emit(token)
                 }
             }
-        } finally {
-            isGenerating = false
+        } else {
+            extractAnswerFromPrompt(prompt).collect { token ->
+                if (stopRequested) return@collect
+                emit(token)
+            }
         }
     }
 
-    // The GGUF Engine for on-device inference
-    private val engine = com.dark.gguf_lib.GGMLEngine()
-
-    override suspend fun isModelLoaded(): Boolean = engine.isLoaded
+    override suspend fun isModelLoaded(): Boolean = engine.state.value.isModelLoaded
 
     override suspend fun loadModel(path: String): Boolean = withContext(Dispatchers.IO) {
         engineMutex.withLock {
-            isLoadingModel = true
+            isLoaded = false
+            if (!java.io.File(path).exists()) return@withLock false
             try {
-                if (engine.isLoaded) {
-                    engine.unload()
-                }
-                val file = java.io.File(path)
-                if (!file.exists()) {
-                    isLoaded = false
-                    return@withLock false
-                }
-
-                isLoaded = try {
-                    val success = engine.load(
-                        path = path,
-                        contextSize = 2048,
-                        threads = 4,
-                        flashAttn = true,
-                        cacheTypeK = "q8_0",
-                        cacheTypeV = "q8_0"
-                    )
-                    if (success) {
-                        try {
-                            engine.setSampling(
-                                temperature = 0.1f,
-                                topK = 40,
-                                topP = 0.9f,
-                                minP = 0.05f,
-                                mirostat = 0,
-                                mirostatTau = 5.0f,
-                                mirostatEta = 0.1f,
-                                seed = -1
-                            )
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-                    success
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                    false
-                }
-                isLoaded
-            } finally {
-                isLoadingModel = false
+                if (engine.state.value.isModelLoaded) engine.cleanUp()
+                // The native library initialises asynchronously after the engine is created.
+                engine.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
+                if (engine.state.value is InferenceEngine.State.Error) engine.cleanUp()
+                engine.loadModel(path)
+                isLoaded = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Model load failed", e)
+                runCatching { engine.cleanUp() }
             }
+            isLoaded
         }
     }
 
     suspend fun unloadModel() = withContext(Dispatchers.IO) {
         engineMutex.withLock {
-            if (engine.isLoaded) engine.unload()
+            if (engine.state.value.isModelLoaded) runCatching { engine.cleanUp() }
             isLoaded = false
         }
     }
 
     override fun stopGeneration() {
         stopRequested = true
-        // Skip the native call while a load/unload is in flight — calling
-        // engine.stopGeneration() concurrently with engine.load()/unload() is the
-        // exact race this guard exists to avoid. stopRequested is still set, so
-        // the cooperative flow cancellation still takes effect once loading finishes.
-        if (!isLoadingModel) {
-            engine.stopGeneration()
-        }
+        engine.stopGeneration()
     }
 
     suspend fun ensureModelLoaded(): Boolean = withContext(Dispatchers.IO) {
-        if (engine.isLoaded) {
+        if (engine.state.value.isModelLoaded) {
             isLoaded = true
             return@withContext true
         }
@@ -166,80 +118,51 @@ class LlmService @Inject constructor(
     }
 
     /**
-     * When a real LLM is loaded, this streams tokens from the GGUF Engine.
+     * Streams tokens from the engine. Every call is stateless: setting the system prompt
+     * resets the native conversation, so earlier questions never leak into this one.
+     * Caller must hold [engineMutex].
      */
-    private fun generateWithModel(prompt: String): Flow<String> = flow {
+    private fun generateWithModel(prompt: String, maxTokens: Int): Flow<String> = flow {
         try {
-            var stopFound = false
-            
-            // Format prompt into a chat template JSON array
-            val messagesJson = """[{"role": "user", "content": ${org.json.JSONObject.quote(prompt.trim())}}]"""
-            
-            engine.generateMultiTurnFlow(messagesJson, 1024).collect { event ->
-                if (stopFound) return@collect
-                
-                when (event) {
-                    is com.dark.gguf_lib.models.GenerationEvent.Token -> {
-                        var txt = event.text
-                        if (txt.contains("<end_of_turn>") || txt.contains("<eos>") || txt.contains("</end_of_turn>")) {
-                            stopFound = true
-                            engine.stopGeneration()
-                            txt = txt.replace("<end_of_turn>", "")
-                                     .replace("</end_of_turn>", "")
-                                     .replace("<eos>", "")
-                        }
-                        if (txt.isNotEmpty()) {
-                            emit(txt)
-                        }
-                    }
-                    is com.dark.gguf_lib.models.GenerationEvent.Error -> {
-                        emit("\n[Error: ${event.message}]")
-                    }
-                    else -> {} // Ignore Done, Metrics, etc. for now
-                }
+            engine.setSystemPrompt(SYSTEM_PROMPT)
+            engine.sendUserPrompt(prompt.trim(), maxTokens).collect { raw ->
+                val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
+                if (txt.isNotEmpty()) emit(txt)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            Log.e(TAG, "Generation failed", e)
+            runCatching { engine.cleanUp() }
+            isLoaded = false
             emit("\n[Model execution failed: ${e.message}]")
         }
     }
 
     override suspend fun generateExpansion(query: String): List<String> = withContext(Dispatchers.IO) {
         if (!isLoaded) return@withContext emptyList()
-        
+
         val prompt = """
-            You are an expert search assistant.
             Extract 1 or 2 core entity keywords from the question to search in a database.
-            Focus ONLY on specific names, places, and subjects (e.g., "Deepak", "hotel", "Ixigo"). 
+            Focus ONLY on specific names, places, and subjects (e.g., "Deepak", "hotel", "Ixigo").
             Do NOT include adjectives like "good", "bad", "best".
             Return ONLY the keywords separated by newlines. Do not add numbers, bullets, or explanations.
             Question: $query
         """.trimIndent()
-        
-        val messagesJson = """[{"role": "user", "content": ${org.json.JSONObject.quote(prompt)}}]"""
-        val response = StringBuilder()
-        var stopFound = false
 
+        val response = StringBuilder()
         try {
             engineMutex.withLock {
-                engine.generateMultiTurnFlow(messagesJson, 256).collect { event ->
-                    if (stopFound) return@collect
-                    if (event is com.dark.gguf_lib.models.GenerationEvent.Token) {
-                        var txt = event.text
-                        if (txt.contains("<end_of_turn>") || txt.contains("<eos>") || txt.contains("</end_of_turn>")) {
-                            stopFound = true
-                            engine.stopGeneration()
-                            txt = txt.replace("<end_of_turn>", "").replace("</end_of_turn>", "").replace("<eos>", "")
-                        }
-                        response.append(txt)
-                    }
-                }
+                generateWithModel(prompt, EXPANSION_TOKENS).collect { response.append(it) }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Query expansion failed", e)
         }
-        
-        val lines = response.toString().trim().lines()
-        return@withContext lines.map { it.replace(Regex("^\\d+\\.\\s*"), "").removePrefix("- ").removePrefix("* ").trim() }
+
+        response.toString().trim().lines()
+            .map { it.replace(Regex("^\\d+\\.\\s*"), "").removePrefix("- ").removePrefix("* ").trim() }
             .filter { it.isNotBlank() }
     }
 
@@ -329,5 +252,13 @@ class LlmService @Inject constructor(
             if (bestChunk != null && bestScore > 0) return bestChunk
         }
         return null
+    }
+
+    private companion object {
+        const val TAG = "LlmService"
+        const val ANSWER_TOKENS = 1024
+        const val EXPANSION_TOKENS = 64
+        const val SYSTEM_PROMPT =
+            "You are MemoryVault, a private assistant that answers only from the user's saved memories."
     }
 }

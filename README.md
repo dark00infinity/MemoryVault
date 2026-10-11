@@ -32,7 +32,7 @@ Everything is stored encrypted on your phone. There is no account, no cloud sync
 ## Requirements
 
 - Android 10 (API 29) or newer
-- 64-bit ARM device (arm64-v8a). The bundled AI engine has no 32-bit build.
+- 64-bit ARM device (arm64-v8a). The bundled llama.cpp engine has no 32-bit build.
 - About 6 GB of RAM recommended for the AI model, and about 3 GB of free storage for its download
 
 ## Build
@@ -71,9 +71,10 @@ app/src/main/java/com/memoryvault/app/
 
 ## Status and known limitations
 
-This is an early version. It builds and the unit tests pass, and the screens above were captured on an Android emulator, but it has not yet had real-device testing. In particular:
+This is an early version. It builds and the unit tests pass. The full flow (OCR, search, 3.1 GB model download with SHA-256 check, Gemma 4 answers with sources) was exercised on an x86_64 Android emulator, but it has not yet had real-device testing. In particular:
 
-- Loading Gemma 4 in the bundled llama.cpp engine has not been verified on a physical phone.
+- Gemma 4 E2B loads and answers in the bundled llama.cpp engine on the emulator (including refusing questions the memories cannot answer). Speed and memory use on physical phones are untested; on the emulator an answer takes roughly 10 to 30 seconds.
+- The engine is the upstream llama.cpp Android example built locally with a few small patches. See [libs/README.md](libs/README.md).
 - PDF text extraction is not implemented yet. PDFs are stored and can carry a note, but their contents are not searchable.
 - Model downloads are checked against a pinned SHA-256, but the model comes from a third-party Hugging Face repository.
 - Search quality with the bundled embedder has not been benchmarked against alternatives.

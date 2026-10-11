@@ -5,9 +5,8 @@
 # Keep Room generated code
 -keep class * extends androidx.room.RoomDatabase { *; }
 
-# MediaPipe / GenAI
+# MediaPipe text embedder
 -keep class com.google.mediapipe.** { *; }
--keep class com.google.mediapipe.tasks.genai.** { *; }
 
 # ML Kit
 -keep class com.google.mlkit.** { *; }
