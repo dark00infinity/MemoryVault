@@ -36,6 +36,10 @@ class SearchViewModelTest {
     private val llm = mockk<LlmService>(relaxed = true)
     private lateinit var vm: SearchViewModel
 
+    private companion object {
+        const val NOT_FOUND = "nothing found message"
+    }
+
     private val source = Source(fileId = "f1", filename = "bill.png", mimeType = "image/png")
 
     @Before
@@ -43,6 +47,7 @@ class SearchViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         coEvery { search.invoke(any()) } returns emptyList()
         coEvery { llm.ensureModelLoaded() } returns true
+        every { llm.notFoundMessage } returns NOT_FOUND
         vm = SearchViewModel(search, pipeline, llm)
     }
 
@@ -64,7 +69,7 @@ class SearchViewModelTest {
     @Test
     fun `tokens are collected into the answer and sources are shown`() {
         coEvery { pipeline.retrieve("hello there") } returns retrieval()
-        every { llm.generateStream("PROMPT") } returns flowOf("Hel", "lo")
+        every { llm.generateStream(any()) } returns flowOf("Hel", "lo")
         vm.onQueryChange("hello there")
         vm.askCurrentQuestion()
         val state = vm.uiState.value
@@ -78,20 +83,11 @@ class SearchViewModelTest {
     @Test
     fun `a not found reply hides the sources`() {
         coEvery { pipeline.retrieve(any()) } returns retrieval()
-        every { llm.generateStream(any()) } returns flowOf("I couldn't find this information in your stored memories.")
+        every { llm.generateStream(any()) } returns flowOf(NOT_FOUND)
         vm.onQueryChange("passport number")
         vm.askCurrentQuestion()
         assertTrue(vm.uiState.value.answerSources.isEmpty())
-        assertTrue(vm.uiState.value.quickAnswer.startsWith("I couldn't find"))
-    }
-
-    @Test
-    fun `a nothing saved reply hides the sources too`() {
-        coEvery { pipeline.retrieve(any()) } returns retrieval()
-        every { llm.generateStream(any()) } returns flowOf("Nothing was saved on 5 Oct 2026.")
-        vm.onQueryChange("anything on 5 oct")
-        vm.askCurrentQuestion()
-        assertTrue(vm.uiState.value.answerSources.isEmpty())
+        assertEquals(NOT_FOUND, vm.uiState.value.quickAnswer)
     }
 
     @Test
@@ -190,7 +186,7 @@ class SearchViewModelTest {
     fun `an empty prompt falls back to a prompt built without context`() {
         coEvery { pipeline.retrieve(any()) } returns retrieval(prompt = "")
         every { pipeline.buildPrompt("question here", emptyList(), emptyList()) } returns "FALLBACK"
-        every { llm.generateStream("FALLBACK") } returns flowOf("answer")
+        every { llm.generateStream(match { it.prompt == "FALLBACK" }) } returns flowOf("answer")
         vm.onQueryChange("question here")
         vm.askCurrentQuestion()
         assertEquals("answer", vm.uiState.value.quickAnswer)
@@ -299,21 +295,5 @@ class SearchViewModelTest {
         val long = "word ".repeat(10_000)
         vm.onQueryChange(long)
         assertEquals(long, vm.uiState.value.query)
-    }
-
-    // ---- not found detection ----
-
-    @Test
-    fun `standard not found reply is detected`() {
-        assertTrue(SearchViewModel.isNotFoundAnswer("I couldn't find this information in your stored memories."))
-        assertTrue(SearchViewModel.isNotFoundAnswer("  i couldn't find this information"))
-        assertTrue(SearchViewModel.isNotFoundAnswer("Nothing was saved on 5 Oct 2026."))
-    }
-
-    @Test
-    fun `real answers are not treated as not found`() {
-        assertFalse(SearchViewModel.isNotFoundAnswer("Amount due: Rs 1,284.50."))
-        assertFalse(SearchViewModel.isNotFoundAnswer(""))
-        assertFalse(SearchViewModel.isNotFoundAnswer("The report says nothing was saved on that day."))
     }
 }

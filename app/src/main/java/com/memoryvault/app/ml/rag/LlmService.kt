@@ -5,31 +5,34 @@ import android.util.Log
 import com.arm.aichat.AiChat
 import com.arm.aichat.InferenceEngine
 import com.arm.aichat.isModelLoaded
+import com.memoryvault.app.R
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.repository.ModelRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
 import com.memoryvault.app.ml.model.DeviceSupport
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * LLM inference abstraction. Supports streaming token generation.
- * When a real model is loaded it delegates to the on-device llama.cpp engine.
- * Otherwise falls back to a context-based
- * extraction that returns relevant snippets from the retrieved context.
+ * When the model is loaded it runs on the on-device llama.cpp engine; otherwise it answers with
+ * the best matching sentence from the retrieved text, so the app works before the download.
  */
 interface LlmProvider {
-    fun generateStream(prompt: String): Flow<String>
+    /** What the app shows when nothing in the saved items answers the question. */
+    val notFoundMessage: String
+
+    fun generateStream(request: AnswerRequest): Flow<String>
     suspend fun isModelLoaded(): Boolean
     suspend fun loadModel(path: String): Boolean
     fun stopGeneration()
@@ -55,21 +58,40 @@ class LlmService @Inject constructor(
     // On-device llama.cpp engine (official Android example library, com.arm.aichat).
     private val engine: InferenceEngine by lazy { AiChat.getInferenceEngine(context) }
 
-    override fun generateStream(prompt: String): Flow<String> = flow {
+    override val notFoundMessage: String
+        get() = context.getString(R.string.answer_not_found)
+
+    override fun generateStream(request: AnswerRequest): Flow<String> = flow {
         stopRequested = false
         val sanitizer = ResponseSanitizer()
         ensureModelLoaded()
         if (isLoaded) {
+            val detector = NoAnswerDetector()
             engineMutex.withLock {
-                generateWithModel(prompt, ANSWER_TOKENS).collect { token ->
+                generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
                     if (stopRequested) return@collect
-                    emit(sanitizer.clean(token))
+                    val shown = detector.accept(token)
+                    if (shown.isNotEmpty()) emit(sanitizer.clean(shown))
                 }
             }
+            val rest = detector.finish()
+            if (detector.matched) {
+                emit(notFoundMessage)
+            } else if (rest.isNotEmpty() && !stopRequested) {
+                emit(sanitizer.clean(rest))
+            }
         } else {
-            extractAnswerFromPrompt(prompt).collect { token ->
-                if (stopRequested) return@collect
-                emit(sanitizer.clean(token))
+            val sentence = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
+            val answer = if (sentence == null) {
+                notFoundMessage
+            } else {
+                context.getString(R.string.answer_from_saved_items, sentence)
+            }
+            // Word by word for a typing effect.
+            val words = answer.split(' ')
+            for ((index, word) in words.withIndex()) {
+                if (stopRequested) break
+                emit(sanitizer.clean(if (index == 0) word else " $word"))
             }
         }
     }
@@ -156,96 +178,8 @@ class LlmService @Inject constructor(
             Log.e(TAG, "Generation failed", e)
             runCatching { engine.cleanUp() }
             isLoaded = false
-            emit("\n[Model execution failed: ${e.message}]")
+            emit("\n" + context.getString(R.string.answer_failed))
         }
-    }
-
-    /**
-     * Context-based answer extraction fallback. Parses the <context> and
-     * <user_notes> blocks from the prompt and constructs a relevant answer
-     * using the retrieved information. This ensures the app is functional
-     * even before a model is downloaded.
-     */
-    private fun extractAnswerFromPrompt(prompt: String): Flow<String> = flow {
-        val contextBlock = extractBlock(prompt, "<context>", "</context>")
-        val notesBlock = extractBlock(prompt, "<user_notes>", "</user_notes>")
-        val question = extractQuestion(prompt)
-
-        val answer = buildString {
-            if (contextBlock.isBlank() && notesBlock.isBlank()) {
-                append("I couldn't find this information in your stored memories.")
-            } else {
-                val relevantSnippet = findRelevantSnippet(contextBlock, notesBlock, question)
-                if (relevantSnippet != null) {
-                    append("According to your stored memory, ")
-                    append(relevantSnippet)
-                } else {
-                    append("I couldn't find this information in your stored memories.")
-                }
-            }
-        }
-        // Stream word by word for a typing effect
-        val words = answer.split(" ")
-        words.forEachIndexed { index, word ->
-            if (index == 0) emit(word) else emit(" $word")
-        }
-    }
-
-    private fun extractBlock(text: String, startTag: String, endTag: String): String {
-        val startIdx = text.indexOf(startTag)
-        if (startIdx < 0) return ""
-        val contentStart = startIdx + startTag.length
-        val endIdx = text.indexOf(endTag, contentStart)
-        if (endIdx < 0) return ""
-        return text.substring(contentStart, endIdx).trim()
-    }
-
-    private fun extractQuestion(prompt: String): String {
-        val marker = "Question: "
-        val idx = prompt.lastIndexOf(marker)
-        if (idx < 0) return ""
-        var questionPart = prompt.substring(idx + marker.length)
-        val endIdx = questionPart.indexOf("<end_of_turn>")
-        if (endIdx >= 0) {
-            questionPart = questionPart.substring(0, endIdx)
-        }
-        return questionPart.trim()
-    }
-
-    private fun findRelevantSnippet(context: String, notes: String, question: String): String? {
-        val questionWords = question.lowercase()
-            .split(Regex("\\s+"))
-            .filter { it.length > 2 }
-            .toSet()
-
-        // Check notes first — user notes are high-signal
-        if (notes.isNotBlank()) {
-            val noteLines = notes.lines().filter { it.startsWith("- ") }
-            for (line in noteLines) {
-                val content = line.removePrefix("- ").lowercase()
-                val matchCount = questionWords.count { word -> content.contains(word) }
-                if (matchCount > 0) {
-                    return line.removePrefix("- ").substringAfter(": ").ifBlank { line.removePrefix("- ") }
-                }
-            }
-        }
-
-        // Check context chunks
-        if (context.isNotBlank()) {
-            val chunks = context.split(Regex("\\[\\d+\\]"))
-            var bestChunk: String? = null
-            var bestScore = 0
-            for (chunk in chunks) {
-                val lower = chunk.lowercase()
-                val score = questionWords.count { word -> lower.contains(word) }
-                if (score > bestScore) {
-                    bestScore = score
-                    bestChunk = chunk.trim().take(300)
-                }
-            }
-            if (bestChunk != null && bestScore > 0) return bestChunk
-        }
-        return null
     }
 
     private companion object {

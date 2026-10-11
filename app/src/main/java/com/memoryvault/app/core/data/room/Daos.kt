@@ -43,8 +43,12 @@ interface MemoryDao {
     @Query("DELETE FROM memories")
     suspend fun deleteAllMemories()
 
-    @Query("SELECT * FROM memories WHERE title LIKE '%' || :query || '%' OR userNote LIKE '%' || :query || '%' OR ocrText LIKE '%' || :query || '%' OR extractedText LIKE '%' || :query || '%' OR filename LIKE '%' || :query || '%' OR tags LIKE '%' || :query || '%' ORDER BY uploadDate DESC")
-    suspend fun searchMemories(query: String): List<MemoryEntity>
+    /** Memories whose title, note, text, file name or tags match a [LikePattern]. */
+    @Query("SELECT * FROM memories WHERE title LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\' OR ocrText LIKE :pattern ESCAPE '\\' OR extractedText LIKE :pattern ESCAPE '\\' OR filename LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' ORDER BY uploadDate DESC")
+    suspend fun searchMemories(pattern: String): List<MemoryEntity>
+
+    @Query("SELECT COUNT(*) FROM memories")
+    suspend fun countMemories(): Int
 }
 
 @Dao
@@ -67,8 +71,12 @@ interface ChunkDao {
     @Query("DELETE FROM chunks")
     suspend fun deleteAllChunks()
 
-    @Query("SELECT * FROM chunks WHERE text LIKE '%' || :query || '%'")
-    suspend fun searchChunks(query: String): List<ChunkEntity>
+    /** Number of chunks whose text matches a [LikePattern]. */
+    @Query("SELECT COUNT(*) FROM chunks WHERE text LIKE :pattern ESCAPE '\\'")
+    suspend fun countMatching(pattern: String): Int
+
+    @Query("SELECT * FROM chunks WHERE text LIKE :pattern ESCAPE '\\' LIMIT :limit")
+    suspend fun findMatching(pattern: String, limit: Int): List<ChunkEntity>
 
     @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
     suspend fun countUnembedded(): Int

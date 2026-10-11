@@ -55,4 +55,7 @@
     <string name="biometric_prompt_subtitle">Authenticate to access your memories</string>
     <string name="biometric_prompt_negative">Cancel</string>
     <string name="could_not_find">I couldn\'t find this information in your stored memories.</string>
+    <string name="answer_not_found">I couldn\'t find this information in your saved items.</string>
+    <string name="answer_from_saved_items">From your saved items: %1$s</string>
+    <string name="answer_failed">The AI could not answer just now. Please try again.</string>
 </resources>

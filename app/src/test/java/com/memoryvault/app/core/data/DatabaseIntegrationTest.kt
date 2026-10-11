@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
 import com.memoryvault.app.core.data.room.ChunkEntity
+import com.memoryvault.app.core.data.room.LikePattern
 import com.memoryvault.app.core.data.room.MemoryEntity
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
@@ -175,8 +176,8 @@ class DatabaseIntegrationTest {
     fun `chunk text search is case insensitive and finds substrings`() = runTest {
         val dao = db.chunkDao()
         dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking")))
-        assertEquals(listOf("c1"), dao.searchChunks("insurance").map { it.id })
-        assertEquals(listOf("c1"), dao.searchChunks("surance pol").map { it.id })
+        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("insurance"), 50).map { it.id })
+        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("surance pol"), 50).map { it.id })
     }
 
     @Test

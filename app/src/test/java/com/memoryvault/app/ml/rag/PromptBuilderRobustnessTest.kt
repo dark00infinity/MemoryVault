@@ -10,7 +10,7 @@ import java.util.Calendar
 
 class PromptBuilderRobustnessTest {
 
-    private val builder = PromptBuilder()
+    private val builder = com.memoryvault.app.testing.TestDates.promptBuilder()
     private val now = Calendar.getInstance().apply { set(2026, Calendar.OCTOBER, 11, 9, 0, 0) }.timeInMillis
 
     private fun mem(id: String, name: String, note: String = "", captured: Long = now) = MemoryItem(
@@ -130,7 +130,7 @@ class PromptBuilderRobustnessTest {
     @Test
     fun `instructions ask for plain text and a not found reply`() {
         val p = prompt("q", emptyList(), emptyList())
-        assertTrue(p.contains("I couldn't find this information in your stored memories."))
+        assertTrue(p.contains("reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER}"))
         assertTrue(p.contains("plain text"))
     }
 }

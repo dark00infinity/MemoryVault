@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.memoryvault.app.core.domain.model.Source
 import com.memoryvault.app.core.domain.model.SearchResult
 import com.memoryvault.app.core.domain.usecase.SearchMemoriesUseCase
+import com.memoryvault.app.ml.rag.AnswerRequest
 import com.memoryvault.app.ml.rag.LlmService
 import com.memoryvault.app.ml.rag.RetrievalPipeline
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -101,14 +102,14 @@ class SearchViewModel @Inject constructor(
                     isRetrievingAnswer = false,
                     answerSources = retrievalResult.sources,
                 )
-                llmService.generateStream(prompt).collect { token ->
+                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks)).collect { token ->
                     _uiState.value = _uiState.value.copy(
                         quickAnswer = _uiState.value.quickAnswer + token,
                     )
                 }
                 // The sources were only the closest matches; listing them under a
                 // "not found" reply would suggest they contain the answer.
-                val notFound = isNotFoundAnswer(_uiState.value.quickAnswer)
+                val notFound = _uiState.value.quickAnswer == llmService.notFoundMessage
                 _uiState.value = _uiState.value.copy(
                     isAnswering = false,
                     isRetrievingAnswer = false,
@@ -135,14 +136,5 @@ class SearchViewModel @Inject constructor(
             answerSources = emptyList(),
             answerError = null,
         )
-    }
-
-    companion object {
-        /** True when the reply says nothing matched, so its closest-match sources should not be shown. */
-        internal fun isNotFoundAnswer(answer: String): Boolean =
-            answer.trimStart().let {
-                it.startsWith("I couldn't find", ignoreCase = true) ||
-                    it.startsWith("Nothing was saved", ignoreCase = true)
-            }
     }
 }

@@ -4,6 +4,7 @@ import android.net.Uri
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.SearchResult
 import com.memoryvault.app.core.domain.repository.MemoryRepository
+import com.memoryvault.app.ml.rag.AnswerRequest
 import com.memoryvault.app.ml.rag.RetrievalPipeline
 import com.memoryvault.app.ml.rag.LlmService
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +40,7 @@ class AskQuestionUseCase @Inject constructor(
             retrievalPipeline.buildPrompt(question, emptyList(), emptyList())
         }
         val response = StringBuilder()
-        llmService.generateStream(fullPrompt).collect { token ->
+        llmService.generateStream(AnswerRequest(fullPrompt, question, retrievalResult.chunks)).collect { token ->
             response.append(token)
             emit(AskEvent.Token(token))
         }

@@ -2,7 +2,9 @@ package com.memoryvault.app.ml.rag
 
 import android.content.Context
 import androidx.room.Room
-import com.memoryvault.app.core.common.util.RelativeDateParser
+import com.memoryvault.app.core.common.date.DateAnnotator
+import com.memoryvault.app.core.common.date.DateResolver
+import com.memoryvault.app.core.common.date.IcuRelativeDates
 import com.memoryvault.app.core.data.room.ChunkEntity
 import com.memoryvault.app.core.data.room.MemoryEntity
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
@@ -22,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.util.Calendar
+import java.util.Locale
 
 /** The real retrieval pipeline over a real database; only vector search is faked. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,7 +43,13 @@ class RetrievalPipelineIntegrationTest {
         val context: Context = RuntimeEnvironment.getApplication()
         db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).allowMainThreadQueries().build()
         coEvery { vectors.search(any(), any()) } returns emptyList()
-        pipeline = RetrievalPipeline(vectors, db.memoryDao(), db.chunkDao(), PromptBuilder(), RelativeDateParser())
+        val locales = listOf(Locale.ENGLISH, Locale.FRENCH)
+        val dates = IcuRelativeDates(locales)
+        val resolver = DateResolver(dates, locales)
+        pipeline = RetrievalPipeline(
+            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao()),
+            PromptBuilder(DateAnnotator(resolver, dates)), resolver,
+        )
     }
 
     @After
@@ -110,6 +119,16 @@ class RetrievalPipelineIntegrationTest {
     }
 
     @Test
+    fun `rarer words decide the order of keyword hits`() = runTest {
+        memory("m1", "a.txt")
+        // "passport" is rare in the vault, "note" is in most chunks.
+        chunk("rare", "m1", "passport number note")
+        (1..6).forEach { chunk("c$it", "m1", "note about thing $it", it) }
+        val result = pipeline.retrieve("my passport note")
+        assertEquals("rare", result.chunks.first().id)
+    }
+
+    @Test
     fun `at most five chunks go into the prompt`() = runTest {
         memory("m1", "a.txt")
         (1..12).forEach { chunk("c$it", "m1", "insurance note number $it", it) }
@@ -173,7 +192,7 @@ class RetrievalPipelineIntegrationTest {
     @Test
     fun `dates in the retrieved text are labelled relative to today`() = runTest {
         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) }
-        val tomorrow = java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.ENGLISH).format(cal.time)
+        val tomorrow = java.text.SimpleDateFormat("d MMMM yyyy", Locale.ENGLISH).format(cal.time)
         memory("m1", "bill.txt")
         chunk("c1", "m1", "Electricity bill. Due date: $tomorrow")
         val prompt = pipeline.retrieve("electricity bill due").augmentedPrompt
@@ -189,6 +208,15 @@ class RetrievalPipelineIntegrationTest {
     }
 
     @Test
+    fun `like wildcards typed by the user match literally`() = runTest {
+        memory("m1", "a.txt")
+        chunk("c1", "m1", "plain words only")
+        chunk("c2", "m1", "50% discount offer")
+        val result = pipeline.retrieve("50%")
+        assertEquals(listOf("c2"), result.chunks.map { it.id })
+    }
+
+    @Test
     fun `a very long question is handled`() = runTest {
         memory("m1", "a.txt")
         chunk("c1", "m1", "insurance")
@@ -196,27 +224,37 @@ class RetrievalPipelineIntegrationTest {
         assertTrue(result.chunks.isNotEmpty())
     }
 
+    @Test
+    fun `a question in another script is searched`() = runTest {
+        memory("m1", "hindi.txt")
+        chunk("c1", "m1", "बिजली का बिल जमा करना है")
+        val result = pipeline.retrieve("बिजली बिल")
+        assertEquals(listOf("c1"), result.chunks.map { it.id })
+    }
+
     // ---- date questions ----
 
     @Test
-    fun `asking about today lists only what was saved today`() = runTest {
+    fun `asking about today puts the items saved today first and lists them`() = runTest {
         memory("today1", "note.txt", captured = now)
         memory("old", "old.txt", captured = now - 30 * day)
         chunk("t1", "today1", "Aman is my friend")
         chunk("o1", "old", "Aman is also mentioned in this old file")
         val result = pipeline.retrieve("what did I save today about Aman")
-        assertEquals(listOf("t1"), result.chunks.map { it.id })
-        assertEquals(listOf("note.txt"), result.sources.map { it.filename })
+        assertEquals("t1", result.chunks.first().id)
+        assertTrue(result.augmentedPrompt.contains("Items saved in the period you asked about: note.txt."))
     }
 
     @Test
-    fun `an old item matching the words is left out when a date is given`() = runTest {
+    fun `a matching older item is still available when a date is mentioned`() = runTest {
         memory("old", "old.txt", captured = now - 40 * day)
         chunk("o1", "old", "electricity bill from long ago")
         memory("new", "new.txt", captured = now)
         chunk("n1", "new", "something unrelated saved today")
         val result = pipeline.retrieve("electricity bill saved today")
-        assertEquals(listOf("n1"), result.chunks.map { it.id })
+        assertTrue("o1" in result.chunks.map { it.id })
+        assertTrue("n1" in result.chunks.map { it.id })
+        assertEquals("n1", result.chunks.first().id)
     }
 
     @Test
@@ -252,24 +290,35 @@ class RetrievalPipelineIntegrationTest {
     }
 
     @Test
+    fun `the words naming the date are not searched for as content`() = runTest {
+        // "yesterday" appears inside this unrelated text, but it names the date, so it must not match.
+        memory("a", "a.txt", captured = now - 50 * day)
+        chunk("c1", "a", "I will call you yesterday evening about the plan")
+        val result = pipeline.retrieve("yesterday")
+        assertTrue("c1" !in result.chunks.map { it.id })
+    }
+
+    @Test
     fun `a date with nothing saved adds a note for the model`() = runTest {
         memory("m1", "a.txt", captured = now)
         chunk("c1", "m1", "something saved today")
         val result = pipeline.retrieve("anything uploaded 3 days ago")
-        assertTrue(result.augmentedPrompt.contains("Nothing was saved on"))
+        assertTrue(result.augmentedPrompt.contains("No items were saved on"))
     }
 
     @Test
-    fun `a period with nothing saved says so for the whole period`() = runTest {
+    fun `a period with nothing saved names the whole period`() = runTest {
         val result = pipeline.retrieve("what did I save last month")
-        assertTrue(result.augmentedPrompt.contains("(or that period)"))
+        assertTrue(result.augmentedPrompt.contains("No items were saved between"))
     }
 
     @Test
     fun `no date phrase means no date note`() = runTest {
         memory("m1", "a.txt")
         chunk("c1", "m1", "insurance")
-        assertFalse(pipeline.retrieve("insurance").augmentedPrompt.contains("Nothing was saved"))
+        val prompt = pipeline.retrieve("insurance").augmentedPrompt
+        assertFalse(prompt.contains("No items were saved"))
+        assertFalse(prompt.contains("Items saved in the period"))
     }
 
     @Test
@@ -279,47 +328,20 @@ class RetrievalPipelineIntegrationTest {
         chunk("d1", "d", "document from three days ago")
         memory("other", "other.txt", captured = now)
         chunk("o1", "other", "document from today")
-        val label = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(cal.time)
+        val label = java.text.SimpleDateFormat("d MMM", Locale.ENGLISH).format(cal.time)
         val result = pipeline.retrieve("documents uploaded on $label")
-        assertEquals(listOf("d1"), result.chunks.map { it.id })
+        assertEquals("d1", result.chunks.first().id)
+        assertTrue(result.augmentedPrompt.contains("Items saved in the period you asked about: doc.txt."))
     }
 
     @Test
-    fun `the prompt tells the model when each source was saved`() = runTest {
-        memory("m1", "bill.txt", captured = now)
-        chunk("c1", "m1", "insurance bill")
-        val prompt = pipeline.retrieve("insurance").augmentedPrompt
-        assertTrue(prompt.contains("(Source: bill.txt, saved "))
-    }
-
-    // ---- a date mentioned inside the question, not about when it was saved ----
-
-    @Test
-    fun `a date word that is not about saving does not hide older items`() = runTest {
+    fun `a date inside a content question still finds an older document`() = runTest {
         memory("old", "bill.txt", captured = now - 20 * day)
         chunk("o1", "old", "Electricity bill. Amount due Rs 1,284.50")
         memory("new", "new.txt", captured = now)
         chunk("n1", "new", "unrelated note saved today")
         val result = pipeline.retrieve("is my electricity bill due today")
         assertTrue("o1" in result.chunks.map { it.id })
-    }
-
-    @Test
-    fun `items from the mentioned day are still surfaced without a save word`() = runTest {
-        memory("new", "new.txt", captured = now)
-        chunk("n1", "new", "grocery list")
-        memory("old", "old.txt", captured = now - 20 * day)
-        chunk("o1", "old", "something else entirely")
-        val result = pipeline.retrieve("what documents from today")
-        assertTrue("n1" in result.chunks.map { it.id })
-    }
-
-    @Test
-    fun `no nothing saved note appears when the date is just mentioned`() = runTest {
-        memory("old", "bill.txt", captured = now - 20 * day)
-        chunk("o1", "old", "bill due soon")
-        val result = pipeline.retrieve("when is my bill due today")
-        assertFalse(result.augmentedPrompt.contains("Nothing was saved"))
     }
 
     @Test
@@ -342,9 +364,9 @@ class RetrievalPipelineIntegrationTest {
         chunk("cc", "c", "third")
         memory("old", "old.txt", captured = now - 10 * day)
         val prompt = pipeline.retrieve("what did I upload today").augmentedPrompt
-        assertTrue(prompt.contains("Items saved in the period you asked about:"))
-        for (name in listOf("note.txt", "water_bill.png", "statement.pdf")) assertTrue(name, prompt.contains(name))
-        assertFalse(prompt.substringAfter("Items saved in the period you asked about:").substringBefore("\n").contains("old.txt"))
+        val note = prompt.lines().first { it.startsWith("Items saved in the period") }
+        for (name in listOf("note.txt", "water_bill.png", "statement.pdf")) assertTrue(name, note.contains(name))
+        assertFalse(note.contains("old.txt"))
     }
 
     @Test
@@ -352,5 +374,34 @@ class RetrievalPipelineIntegrationTest {
         memory("a", "scan.pdf", captured = now) // no chunks at all
         val prompt = pipeline.retrieve("what did I upload today").augmentedPrompt
         assertTrue(prompt.contains("Items saved in the period you asked about: scan.pdf."))
+    }
+
+    @Test
+    fun `a question in another configured language is understood`() = runTest {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 12) }
+        memory("y", "facture.png", captured = cal.timeInMillis)
+        chunk("y1", "y", "Facture electricite 1 284,50")
+        val result = pipeline.retrieve("la facture d'hier")
+        assertEquals("y1", result.chunks.first().id)
+        assertTrue(result.augmentedPrompt.contains("facture.png"))
+    }
+
+    @Test
+    fun `an explicit day written with a month name in a configured language is understood`() = runTest {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -5); set(Calendar.HOUR_OF_DAY, 12) }
+        memory("d", "doc.txt", captured = cal.timeInMillis)
+        chunk("d1", "d", "contrat")
+        val month = java.time.Month.of(cal.get(Calendar.MONTH) + 1)
+            .getDisplayName(java.time.format.TextStyle.FULL, Locale.FRENCH)
+        val result = pipeline.retrieve("documents du ${cal.get(Calendar.DAY_OF_MONTH)} $month")
+        assertEquals("d1", result.chunks.first().id)
+    }
+
+    @Test
+    fun `the prompt tells the model when each source was saved`() = runTest {
+        memory("m1", "bill.txt", captured = now)
+        chunk("c1", "m1", "insurance bill")
+        val prompt = pipeline.retrieve("insurance").augmentedPrompt
+        assertTrue(prompt.contains("(Source: bill.txt, saved "))
     }
 }

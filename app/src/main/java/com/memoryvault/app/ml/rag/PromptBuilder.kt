@@ -1,6 +1,6 @@
 package com.memoryvault.app.ml.rag
 
-import com.memoryvault.app.core.common.util.DateAnnotator
+import com.memoryvault.app.core.common.date.DateAnnotator
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.Source
@@ -11,17 +11,28 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class PromptBuilder @Inject constructor() {
-
-    private val dateAnnotator = DateAnnotator()
+class PromptBuilder @Inject constructor(
+    private val dateAnnotator: DateAnnotator,
+) {
 
     // Kept short: every prompt token costs on-device prefill time.
     private val systemPrompt = """
         Answer the question using ONLY the context below, speaking to the user as "you".
         Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". A due date that is already in the past means overdue.
-        If the context does not mention what is asked, reply exactly: "I couldn't find this information in your stored memories."
+        If the context does not mention what is asked, reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER} and nothing else.
         Write plain text only: no markdown, no asterisks, no em dashes.
     """.trimIndent()
+
+    /** Tells the model the full list of items saved in the period the question names. */
+    fun savedItemsNote(filenames: List<String>): String =
+        "Items saved in the period you asked about: " + filenames.joinToString(", ") + "."
+
+    /** Tells the model that nothing was saved on the day or period the question names. */
+    fun nothingSavedNote(range: LongRange): String {
+        val first = formatDate(range.first)
+        val last = formatDate(range.last)
+        return if (first == last) "No items were saved on $first." else "No items were saved between $first and $last."
+    }
 
     fun formatDate(millis: Long): String =
         SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))

@@ -10,14 +10,14 @@ import org.junit.Test
 
 class PromptBuilderTest {
 
-    private val promptBuilder = PromptBuilder()
+    private val promptBuilder = com.memoryvault.app.testing.TestDates.promptBuilder()
 
     @Test
     fun `prompt contains system instructions`() {
         val prompt = promptBuilder.buildPrompt("test question", emptyList(), emptyList())
         assertTrue(prompt.contains("Answer the question"))
         assertTrue(prompt.contains("ONLY the context below"))
-        assertTrue(prompt.contains("couldn't find"))
+        assertTrue(prompt.contains(NoAnswerDetector.NO_ANSWER_MARKER))
     }
 
     @Test
