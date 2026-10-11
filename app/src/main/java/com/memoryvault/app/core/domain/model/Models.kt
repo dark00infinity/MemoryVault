@@ -4,7 +4,19 @@ import java.util.UUID
 
 enum class MemoryStatus { PROCESSING, READY, ERROR }
 
-enum class MemoryType { IMAGE, PDF, TEXT, OTHER }
+enum class MemoryType {
+    IMAGE, PDF, TEXT, OTHER;
+
+    companion object {
+        fun fromMime(mimeType: String?): MemoryType = when {
+            mimeType == null -> OTHER
+            mimeType.startsWith("image/") -> IMAGE
+            mimeType == "application/pdf" -> PDF
+            mimeType.startsWith("text/") -> TEXT
+            else -> OTHER
+        }
+    }
+}
 
 data class MemoryItem(
     val id: String = UUID.randomUUID().toString(),

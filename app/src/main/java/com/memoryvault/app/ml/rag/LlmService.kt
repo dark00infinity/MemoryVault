@@ -8,7 +8,10 @@ import com.arm.aichat.isModelLoaded
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.memoryvault.app.ml.model.DeviceSupport
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -71,9 +74,15 @@ class LlmService @Inject constructor(
         }
     }
 
-    override suspend fun isModelLoaded(): Boolean = engine.state.value.isModelLoaded
+    // Checked once: loading the native engine on a phone it cannot run on would crash the app.
+    private val deviceCanRunModel: Boolean by lazy {
+        DeviceSupport.evaluate(context) == DeviceSupport.Result.OK
+    }
+
+    override suspend fun isModelLoaded(): Boolean = deviceCanRunModel && engine.state.value.isModelLoaded
 
     override suspend fun loadModel(path: String): Boolean = withContext(Dispatchers.IO) {
+        if (!deviceCanRunModel) return@withContext false
         engineMutex.withLock {
             // A warm-up and a question can race here; the second caller finds it loaded.
             if (engine.state.value.isModelLoaded) {
@@ -84,10 +93,16 @@ class LlmService @Inject constructor(
             if (!java.io.File(path).exists()) return@withLock false
             try {
                 // The native library initialises asynchronously after the engine is created.
-                engine.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
+                withTimeout(ENGINE_INIT_TIMEOUT_MS) {
+                    engine.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
+                }
                 if (engine.state.value is InferenceEngine.State.Error) engine.cleanUp()
                 engine.loadModel(path)
                 isLoaded = true
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Inference engine did not start", e)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Model load failed", e)
                 runCatching { engine.cleanUp() }
@@ -97,6 +112,7 @@ class LlmService @Inject constructor(
     }
 
     suspend fun unloadModel() = withContext(Dispatchers.IO) {
+        if (!deviceCanRunModel) return@withContext
         engineMutex.withLock {
             if (engine.state.value.isModelLoaded) runCatching { engine.cleanUp() }
             isLoaded = false
@@ -105,10 +121,11 @@ class LlmService @Inject constructor(
 
     override fun stopGeneration() {
         stopRequested = true
-        engine.stopGeneration()
+        if (deviceCanRunModel) engine.stopGeneration()
     }
 
     suspend fun ensureModelLoaded(): Boolean = withContext(Dispatchers.IO) {
+        if (!deviceCanRunModel) return@withContext false
         if (engine.state.value.isModelLoaded) {
             isLoaded = true
             return@withContext true
@@ -234,6 +251,7 @@ class LlmService @Inject constructor(
     private companion object {
         const val TAG = "LlmService"
         const val ANSWER_TOKENS = 1024
+        const val ENGINE_INIT_TIMEOUT_MS = 30_000L
         const val SYSTEM_PROMPT =
             "You are MemoryVault, a private memory assistant."
     }

@@ -71,7 +71,16 @@ class Chunker @Inject constructor() {
     }
 
     private fun splitBySize(text: String, size: Int): List<String> {
-        return text.chunked(size)
+        val pieces = ArrayList<String>()
+        var start = 0
+        while (start < text.length) {
+            var end = minOf(start + size, text.length)
+            // Don't cut between the two halves of an emoji or other supplementary character.
+            if (end < text.length && end - start > 1 && Character.isHighSurrogate(text[end - 1])) end--
+            pieces.add(text.substring(start, end))
+            start = end
+        }
+        return pieces
     }
 
     private fun applyOverlap(chunks: List<String>, ratio: Float): List<String> {

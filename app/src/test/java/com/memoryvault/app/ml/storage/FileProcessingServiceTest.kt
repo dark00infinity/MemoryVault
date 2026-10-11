@@ -1,0 +1,305 @@
+package com.memoryvault.app.ml.storage
+
+import android.content.Context
+import androidx.room.Room
+import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
+import com.memoryvault.app.core.data.room.MemoryVaultDatabase
+import com.memoryvault.app.core.domain.model.MemoryItem
+import com.memoryvault.app.core.domain.model.MemoryStatus
+import com.memoryvault.app.core.domain.model.MemoryType
+import com.memoryvault.app.core.domain.repository.FileStorageRepository
+import com.memoryvault.app.ml.ocr.OcrService
+import com.memoryvault.app.ml.rag.Chunker
+import com.memoryvault.app.ml.rag.EmbeddingService
+import com.memoryvault.app.ml.vector.VectorStore
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** The real processing pipeline on a real database; OCR, embeddings and file decryption are faked. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class FileProcessingServiceTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private lateinit var db: MemoryVaultDatabase
+    private lateinit var repo: MemoryRepositoryImpl
+    private lateinit var service: FileProcessingService
+    private val storage = mockk<FileStorageRepository>(relaxed = true)
+    private val ocr = mockk<OcrService>()
+    private val embeddings = mockk<EmbeddingService>()
+    private val vectors = mockk<VectorStore>(relaxed = true)
+
+    @Before
+    fun setUp() {
+        val context: Context = RuntimeEnvironment.getApplication()
+        db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).allowMainThreadQueries().build()
+        repo = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), vectors, storage)
+        service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, Chunker(), embeddings, vectors)
+        coEvery { embeddings.embedBatch(any()) } coAnswers { firstArg<List<String>>().map { FloatArray(100) { 0.1f } } }
+        coEvery { ocr.recognizeText(any<ByteArray>()) } returns ""
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private suspend fun add(
+        type: MemoryType,
+        bytes: ByteArray?,
+        note: String = "",
+        id: String = "m-${System.nanoTime()}",
+        fileExists: Boolean = true,
+    ): String {
+        val file = File(tmp.root, id).also { if (fileExists) it.writeBytes(bytes ?: ByteArray(0)) }
+        coEvery { storage.readFile(file.absolutePath) } returns (bytes ?: ByteArray(0))
+        repo.insertMemory(
+            MemoryItem(
+                id = id, filename = "$id.dat", title = id, mimeType = "x/y", size = 1,
+                localPath = file.absolutePath, status = MemoryStatus.PROCESSING, type = type, userNote = note,
+            ),
+        )
+        return id
+    }
+
+    private suspend fun status(id: String) = repo.getMemoryById(id)!!
+
+    // ---- success paths ----
+
+    @Test
+    fun `a text file becomes searchable and ready`() = runTest {
+        val id = add(MemoryType.TEXT, "Aman is my friend from college.".toByteArray())
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.READY, m.status)
+        assertEquals("Aman is my friend from college.", m.extractedText)
+        assertEquals(1, db.chunkDao().getChunksForFile(id).size)
+        assertEquals(1, m.chunkIds.size)
+        coVerify(exactly = 1) { vectors.insert(any(), id, any(), any()) }
+    }
+
+    @Test
+    fun `an image uses the recognised text and stores it as ocr text`() = runTest {
+        coEvery { ocr.recognizeText(any<ByteArray>()) } returns "ELECTRICITY BILL Amount due Rs 1,284.50"
+        val id = add(MemoryType.IMAGE, ByteArray(100) { 1 })
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.READY, m.status)
+        assertEquals("ELECTRICITY BILL Amount due Rs 1,284.50", m.ocrText)
+        assertEquals("", m.extractedText)
+        assertTrue(db.chunkDao().getChunksForFile(id).single().text.contains("Rs 1,284.50"))
+    }
+
+    @Test
+    fun `the user note is indexed together with the text`() = runTest {
+        val id = add(MemoryType.TEXT, "Hotel Lakeview booking".toByteArray(), note = "for the wedding trip")
+        service.processFile(id)
+        val text = db.chunkDao().getChunksForFile(id).joinToString(" ") { it.text }
+        assertTrue(text.contains("Hotel Lakeview booking"))
+        assertTrue(text.contains("User Note: for the wedding trip"))
+    }
+
+    @Test
+    fun `an image with no readable text but a note is still searchable by its note`() = runTest {
+        val id = add(MemoryType.IMAGE, ByteArray(10), note = "this is Aman, my friend")
+        service.processFile(id)
+        assertEquals(MemoryStatus.READY, status(id).status)
+        assertTrue(db.chunkDao().getChunksForFile(id).single().text.contains("my friend"))
+    }
+
+    @Test
+    fun `a file with no text and no note is ready with no chunks`() = runTest {
+        val id = add(MemoryType.IMAGE, ByteArray(10))
+        service.processFile(id)
+        assertEquals(MemoryStatus.READY, status(id).status)
+        assertEquals(0, db.chunkDao().getChunksForFile(id).size)
+    }
+
+    @Test
+    fun `an unsupported file type is ready with nothing indexed`() = runTest {
+        val id = add(MemoryType.OTHER, ByteArray(10) { 5 })
+        service.processFile(id)
+        assertEquals(MemoryStatus.READY, status(id).status)
+        assertEquals(0, db.chunkDao().getChunkCount())
+    }
+
+    @Test
+    fun `processing twice replaces the chunks instead of duplicating them`() = runTest {
+        val id = add(MemoryType.TEXT, "Short fact.".toByteArray())
+        service.processFile(id)
+        service.processFile(id)
+        assertEquals(1, db.chunkDao().getChunksForFile(id).size)
+    }
+
+    @Test
+    fun `a long text file produces several chunks each embedded`() = runTest {
+        val id = add(MemoryType.TEXT, ("A sentence about nothing in particular. ".repeat(400)).toByteArray())
+        service.processFile(id)
+        val chunks = db.chunkDao().getChunksForFile(id)
+        assertTrue(chunks.size > 1)
+        coVerify(exactly = chunks.size) { vectors.insert(any(), id, any(), any()) }
+    }
+
+    @Test
+    fun `a huge text file is cut off instead of exhausting memory`() = runTest {
+        val big = ByteArray(5 * 1024 * 1024) { 'a'.code.toByte() }
+        val id = add(MemoryType.TEXT, big)
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.READY, m.status)
+        assertEquals(TextDecoding.MAX_TEXT_BYTES, m.extractedText.length)
+    }
+
+    @Test
+    fun `unicode text is kept`() = runTest {
+        val id = add(MemoryType.TEXT, "बिजली का बिल जमा करना है".toByteArray())
+        service.processFile(id)
+        assertEquals("बिजली का बिल जमा करना है", status(id).extractedText)
+    }
+
+    // ---- failures ----
+
+    @Test
+    fun `a missing file is marked as an error`() = runTest {
+        val id = add(MemoryType.TEXT, null, fileExists = false)
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.ERROR, m.status)
+        assertEquals("File not found", m.errorMessage)
+    }
+
+    @Test
+    fun `a file that cannot be read is an error not an empty success`() = runTest {
+        val id = add(MemoryType.TEXT, "content".toByteArray())
+        val path = status(id).localPath
+        coEvery { storage.readFile(path) } throws java.io.IOException("decryption failed")
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.ERROR, m.status)
+        assertEquals("Couldn't read the stored file", m.errorMessage)
+        assertEquals(0, db.chunkDao().getChunksForFile(id).size)
+    }
+
+    @Test
+    fun `an embedding failure leaves no half indexed chunks behind`() = runTest {
+        coEvery { embeddings.embedBatch(any()) } throws IllegalStateException("embedder crashed")
+        val id = add(MemoryType.TEXT, "Some content to index.".toByteArray())
+        service.processFile(id)
+        assertEquals(MemoryStatus.ERROR, status(id).status)
+        assertEquals(0, db.chunkDao().getChunksForFile(id).size)
+        coVerify { vectors.deleteByFileId(id) }
+    }
+
+    @Test
+    fun `a failure while writing rolls the whole transaction back`() = runTest {
+        coEvery { vectors.insert(any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        val id = add(MemoryType.TEXT, "Some content to index.".toByteArray())
+        service.processFile(id)
+        assertEquals(MemoryStatus.ERROR, status(id).status)
+        assertEquals(0, db.chunkDao().getChunksForFile(id).size)
+    }
+
+    @Test
+    fun `ocr failure is reported as an error and does not crash`() = runTest {
+        coEvery { ocr.recognizeText(any<ByteArray>()) } throws IllegalStateException("ml kit unavailable")
+        val id = add(MemoryType.IMAGE, ByteArray(10))
+        service.processFile(id)
+        assertEquals(MemoryStatus.ERROR, status(id).status)
+        assertEquals("ml kit unavailable", status(id).errorMessage)
+    }
+
+    @Test
+    fun `an unknown memory id is ignored`() = runTest {
+        service.processFile("does-not-exist")
+        assertEquals(0, db.chunkDao().getChunkCount())
+    }
+
+    @Test
+    fun `cancellation is passed on instead of being turned into an error`() = runTest {
+        val id = add(MemoryType.TEXT, "content".toByteArray())
+        val path = status(id).localPath
+        coEvery { storage.readFile(path) } throws CancellationException("replaced by a newer run")
+        val outcome = runCatching { service.processFile(id) }
+        assertTrue(outcome.exceptionOrNull() is CancellationException)
+    }
+
+    @Test
+    fun `a cancelled run leaves the status for the newer run to set`() = runTest {
+        val id = add(MemoryType.TEXT, "content".toByteArray())
+        val path = status(id).localPath
+        coEvery { storage.readFile(path) } throws CancellationException("replaced")
+        runCatching { service.processFile(id) }
+        assertEquals(MemoryStatus.PROCESSING, status(id).status)
+    }
+
+    // ---- re-indexing ----
+
+    @Test
+    fun `reindexing rebuilds every ready memory`() = runTest {
+        val a = add(MemoryType.TEXT, "First document.".toByteArray())
+        val b = add(MemoryType.TEXT, "Second document.".toByteArray())
+        service.processFile(a)
+        service.processFile(b)
+        service.reindexAll()
+        assertEquals(1, db.chunkDao().getChunksForFile(a).size)
+        assertEquals(1, db.chunkDao().getChunksForFile(b).size)
+    }
+
+    @Test
+    fun `reindexing does not wipe chunks of memories it has not reached yet`() = runTest {
+        val a = add(MemoryType.TEXT, "First document.".toByteArray(), id = "a")
+        val b = add(MemoryType.TEXT, "Second document.".toByteArray(), id = "b")
+        service.processFile(a)
+        service.processFile(b)
+        var calls = 0
+        coEvery { embeddings.embedBatch(any()) } coAnswers {
+            if (++calls == 2) throw CancellationException("app killed")
+            firstArg<List<String>>().map { FloatArray(100) { 0.1f } }
+        }
+        runCatching { service.reindexAll() }
+        // Whatever happened to the memory being processed, the one never reached is untouched.
+        val untouched = listOf(a, b).count { db.chunkDao().getChunksForFile(it).isNotEmpty() }
+        assertTrue("at least one memory must keep its chunks", untouched >= 1)
+    }
+
+    @Test
+    fun `reindex if needed does nothing when every chunk has an embedding`() = runTest {
+        val id = add(MemoryType.TEXT, "Document.".toByteArray())
+        service.processFile(id)
+        // The vector store is faked, so write a real blob the way VectorStore.insert would.
+        db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(400)) }
+        val before = db.chunkDao().getChunksForFile(id).map { it.id }
+        service.reindexIfNeeded()
+        assertEquals(before, db.chunkDao().getChunksForFile(id).map { it.id })
+    }
+
+    @Test
+    fun `reindex if needed rebuilds chunks that lost their embeddings`() = runTest {
+        val id = add(MemoryType.TEXT, "Document.".toByteArray())
+        service.processFile(id)
+        // The vector store is faked, so chunks have no embedding blob, as after a model change.
+        assertTrue(db.chunkDao().countUnembedded() > 0)
+        val before = db.chunkDao().getChunksForFile(id).map { it.id }
+        service.reindexIfNeeded()
+        assertNotNull(db.chunkDao().getChunksForFile(id).firstOrNull())
+        assertTrue(before != db.chunkDao().getChunksForFile(id).map { it.id })
+    }
+}

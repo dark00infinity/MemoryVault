@@ -35,18 +35,34 @@ Everything is stored encrypted on your phone. There is no account, no cloud sync
 
 - Android 10 (API 29) or newer
 - 64-bit ARM device (arm64-v8a). The bundled llama.cpp engine has no 32-bit build.
-- About 6 GB of RAM recommended for the AI model, and about 3 GB of free storage for its download
+- About 6 GB of RAM for the AI model (phones with less than about 4.5 GB report this instead of downloading it, and search keeps working), and about 3 GB of free storage for its download
 
 ## Build
 
-Open the project in Android Studio (JDK 17+), or use Gradle:
+Open the project in Android Studio, or use Gradle with **JDK 17** (JDK 21 also works). The Robolectric
+tests cannot run on JDK 22 or newer yet, so keep `JAVA_HOME` on 17 or 21 when running them.
 
 ```bash
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
+./gradlew :app:lintRelease :app:assembleRelease
 ```
 
 The repository does not include `gradle/wrapper/gradle-wrapper.jar`. If `./gradlew` fails to start, run `gradle wrapper` once with a locally installed Gradle, or just open the project in Android Studio.
+
+## Testing
+
+`./gradlew :app:testDebugUnitTest` runs about 370 unit and integration tests in under a minute, with no device needed:
+
+- **Pure logic**: date parsing (daylight saving, time zones, leap days, year boundaries), keyword extraction, rank fusion and context selection, chunking (emoji, no-separator text, 1 MB input), answer clean-up, prompt building, download resume and integrity rules, device support, file-name safety, folder-scan policy.
+- **Vector search**: the real `VectorStore` and `RandomProjection` with thousands of vectors, recall and speed checks, cache invalidation, corrupt data and concurrent inserts.
+- **Database and pipeline** (Robolectric, real Room): date-range queries, uniqueness, SQL-injection and wildcard input, deletes, the full file-processing pipeline including failures, cancellation and re-indexing, and the full retrieval pipeline including date questions.
+- **View model**: asking, streaming, failures, cancellation, stale searches.
+
+The on-device model, OCR and the real embedder are not unit tested; they were exercised on an emulator (see below).
+
+A release build is shrunk with R8. To run a release build on an x86_64 emulator, include that ABI:
+`./gradlew :app:assembleRelease -Pabis=arm64-v8a,x86_64`. Real devices need only the default (arm64-v8a).
 
 ### Release signing
 

@@ -15,6 +15,7 @@ import com.memoryvault.app.ml.rag.Chunker
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.vector.VectorStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -56,9 +57,16 @@ class FileProcessingService @Inject constructor(
             chunkDao.deleteChunksForFile(memoryId)
             vectorStore.deleteByFileId(memoryId)
 
-            // Read file bytes through the storage repository (handles EncryptedFile decryption)
-            val fileBytes = runCatching { fileStorageRepository.readFile(memory.localPath) }.getOrDefault(ByteArray(0))
-
+            // Read file bytes through the storage repository (handles EncryptedFile decryption).
+            // A read failure is a real error (corrupt file, lost key); treating it as "empty"
+            // would mark the item READY while it silently has nothing searchable in it.
+            val fileBytes = try {
+                fileStorageRepository.readFile(memory.localPath)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw IllegalStateException("Couldn't read the stored file", e)
+            }
 
             val extractedText = when (memory.type) {
                 com.memoryvault.app.core.domain.model.MemoryType.IMAGE -> {
@@ -69,9 +77,7 @@ class FileProcessingService @Inject constructor(
                     }
                 }
                 com.memoryvault.app.core.domain.model.MemoryType.PDF -> extractPdfText(file)
-                com.memoryvault.app.core.domain.model.MemoryType.TEXT -> {
-                    runCatching { fileStorageRepository.readFile(memory.localPath).decodeToString() }.getOrDefault("")
-                }
+                com.memoryvault.app.core.domain.model.MemoryType.TEXT -> TextDecoding.decodeCapped(fileBytes)
                 com.memoryvault.app.core.domain.model.MemoryType.OTHER -> ""
             }
 
@@ -113,6 +119,10 @@ class FileProcessingService @Inject constructor(
                     ),
                 )
             }
+        } catch (e: CancellationException) {
+            // Superseded by a newer run for the same memory (e.g. a note was just saved):
+            // stay out of its way instead of writing an ERROR from a stale snapshot.
+            throw e
         } catch (e: Exception) {
             // Roll back any chunks/embeddings already written this run so a failed
             // file's content doesn't stay permanently searchable under an ERROR status.
@@ -138,9 +148,10 @@ class FileProcessingService @Inject constructor(
     }
 
     suspend fun reindexAll() = withContext(Dispatchers.IO) {
+        // Each processFile() replaces that memory's own chunks, so nothing is wiped up front:
+        // if the app is killed partway, the memories not yet reached keep their chunks and
+        // the next reindexIfNeeded() (which looks for chunks without embeddings) finishes the job.
         vectorStore.deleteAll()
-        chunkDao.deleteAllChunks()
-        // Re-process all ready memories
         val allMemories = memoryRepository.getAllMemories().first()
 
         for (memory in allMemories) {

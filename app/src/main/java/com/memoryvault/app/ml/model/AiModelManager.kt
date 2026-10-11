@@ -20,7 +20,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -69,6 +68,18 @@ class AiModelManager @Inject constructor(
 
     fun download() {
         if (downloadJob?.isActive == true || _state.value is AiModelState.Ready) return
+        DeviceSupport.message(DeviceSupport.evaluate(context))?.let {
+            _state.value = AiModelState.Failed(it)
+            return
+        }
+        val existing = if (partFile.exists()) partFile.length() else 0L
+        if (!DownloadPolicy.hasEnoughSpace(modelsDir.usableSpace, existing, model.sizeBytes)) {
+            val needed = model.sizeBytes - existing + DownloadPolicy.SPACE_MARGIN_BYTES
+            _state.value = AiModelState.Failed(
+                "Not enough free storage. About ${DownloadPolicy.gbLabel(needed)} GB is needed.",
+            )
+            return
+        }
         downloadJob = scope.launch {
             _state.value = AiModelState.Downloading(initialProgress())
             try {
@@ -112,15 +123,17 @@ class AiModelManager @Inject constructor(
             .build()
 
         client.newCall(request).execute().use { response ->
-            if (response.code == 416) {
-                // Stale/complete partial file — start over rather than loop.
-                partFile.delete()
-                throw IllegalStateException("Download restarted, please try again")
+            val resumed = when (val action = DownloadPolicy.actionFor(response.code, existing, model.sizeBytes)) {
+                DownloadPolicy.Action.AlreadyComplete -> return // fully downloaded earlier; just verify
+                DownloadPolicy.Action.DiscardAndRetry -> {
+                    partFile.delete()
+                    throw IllegalStateException("Download restarted, please try again")
+                }
+                is DownloadPolicy.Action.Fail -> throw IllegalStateException(action.message)
+                DownloadPolicy.Action.Resume -> true
+                DownloadPolicy.Action.StartOver -> false
             }
-            if (!response.isSuccessful) throw IllegalStateException("Download failed (HTTP ${response.code})")
             val body = response.body ?: throw IllegalStateException("Empty response")
-
-            val resumed = response.code == 206
             if (!resumed) existing = 0L
             val total = existing + body.contentLength()
 
@@ -135,7 +148,7 @@ class AiModelManager @Inject constructor(
                         output.write(buffer, 0, read)
                         written += read
                         if (total > 0) {
-                            val progress = ((written * 100) / total).toInt().coerceIn(0, 99)
+                            val progress = DownloadPolicy.progressPercent(written, total)
                             if (progress != lastProgress) {
                                 lastProgress = progress
                                 _state.value = AiModelState.Downloading(progress)
@@ -153,16 +166,7 @@ class AiModelManager @Inject constructor(
     private suspend fun verifyAndInstall() {
         val expected = model.expectedSha256
         if (expected != null) {
-            val digest = MessageDigest.getInstance("SHA-256")
-            partFile.inputStream().use { input ->
-                val buffer = ByteArray(1024 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read == -1) break
-                    digest.update(buffer, 0, read)
-                }
-            }
-            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            val actual = DownloadPolicy.sha256Hex(partFile)
             if (!actual.equals(expected, ignoreCase = true)) {
                 partFile.delete()
                 throw IllegalStateException("The downloaded file failed its integrity check. Please try again.")

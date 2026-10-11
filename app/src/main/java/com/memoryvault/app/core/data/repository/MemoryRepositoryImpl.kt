@@ -1,6 +1,7 @@
 package com.memoryvault.app.core.data.repository
 
 import androidx.room.withTransaction
+import com.memoryvault.app.core.common.util.KeywordExtractor
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.MemoryDao
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
@@ -84,15 +85,17 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchMemories(query: String): List<SearchResult> = withContext(Dispatchers.IO) {
-        val keywordResults = memoryDao.searchMemories(query).map { it.toDomain() }
-        val semanticResults = vectorStore.search(query, topK = 20)
-        val semanticFileIds = semanticResults.map { it.fileId }.toSet()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        val keywordResults = keywordMatches(trimmed)
+        val semanticResults = vectorStore.search(trimmed, topK = 20)
+        val semanticFileIds = semanticResults.map { it.fileId }.distinct()
         val semanticMemories = semanticFileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
         val seen = mutableSetOf<String>()
         val results = mutableListOf<SearchResult>()
         keywordResults.forEach { mem ->
             if (seen.add(mem.id)) {
-                results.add(SearchResult(mem, score = 1.0f, matchedSnippet = findSnippet(mem, query)))
+                results.add(SearchResult(mem, score = 1.0f, matchedSnippet = findSnippet(mem, trimmed)))
             }
         }
         semanticMemories.forEach { mem ->
@@ -104,16 +107,33 @@ class MemoryRepositoryImpl @Inject constructor(
         results
     }
 
+    /** Memories containing the query's keywords (or the whole query), best match first. */
+    private suspend fun keywordMatches(query: String): List<MemoryItem> {
+        val terms = (listOf(query) + KeywordExtractor.extract(query)).distinct()
+        val hits = LinkedHashMap<String, Int>()
+        val byId = HashMap<String, MemoryItem>()
+        for (term in terms) {
+            for (entity in memoryDao.searchMemories(term)) {
+                hits.merge(entity.id, 1, Int::plus)
+                if (entity.id !in byId) byId[entity.id] = entity.toDomain()
+            }
+        }
+        return hits.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }
+    }
+
     override fun getMemoryCount(): Flow<Int> = memoryDao.getMemoryCount()
 
     private fun findSnippet(memory: MemoryItem, query: String): String {
         val fields = listOf(memory.userNote, memory.ocrText, memory.extractedText, memory.title)
-        for (field in fields) {
-            val idx = field.indexOf(query, ignoreCase = true)
-            if (idx >= 0) {
-                val start = (idx - 50).coerceAtLeast(0)
-                val end = (idx + query.length + 50).coerceAtMost(field.length)
-                return "…${field.substring(start, end)}…"
+        val needles = listOf(query) + KeywordExtractor.extract(query)
+        for (needle in needles) {
+            for (field in fields) {
+                val idx = field.indexOf(needle, ignoreCase = true)
+                if (idx >= 0) {
+                    val start = (idx - 50).coerceAtLeast(0)
+                    val end = (idx + needle.length + 50).coerceAtMost(field.length)
+                    return "…${field.substring(start, end)}…"
+                }
             }
         }
         return ""

@@ -67,12 +67,9 @@ class FolderScanWorker @AssistedInject constructor(
 
         val filename = file.name ?: return
         val mimeType = file.type ?: "application/octet-stream"
-        val type = when {
-            mimeType.startsWith("image/") -> MemoryType.IMAGE
-            mimeType == "application/pdf" -> MemoryType.PDF
-            mimeType.startsWith("text/") -> MemoryType.TEXT
-            else -> MemoryType.OTHER
-        }
+        // Videos, installers and archives cannot be searched; don't copy them into the vault.
+        if (!ScanPolicy.shouldIngest(mimeType, file.length())) return
+        val type = MemoryType.fromMime(mimeType)
 
         val localPath = runCatching {
             fileStorageRepository.copyUriToInternal(file.uri, filename)

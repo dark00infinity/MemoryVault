@@ -1,104 +1,122 @@
 package com.memoryvault.app.ml.rag
 
+import com.memoryvault.app.ml.embedding.TextEmbedderEngine
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.sqrt
 
-/**
- * Tests for the hash-based embedding algorithm. Since hashEmbed is a pure function
- * that doesn't depend on instance state, we test the algorithm directly.
- */
+/** Exercises the real EmbeddingService; only the MediaPipe engine underneath is faked. */
 class EmbeddingServiceTest {
 
-    private val dims = 384
+    private val engine = mockk<TextEmbedderEngine>()
+    private val service = EmbeddingService(engine)
 
-    /**
-     * Replicates the hashEmbed algorithm from EmbeddingService for testing.
-     * This ensures the algorithm is correct without needing Android dependencies.
-     */
-    private fun hashEmbed(text: String, dims: Int): FloatArray {
-        val vec = FloatArray(dims)
-        val lower = text.lowercase()
-        val ngrams = 3
-        for (i in 0..lower.length - ngrams) {
-            val ngram = lower.substring(i, i + ngrams)
-            val hash = ngram.hashCode()
-            val idx = Math.floorMod(hash, dims)
-            vec[idx] += 1f
-        }
-        val norm = Math.sqrt(vec.fold(0.0) { acc, v -> acc + v * v }).toFloat().coerceAtLeast(1e-8f)
-        for (i in vec.indices) vec[i] /= norm
-        return vec
+    private fun norm(v: FloatArray) = sqrt(v.fold(0.0) { acc, x -> acc + x * x }).toFloat()
+
+    private fun cosine(a: FloatArray, b: FloatArray): Float = a.indices.sumOf { (a[it] * b[it]).toDouble() }.toFloat()
+
+    @Test
+    fun `hashEmbed returns the requested dimensions`() {
+        assertEquals(100, service.hashEmbed("hello world", 100).size)
+        assertEquals(384, service.hashEmbed("hello world", 384).size)
     }
 
     @Test
-    fun `hashEmbed returns vector of correct dimensions`() {
-        val vec = hashEmbed("hello world", dims)
-        assertEquals(dims, vec.size)
+    fun `hashEmbed output is unit length`() {
+        assertEquals(1f, norm(service.hashEmbed("electricity bill due soon", 100)), 1e-4f)
     }
 
     @Test
-    fun `hashEmbed is deterministic for same input`() {
-        val vec1 = hashEmbed("car keys in drawer", dims)
-        val vec2 = hashEmbed("car keys in drawer", dims)
-        for (i in vec1.indices) {
-            assertEquals(vec1[i], vec2[i], 0.0001f)
-        }
+    fun `hashEmbed is deterministic`() {
+        assertArrayEquals(service.hashEmbed("same text", 100), service.hashEmbed("same text", 100), 0f)
     }
 
     @Test
-    fun `hashEmbed produces different vectors for different text`() {
-        val vec1 = hashEmbed("car keys in drawer", dims)
-        val vec2 = hashEmbed("shopping list for groceries", dims)
-        var hasDifference = false
-        for (i in vec1.indices) {
-            if (Math.abs(vec1[i] - vec2[i]) > 0.001f) {
-                hasDifference = true
-                break
-            }
-        }
-        assertTrue("Different text should produce different embeddings", hasDifference)
+    fun `hashEmbed ignores case`() {
+        assertArrayEquals(service.hashEmbed("Hotel Booking", 100), service.hashEmbed("hotel booking", 100), 0f)
     }
 
     @Test
-    fun `hashEmbed is L2 normalized`() {
-        val vec = hashEmbed("some text with enough content to fill multiple dimensions", dims)
-        val norm = Math.sqrt(vec.fold(0.0) { acc, v -> acc + v * v })
-        assertEquals(1.0, norm, 0.01)
+    fun `hashEmbed gives similar text a higher similarity than unrelated text`() {
+        val base = service.hashEmbed("electricity bill for september", 100)
+        val similar = service.hashEmbed("electricity bill for october", 100)
+        val unrelated = service.hashEmbed("hotel check in third november", 100)
+        assertTrue(cosine(base, similar) > cosine(base, unrelated))
     }
 
     @Test
-    fun `hashEmbed empty text returns zero vector`() {
-        val vec = hashEmbed("", dims)
-        for (v in vec) {
-            assertEquals(0f, v, 0.0001f)
+    fun `hashEmbed copes with text shorter than a trigram`() {
+        val empty = service.hashEmbed("", 100)
+        val tiny = service.hashEmbed("ab", 100)
+        assertEquals(100, empty.size)
+        assertTrue(empty.all { it == 0f })
+        assertTrue(tiny.all { it == 0f })
+    }
+
+    @Test
+    fun `hashEmbed has no NaN or infinity for any input`() {
+        listOf("", " ", "a", "\u0000\u0000\u0000", "😀😀😀", "x".repeat(100_000)).forEach {
+            val v = service.hashEmbed(it, 100)
+            assertTrue(v.all { x -> x.isFinite() })
         }
     }
 
     @Test
-    fun `similar text produces higher cosine similarity than dissimilar text`() {
-        val vec1 = hashEmbed("car keys blue drawer", dims)
-        val vec2 = hashEmbed("car keys in the blue drawer", dims)
-        val vec3 = hashEmbed("weather forecast tomorrow rain", dims)
-
-        val simSimilar = cosineSim(vec1, vec2)
-        val simDifferent = cosineSim(vec1, vec3)
-
-        assertTrue(
-            "Similar text should have higher similarity ($simSimilar) than dissimilar ($simDifferent)",
-            simSimilar > simDifferent,
-        )
+    fun `hashEmbed handles non latin text`() {
+        val v = service.hashEmbed("बिजली का बिल जमा करना है", 100)
+        assertEquals(1f, norm(v), 1e-4f)
     }
 
-    private fun cosineSim(a: FloatArray, b: FloatArray): Float {
-        var dot = 0f
-        var na = 0f
-        var nb = 0f
-        for (i in a.indices) {
-            dot += a[i] * b[i]
-            na += a[i] * a[i]
-            nb += b[i] * b[i]
-        }
-        return dot / (Math.sqrt((na * nb).toDouble()).toFloat())
+    @Test
+    fun `embed uses the engine when it returns a vector`() = runTest {
+        val expected = FloatArray(100) { it / 100f }
+        every { engine.embed("hello") } returns expected
+        assertArrayEquals(expected, service.embed("hello"), 0f)
+    }
+
+    @Test
+    fun `embed falls back to the hash embedding when the engine fails`() = runTest {
+        every { engine.embed(any()) } returns null
+        val result = service.embed("fallback text")
+        assertArrayEquals(service.hashEmbed("fallback text", 100), result, 0f)
+    }
+
+    @Test
+    fun `embedBatch keeps order and size`() = runTest {
+        every { engine.embed("one") } returns FloatArray(100) { 1f }
+        every { engine.embed("two") } returns FloatArray(100) { 2f }
+        every { engine.embed("three") } returns null
+        val result = service.embedBatch(listOf("one", "two", "three"))
+        assertEquals(3, result.size)
+        assertEquals(1f, result[0][0], 0f)
+        assertEquals(2f, result[1][0], 0f)
+        assertArrayEquals(service.hashEmbed("three", 100), result[2], 0f)
+    }
+
+    @Test
+    fun `embedBatch of nothing is empty and does not touch the engine`() = runTest {
+        assertTrue(service.embedBatch(emptyList()).isEmpty())
+        verify(exactly = 0) { engine.embed(any()) }
+    }
+
+    @Test
+    fun `fallback vectors have the same size as the real embedder`() = runTest {
+        every { engine.embed(any()) } returns null
+        // The vector store mixes both kinds, so their dimensions must agree (the bundled model is 100-d).
+        assertEquals(100, service.embed("x").size)
+    }
+
+    @Test
+    fun `different texts give different fallback vectors`() {
+        val a = service.hashEmbed("alpha beta gamma", 100)
+        val b = service.hashEmbed("completely different words", 100)
+        assertTrue(a.indices.any { abs(a[it] - b[it]) > 1e-6f })
     }
 }

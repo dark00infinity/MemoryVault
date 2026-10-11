@@ -94,7 +94,7 @@ object DatabaseModule {
     // OnConflictStrategy.REPLACE on insertMemory already resolves ANY unique-constraint hit,
     // not just the primary key, so a race that slips past the in-app check still collapses
     // to one row at insert time instead of producing a duplicate.
-    private const val SOURCE_URI_UNIQUE_INDEX_SQL =
+    internal const val SOURCE_URI_UNIQUE_INDEX_SQL =
         "CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_sourceUri` " +
             "ON `memories` (`sourceUri`) WHERE `sourceUri` != ''"
 

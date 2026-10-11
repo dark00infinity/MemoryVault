@@ -1,6 +1,7 @@
 package com.memoryvault.app.ml.ocr
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
@@ -33,10 +34,25 @@ class OcrService @Inject constructor(
         } ?: ""
     }
 
+    /** Decodes at no more than [ImageSizing.MAX_SIDE] pixels so a huge photo cannot cause an out-of-memory crash. */
+    private fun decodeBounded(bytes: ByteArray): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = ImageSizing.sampleSize(bounds.outWidth, bounds.outHeight)
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
     suspend fun recognizeText(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) return@withContext ""
-        val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-            ?: return@withContext ""
+        val bitmap = decodeBounded(bytes) ?: return@withContext ""
         val image = InputImage.fromBitmap(bitmap, 0)
         withTimeoutOrNull(30_000L) {
             suspendCancellableCoroutine { cont ->

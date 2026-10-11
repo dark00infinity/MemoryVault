@@ -44,12 +44,7 @@ class UploadViewModel @Inject constructor(
             _uiState.value = UploadUiState(isUploading = true)
             try {
                 val localPath = fileStorageRepository.copyUriToInternal(uri, filename)
-                val type = when {
-                    mimeType.startsWith("image/") -> MemoryType.IMAGE
-                    mimeType == "application/pdf" -> MemoryType.PDF
-                    mimeType.startsWith("text/") -> MemoryType.TEXT
-                    else -> MemoryType.OTHER
-                }
+                val type = MemoryType.fromMime(mimeType)
                 val memory = MemoryItem(
                     filename = filename,
                     title = filename.substringBeforeLast("."),

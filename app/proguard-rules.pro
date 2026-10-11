@@ -7,6 +7,10 @@
 
 # MediaPipe text embedder
 -keep class com.google.mediapipe.** { *; }
+# Graph/profiling classes in the MediaPipe framework that the text embedder never uses
+-dontwarn com.google.auto.value.extension.memoized.Memoized
+-dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
+-dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
 
 # ML Kit
 -keep class com.google.mlkit.** { *; }

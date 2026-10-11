@@ -51,8 +51,11 @@ android {
             }
             // The llama.cpp engine is built for arm64-v8a and x86_64 only, so 32-bit
             // ABIs would crash on first AI use; ship arm64 only for real devices.
-            ndk { abiFilters += "arm64-v8a" }
-            isMinifyEnabled = false
+            // For a release build that must run on the emulator: -Pabis=arm64-v8a,x86_64
+            val abis = (project.findProperty("abis") as String?) ?: "arm64-v8a"
+            ndk { abiFilters += abis.split(",").map { it.trim() } }
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -74,6 +77,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
     }
 
     packaging {
