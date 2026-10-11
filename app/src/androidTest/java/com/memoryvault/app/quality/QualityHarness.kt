@@ -1,0 +1,176 @@
+package com.memoryvault.app.quality
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
+import androidx.room.Room
+import com.memoryvault.app.PdfFixtures
+import com.memoryvault.app.core.common.date.DateAnnotator
+import com.memoryvault.app.core.common.date.DateResolver
+import com.memoryvault.app.core.common.date.IcuRelativeDates
+import com.memoryvault.app.core.data.prefs.SettingsDataStore
+import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
+import com.memoryvault.app.core.data.room.MemoryVaultDatabase
+import com.memoryvault.app.core.domain.model.MemoryItem
+import com.memoryvault.app.core.domain.model.MemoryStatus
+import com.memoryvault.app.core.domain.model.MemoryType
+import com.memoryvault.app.core.domain.model.ModelInfo
+import com.memoryvault.app.core.domain.model.ModelKind
+import com.memoryvault.app.core.domain.repository.FileStorageRepository
+import com.memoryvault.app.core.domain.repository.ModelRepository
+import com.memoryvault.app.ml.embedding.TextEmbedderEngine
+import com.memoryvault.app.ml.ocr.OcrService
+import com.memoryvault.app.ml.ocr.PdfTextExtractor
+import com.memoryvault.app.ml.rag.AnswerRequest
+import com.memoryvault.app.ml.rag.Chunker
+import com.memoryvault.app.ml.rag.ChunkKeywordSearch
+import com.memoryvault.app.ml.rag.EmbeddingService
+import com.memoryvault.app.ml.rag.LlmService
+import com.memoryvault.app.ml.rag.PromptBuilder
+import com.memoryvault.app.ml.rag.RetrievalPipeline
+import com.memoryvault.app.ml.storage.FileProcessingService
+import com.memoryvault.app.ml.vector.RandomProjection
+import com.memoryvault.app.ml.vector.VectorStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Calendar
+import java.util.Locale
+
+/** A fully wired copy of the app's search and answer path over the [Corpus], using the real engines. */
+class QualityHarness private constructor(val context: Context) {
+
+    lateinit var db: MemoryVaultDatabase
+    lateinit var pipeline: RetrievalPipeline
+    lateinit var llm: LlmService
+    lateinit var store: VectorStore
+    lateinit var keywordSearch: ChunkKeywordSearch
+
+    val modelFile: File get() = File(context.filesDir, "models/$MODEL_ID.gguf")
+    val modelAvailable: Boolean get() = modelFile.exists() && modelFile.length() > 1_000_000_000L
+
+    private suspend fun build(): QualityHarness {
+        db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
+        val embeddings = EmbeddingService(TextEmbedderEngine(context))
+        store = VectorStore(embeddings, db.chunkDao(), RandomProjection())
+        val storage = object : FileStorageRepository {
+            override suspend fun copyUriToInternal(uri: Uri, filename: String) = error("unused")
+            override suspend fun readFile(path: String) = File(path).readBytes()
+            override suspend fun deleteFile(path: String) { File(path).delete() }
+            override suspend fun getStorageUsed() = 0L
+            override fun getFilesDir() = context.filesDir.absolutePath
+        }
+        val repository = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), store, storage)
+        val ocr = OcrService(context)
+        val service = FileProcessingService(
+            context, db, repository, storage, db.chunkDao(), ocr, PdfTextExtractor(context, ocr),
+            Chunker(), embeddings, store,
+        )
+
+        val dir = File(context.cacheDir, "quality").apply { deleteRecursively(); mkdirs() }
+        for (doc in Corpus.docs) {
+            val (bytes, mime, type) = when (doc.kind) {
+                Kind.TEXT -> Triple(doc.lines.joinToString("\n").toByteArray(), "text/plain", MemoryType.TEXT)
+                Kind.IMAGE -> Triple(png(doc.lines), "image/png", MemoryType.IMAGE)
+                Kind.PDF -> Triple(PdfFixtures.simple(*doc.pdfPages.toTypedArray()), "application/pdf", MemoryType.PDF)
+            }
+            val file = File(dir, doc.name).apply { writeBytes(bytes) }
+            val saved = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, -doc.daysAgo)
+                set(Calendar.HOUR_OF_DAY, 12)
+            }.timeInMillis
+            repository.insertMemory(
+                MemoryItem(
+                    id = doc.name, filename = doc.name, title = doc.name.substringBeforeLast('.'),
+                    uploadDate = saved, modifiedDate = saved, mimeType = mime, size = bytes.size.toLong(),
+                    userNote = doc.note, localPath = file.absolutePath, status = MemoryStatus.PROCESSING,
+                    type = type, capturedDate = saved,
+                ),
+            )
+            service.processFile(doc.name)
+        }
+
+        val locales = listOf(Locale.ENGLISH)
+        val dates = IcuRelativeDates(locales)
+        val resolver = DateResolver(dates, locales)
+        keywordSearch = ChunkKeywordSearch(db.chunkDao(), db.memoryDao())
+        pipeline = RetrievalPipeline(
+            store, db.memoryDao(), db.chunkDao(), keywordSearch,
+            PromptBuilder(DateAnnotator(resolver, dates)), resolver,
+        )
+
+        val models = object : ModelRepository {
+            override fun getModels(): Flow<List<ModelInfo>> = emptyFlow()
+            override suspend fun getActiveModel(kind: ModelKind) = getModelById(MODEL_ID)
+            override suspend fun setActiveModel(modelId: String, kind: ModelKind) = Unit
+            override suspend fun updateModel(model: ModelInfo) = Unit
+            override suspend fun getModelById(id: String) = ModelInfo(
+                id = id, name = "Gemma 4", description = "", ramRequirement = "", sizeBytes = modelFile.length(),
+                downloadUrl = "", localPath = modelFile.absolutePath,
+            )
+            override fun getAvailableModels() = emptyList<ModelInfo>()
+        }
+        val settings = SettingsDataStore(context)
+        settings.setActiveModel(MODEL_ID)
+        llm = LlmService(context, models, settings)
+        return this
+    }
+
+    /** What the user would see for [question]: the retrieval result and the model's streamed answer. */
+    suspend fun answer(question: String): Pair<com.memoryvault.app.core.domain.model.RetrievalResult, String> {
+        val trimmed = question.trim()
+        llm.ensureModelLoaded()
+        val retrieval = pipeline.retrieve(trimmed)
+        val text = StringBuilder()
+        llm.generateStream(AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks)).collect { text.append(it) }
+        return retrieval to text.toString()
+    }
+
+    private fun png(lines: List<String>): ByteArray {
+        val bitmap = Bitmap.createBitmap(1200, 150 + lines.size * 90, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint().apply {
+            color = Color.BLACK
+            textSize = 56f
+            isAntiAlias = true
+        }
+        lines.forEachIndexed { i, line -> canvas.drawText(line, 40f, 100f + i * 90f, paint) }
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    companion object {
+        const val MODEL_ID = "gemma-4-e2b-it-q4km"
+
+        suspend fun create(context: Context): QualityHarness = QualityHarness(context).build()
+
+        /** Does [answer] satisfy [case]? Returns the reasons it does not (empty means it passes). */
+        fun judge(case: Case, answer: String, notFoundMessage: String): List<String> {
+            val text = answer.lowercase().replace(' ', ' ')
+            val said = text.contains("couldn't find") || answer.trim() == notFoundMessage
+            val problems = ArrayList<String>()
+            when {
+                case.notFound -> if (!said) problems.add("should say nothing was found")
+                case.emptyDay -> {
+                    val ok = said || listOf("nothing", "no items", "didn't", "did not", "not saved", "no documents", "haven't")
+                        .any { text.contains(it) }
+                    if (!ok) problems.add("should say nothing was saved")
+                }
+                else -> {
+                    if (said) problems.add("said nothing was found")
+                    if (case.any.isNotEmpty() && case.any.none { text.contains(it.lowercase()) }) {
+                        problems.add("missing any of ${case.any}")
+                    }
+                    case.all.filter { !text.contains(it.lowercase()) }.forEach { problems.add("missing \"$it\"") }
+                }
+            }
+            case.none.filter { text.contains(it.lowercase()) }.forEach { problems.add("must not contain \"$it\"") }
+            if (text.length > 600) problems.add("answer too long (${text.length} characters)")
+            return problems
+        }
+    }
+}

@@ -156,7 +156,7 @@ class DeviceMlTest {
             val dates = IcuRelativeDates(locales)
             val resolver = DateResolver(dates, locales)
             val pipeline = RetrievalPipeline(
-                store, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao()),
+                store, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
                 PromptBuilder(DateAnnotator(resolver, dates)), resolver,
             )
             val now = System.currentTimeMillis()

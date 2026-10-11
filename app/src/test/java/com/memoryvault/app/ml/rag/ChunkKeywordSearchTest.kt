@@ -3,6 +3,8 @@ package com.memoryvault.app.ml.rag
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.ChunkEntity
 import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.MemoryDao
+import com.memoryvault.app.core.data.room.MemoryEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -14,7 +16,8 @@ import org.junit.Test
 class ChunkKeywordSearchTest {
 
     private val dao = mockk<ChunkDao>()
-    private val search = ChunkKeywordSearch(dao)
+    private val memories = mockk<MemoryDao>(relaxed = true)
+    private val search = ChunkKeywordSearch(dao, memories)
 
     private fun chunk(id: String) = ChunkEntity(id, "text $id", "f", 0, null)
 
@@ -54,7 +57,9 @@ class ChunkKeywordSearchTest {
         )
         val ids = search.search(listOf("passport", "note")).chunks.map { it.id }
         assertEquals("both", ids.first())
-        assertTrue(ids.indexOf("rare") < ids.indexOf("common"))
+        assertTrue("rare" in ids)
+        // sharing only the common word is not a keyword match at all
+        assertTrue("common" !in ids)
     }
 
     @Test
@@ -81,6 +86,59 @@ class ChunkKeywordSearchTest {
         coEvery { dao.countMatching(any()) } returns 0
         search.search(listOf("50%_off"))
         coVerify { dao.countMatching("%50\\%\\_off%") }
+    }
+
+    @Test
+    fun `a chunk that only shares a weak word is dropped`() = runTest {
+        val strong = chunk("strong")
+        val weak = chunk("weak")
+        stub(
+            100,
+            "insurance" to listOf(strong),
+            "my" to listOf(strong, weak, chunk("x1"), chunk("x2"), chunk("x3"), chunk("x4"), chunk("x5"), chunk("x6")),
+        )
+        assertEquals(listOf("strong"), search.search(listOf("my", "insurance")).chunks.map { it.id })
+    }
+
+    private fun memory(id: String) = MemoryEntity(
+        id = id, filename = "$id.txt", title = id, uploadDate = 0, modifiedDate = 0, mimeType = "text/plain", size = 1,
+        tags = "", userNote = "", ocrText = "", extractedText = "", chunkIds = "", localPath = "", status = "READY",
+        type = "TEXT", errorMessage = "", sourceUri = "", capturedDate = 0,
+    )
+
+    @Test
+    fun `the name the user gave an item finds its chunks`() = runTest {
+        coEvery { dao.getChunkCount() } returns 20
+        coEvery { dao.countMatching(any()) } returns 0 // the word appears in no text at all
+        coEvery { memories.countMemories() } returns 10
+        coEvery { memories.searchLabels(LikePattern.contains("doctor")) } returns listOf(memory("doctor_appointment"))
+        coEvery { dao.getChunksForFile("doctor_appointment") } returns listOf(chunk("appt1"))
+        val result = search.search(listOf("which", "doctor"))
+        assertEquals(listOf("appt1"), result.chunks.map { it.id })
+    }
+
+    @Test
+    fun `a word that is in many names counts for less`() = runTest {
+        coEvery { dao.getChunkCount() } returns 50
+        coEvery { dao.countMatching(any()) } returns 0
+        coEvery { memories.countMemories() } returns 10
+        coEvery { memories.searchLabels(LikePattern.contains("bill")) } returns listOf(memory("a"), memory("b"), memory("c"))
+        coEvery { memories.searchLabels(LikePattern.contains("passport")) } returns listOf(memory("p"))
+        coEvery { dao.getChunksForFile("a") } returns listOf(chunk("ca"))
+        coEvery { dao.getChunksForFile("b") } returns listOf(chunk("cb"))
+        coEvery { dao.getChunksForFile("c") } returns listOf(chunk("cc"))
+        coEvery { dao.getChunksForFile("p") } returns listOf(chunk("cp"))
+        val ids = search.search(listOf("bill", "passport")).chunks.map { it.id }
+        assertEquals("cp", ids.first())
+    }
+
+    @Test
+    fun `no items means no label search`() = runTest {
+        coEvery { dao.getChunkCount() } returns 5
+        coEvery { dao.countMatching(any()) } returns 0
+        coEvery { memories.countMemories() } returns 0
+        assertTrue(search.search(listOf("doctor")).chunks.isEmpty())
+        coVerify(exactly = 0) { memories.searchLabels(any()) }
     }
 }
 

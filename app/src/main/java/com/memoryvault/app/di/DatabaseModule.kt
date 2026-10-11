@@ -112,6 +112,14 @@ object DatabaseModule {
         }
     }
 
+    // v8 -> v9: chunks are now embedded together with their item's title, so old vectors are
+    // out of date. Clearing them lets the background re-index rebuild them.
+    private val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("UPDATE chunks SET embeddingBlob = NULL")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): MemoryVaultDatabase {
@@ -120,7 +128,7 @@ object DatabaseModule {
             MemoryVaultDatabase::class.java,
             MemoryVaultDatabase.DATABASE_NAME,
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)

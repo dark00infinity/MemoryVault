@@ -6,7 +6,9 @@ import com.arm.aichat.AiChat
 import com.arm.aichat.InferenceEngine
 import com.arm.aichat.isModelLoaded
 import com.memoryvault.app.R
+import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
+import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.model.DeviceSupport
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -64,6 +66,11 @@ class LlmService @Inject constructor(
     override fun generateStream(request: AnswerRequest): Flow<String> = flow {
         stopRequested = false
         val sanitizer = ResponseSanitizer()
+        request.listing?.let { listing ->
+            // Read straight from the database, no model needed.
+            typed(listingText(listing), sanitizer)
+            return@flow
+        }
         ensureModelLoaded()
         if (isLoaded) {
             val detector = NoAnswerDetector()
@@ -87,12 +94,25 @@ class LlmService @Inject constructor(
             } else {
                 context.getString(R.string.answer_from_saved_items, sentence)
             }
-            // Word by word for a typing effect.
-            val words = answer.split(' ')
-            for ((index, word) in words.withIndex()) {
-                if (stopRequested) break
-                emit(sanitizer.clean(if (index == 0) word else " $word"))
-            }
+            typed(answer, sanitizer)
+        }
+    }
+
+    /** Word by word, for a typing effect. */
+    private suspend fun kotlinx.coroutines.flow.FlowCollector<String>.typed(text: String, sanitizer: ResponseSanitizer) {
+        for ((index, word) in text.split(' ').withIndex()) {
+            if (stopRequested) break
+            emit(sanitizer.clean(if (index == 0) word else " $word"))
+        }
+    }
+
+    private fun listingText(listing: SavedListing): String {
+        val period = PlatformFormats.period(context, listing.range)
+        val names = listing.filenames
+        return if (names.size == 1) {
+            context.getString(R.string.answer_saved_one, period, names.first())
+        } else {
+            context.getString(R.string.answer_saved_many, period, names.size, names.joinToString(", "))
         }
     }
 

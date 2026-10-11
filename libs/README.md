@@ -11,5 +11,6 @@ Local patches on top of upstream:
 - `InferenceEngineImpl.kt`: `setSystemPrompt` allowed at any time (it resets the native
   conversation, which gives stateless RAG answers); added `stopGeneration()`; generation
   can restart after a stop.
+- `InferenceEngineImpl.kt`: native calls are ordinary JNI calls, not `@FastNative`. A fast-native call cannot be paused, so when a garbage collection happened during a long call (reading a long prompt takes tens of seconds on a slow phone) the runtime waited 30 seconds and then aborted the whole app.
 - `logging.h`: no `__android_log_is_loggable` (API 30) so the library works on API 29.
 - Build settings: NDK 28.2, minSdk 29, CMake 3.31.6, JDK 17, Gradle 8.13.

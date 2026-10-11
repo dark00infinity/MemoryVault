@@ -99,7 +99,14 @@ class FileProcessingService @Inject constructor(
             val chunks = chunker.chunk(combinedText, memoryId)
             // Embedding generation is the slow part (ML inference) — do it before
             // opening a transaction so the transaction only covers fast DB writes.
-            val embeddings = if (chunks.isNotEmpty()) embeddingService.embedBatch(chunks.map { it.text }) else emptyList()
+            // The title helps a chunk be found by meaning ("flight ticket" for a question about
+            // flying); it is only part of what is embedded, the stored chunk text stays as written.
+            val label = TitleLabel.of(memory.title.ifBlank { memory.filename })
+            val embeddings = if (chunks.isNotEmpty()) {
+                embeddingService.embedBatch(chunks.map { if (label.isEmpty()) it.text else "$label. ${it.text}" })
+            } else {
+                emptyList()
+            }
 
             val ocrText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) extractedText else ""
             val finalExtractedText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) "" else extractedText

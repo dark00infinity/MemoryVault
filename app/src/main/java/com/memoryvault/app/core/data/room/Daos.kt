@@ -49,6 +49,10 @@ interface MemoryDao {
 
     @Query("SELECT COUNT(*) FROM memories")
     suspend fun countMemories(): Int
+
+    /** Memories whose file name, title, tags or note match a [LikePattern]: what the user called the item. */
+    @Query("SELECT * FROM memories WHERE filename LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\'")
+    suspend fun searchLabels(pattern: String): List<MemoryEntity>
 }
 
 @Dao

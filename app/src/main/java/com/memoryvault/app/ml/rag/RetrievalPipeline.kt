@@ -8,6 +8,7 @@ import com.memoryvault.app.core.data.room.toDomain
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.RetrievalResult
+import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.ml.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,10 +67,20 @@ class RetrievalPipeline @Inject constructor(
 
         // Prompt processing dominates answer latency, so cap both the chunk count and the
         // total characters, and drop chunks whose text is already in the prompt.
-        val rankedIds = fused.map { it.first }
+        // When a day is asked about and items were saved then, everything else is only support:
+        // a couple of the best matches from other days. More than that is filler, and a small
+        // model reading filler can answer from it ("saved 12 Aug" is not "12 days ago").
+        val inOrder = fused.map { it.first }
+        val rankedIds = if (inRangeChunks.isEmpty()) {
+            inOrder
+        } else {
+            val fromThatDay = inOrder.filter { it in inRangeChunks }
+            val elsewhere = inOrder.filter { it !in inRangeChunks }.take(MAX_OTHER_CHUNKS_WITH_DATE)
+            fromThatDay + inRangeChunks.keys.filter { it !in fromThatDay.toSet() } + elsewhere
+        }
         val others = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N * 2).filter { it !in inRangeChunks })
             .associate { it.id to it.toDomain() }
-        val chunks = ContextSelector.select(
+        val selected = ContextSelector.select(
             rankedIds = rankedIds,
             candidates = others + inRangeChunks,
             maxChunks = FINAL_TOP_N,
@@ -86,17 +97,31 @@ class RetrievalPipeline @Inject constructor(
             }
         }
 
+        // A pure date question with nothing saved then has no real sources: the nearest chunks
+        // are only filler. They are left out of the prompt (the model would answer from them) and
+        // out of the source list (it would suggest they hold the answer).
+        val noEvidence = mention != null && inRangeMemories.isEmpty() && keywordHits.isEmpty()
+        // A date and nothing else to look for ("what did I upload today") is a list the database
+        // can give exactly; the support chunks from other days would only be noise.
+        val listing = if (mention != null && inRangeMemories.isNotEmpty() && keywordHits.isEmpty()) {
+            SavedListing(inRangeMemories.map { it.filename }, mention.range)
+        } else {
+            null
+        }
+        val chunks = when {
+            noEvidence -> emptyList()
+            listing != null -> selected.filter { it.id in inRangeChunks }
+            else -> selected
+        }
+
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
-
-        // A pure date question with nothing saved then has no real sources: the nearest chunks
-        // are only filler, and listing them would suggest they hold the answer.
-        val noEvidence = mention != null && inRangeMemories.isEmpty() && keywordHits.isEmpty()
 
         RetrievalResult(
             chunks = chunks,
             sources = if (noEvidence) emptyList() else promptBuilder.buildSources(chunks, memories),
             augmentedPrompt = promptBuilder.buildPrompt(question, chunks, memories, dateNote),
+            listing = listing,
         )
     }
 
@@ -109,5 +134,6 @@ class RetrievalPipeline @Inject constructor(
         const val FINAL_TOP_N = 5
         const val DATE_MEMORIES = 10
         const val CONTEXT_CHAR_BUDGET = 4000
+        const val MAX_OTHER_CHUNKS_WITH_DATE = 2
     }
 }

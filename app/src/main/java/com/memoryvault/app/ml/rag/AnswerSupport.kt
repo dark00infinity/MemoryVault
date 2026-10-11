@@ -3,6 +3,7 @@ package com.memoryvault.app.ml.rag
 import com.memoryvault.app.core.common.text.KeywordWeighting
 import com.memoryvault.app.core.common.text.WordTokenizer
 import com.memoryvault.app.core.domain.model.Chunk
+import com.memoryvault.app.core.domain.model.SavedListing
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -11,6 +12,8 @@ data class AnswerRequest(
     val prompt: String,
     val question: String = "",
     val chunks: List<Chunk> = emptyList(),
+    /** When set, the answer is the list itself and the language model is not used. */
+    val listing: SavedListing? = null,
 )
 
 /**

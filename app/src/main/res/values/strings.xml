@@ -46,6 +46,8 @@
 
     <!-- Answers -->
     <string name="answer_not_found">I couldn\'t find this information in your saved items.</string>
+    <string name="answer_saved_one">On %1$s you saved %2$s.</string>
+    <string name="answer_saved_many">On %1$s you saved %2$d items: %3$s.</string>
     <string name="answer_from_saved_items">From your saved items: %1$s</string>
 
     <!-- Settings -->

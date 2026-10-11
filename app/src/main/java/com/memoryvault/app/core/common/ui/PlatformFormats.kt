@@ -39,6 +39,13 @@ object PlatformFormats {
                 DateUtils.FORMAT_SHOW_TIME,
         )
 
+    /** One day ("Oct 11, 2026") or a period ("Oct 5 – 11, 2026"), the way the user's region writes it. */
+    fun period(context: Context, range: LongRange): String =
+        DateUtils.formatDateRange(
+            context, range.first, range.last,
+            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH,
+        )
+
     /** "5 minutes ago", "yesterday" and so on, in the user's language. */
     fun relative(millis: Long, nowMillis: Long = System.currentTimeMillis()): String =
         DateUtils.getRelativeTimeSpanString(millis, nowMillis, DateUtils.MINUTE_IN_MILLIS).toString()

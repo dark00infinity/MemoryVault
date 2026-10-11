@@ -103,7 +103,7 @@ class SearchViewModel @Inject constructor(
                     isRetrievingAnswer = false,
                     answerSources = retrievalResult.sources,
                 )
-                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks)).collect { token ->
+                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing)).collect { token ->
                     _uiState.value = _uiState.value.copy(
                         quickAnswer = _uiState.value.quickAnswer + token,
                     )

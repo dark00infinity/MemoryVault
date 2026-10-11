@@ -5,6 +5,7 @@ import com.memoryvault.app.core.common.text.WeightedWord
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.ChunkEntity
 import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.MemoryDao
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,6 +16,7 @@ import javax.inject.Singleton
 @Singleton
 class ChunkKeywordSearch @Inject constructor(
     private val chunkDao: ChunkDao,
+    private val memoryDao: MemoryDao,
 ) {
 
     data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>)
@@ -36,12 +38,44 @@ class ChunkKeywordSearch @Inject constructor(
                 byId[chunk.id] = chunk
             }
         }
-        val ranked = scores.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }
+        // What the user called the item counts too: "which doctor" finds doctor_appointment.txt
+        // even though its text only says "Dr".
+        addLabelMatches(candidates, scores, byId)
+
+        // A chunk that only shares a weak word with the question ("my") is not a keyword match;
+        // keeping it would let it outrank the chunk that has the rare words.
+        val best = scores.values.maxOrNull() ?: 0.0
+        val ranked = scores.entries
+            .filter { it.value >= best * MIN_SHARE_OF_BEST }
+            .sortedByDescending { it.value }
+            .mapNotNull { byId[it.key] }
         return Result(ranked, keywords)
+    }
+
+    private suspend fun addLabelMatches(
+        candidates: List<String>,
+        scores: MutableMap<String, Double>,
+        byId: MutableMap<String, ChunkEntity>,
+    ) {
+        val items = memoryDao.countMemories()
+        if (items == 0) return
+        val matches = LinkedHashMap<String, List<String>>()
+        for (word in candidates) {
+            matches[word] = memoryDao.searchLabels(LikePattern.contains(word)).map { it.id }
+        }
+        for (label in KeywordWeighting.select(matches.mapValues { it.value.size }, items)) {
+            for (memoryId in matches.getValue(label.word)) {
+                for (chunk in chunkDao.getChunksForFile(memoryId)) {
+                    scores.merge(chunk.id, label.weight) { a, b -> a + b }
+                    byId[chunk.id] = chunk
+                }
+            }
+        }
     }
 
     private companion object {
         const val MAX_QUESTION_WORDS = 16
         const val ROWS_PER_WORD = 300
+        const val MIN_SHARE_OF_BEST = 0.5
     }
 }

@@ -79,10 +79,18 @@ enum class ModelStatus { AVAILABLE, DOWNLOADING, DOWNLOADED }
 
 enum class ModelKind { LLM }
 
+/**
+ * The answer to "what did I save on that day": the names of the items saved in [range]. It is
+ * a fact read from the database, so it is shown directly instead of asking the language model.
+ */
+data class SavedListing(val filenames: List<String>, val range: LongRange)
+
 data class RetrievalResult(
     val chunks: List<Chunk>,
     val sources: List<Source>,
     val augmentedPrompt: String,
+    /** Set when the question only asks what was saved in a period; null for content questions. */
+    val listing: SavedListing? = null,
 )
 
 data class SearchResult(

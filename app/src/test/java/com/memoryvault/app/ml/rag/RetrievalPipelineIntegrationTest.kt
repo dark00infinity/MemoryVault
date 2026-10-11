@@ -47,7 +47,7 @@ class RetrievalPipelineIntegrationTest {
         val dates = IcuRelativeDates(locales)
         val resolver = DateResolver(dates, locales)
         pipeline = RetrievalPipeline(
-            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao()),
+            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
             PromptBuilder(DateAnnotator(resolver, dates)), resolver,
         )
     }
@@ -403,5 +403,62 @@ class RetrievalPipelineIntegrationTest {
         chunk("c1", "m1", "insurance bill")
         val prompt = pipeline.retrieve("insurance").augmentedPrompt
         assertTrue(prompt.contains("(Source: bill.txt, saved "))
+    }
+
+    @Test
+    fun `a day with items gets only a couple of chunks from other days as support`() = runTest {
+        memory("today", "today.txt", captured = now)
+        chunk("t1", "today", "saved just now")
+        for (i in 1..6) {
+            memory("old$i", "old$i.txt", captured = now - (20L + i) * day)
+            chunk("o$i", "old$i", "insurance document number $i")
+        }
+        val result = pipeline.retrieve("insurance saved today")
+        assertEquals("t1", result.chunks.first().id)
+        assertTrue("support from other days was ${result.chunks.size - 1}", result.chunks.size - 1 <= 2)
+    }
+
+    @Test
+    fun `a pure date question with nothing saved sends no filler to the model`() = runTest {
+        memory("old", "old.txt", captured = now - 200 * day)
+        chunk("o1", "old", "Passport number Z1234567 expires in 2030")
+        coEvery { vectors.search(any(), any()) } returns listOf(denseHit("o1", "old"))
+        val result = pipeline.retrieve("anything saved 150 days ago")
+        assertTrue(result.chunks.isEmpty())
+        assertTrue(result.sources.isEmpty())
+        assertFalse(result.augmentedPrompt.contains("<context>"))
+        assertTrue(result.augmentedPrompt.contains("No items were saved on"))
+    }
+
+    @Test
+    fun `a date with nothing saved still searches the content when the question has content words`() = runTest {
+        memory("old", "old.txt", captured = now - 200 * day)
+        chunk("o1", "old", "Passport number Z1234567")
+        val result = pipeline.retrieve("what is my passport number today")
+        assertEquals(listOf("o1"), result.chunks.map { it.id })
+    }
+
+    @Test
+    fun `a pure date question is a listing read from the database`() = runTest {
+        memory("a", "a.txt", captured = now)
+        memory("b", "b.txt", captured = now)
+        chunk("ca", "a", "first thing")
+        val result = pipeline.retrieve("what did I upload today")
+        assertEquals(setOf("a.txt", "b.txt"), result.listing!!.filenames.toSet())
+        assertTrue(result.chunks.all { it.fileId in setOf("a", "b") })
+    }
+
+    @Test
+    fun `a date with content words to find is not a listing`() = runTest {
+        memory("a", "a.txt", captured = now)
+        chunk("ca", "a", "electricity bill amount")
+        assertEquals(null, pipeline.retrieve("electricity bill saved today").listing)
+    }
+
+    @Test
+    fun `a question with no date is never a listing`() = runTest {
+        memory("a", "a.txt", captured = now)
+        chunk("ca", "a", "plain text")
+        assertEquals(null, pipeline.retrieve("what did I upload").listing)
     }
 }

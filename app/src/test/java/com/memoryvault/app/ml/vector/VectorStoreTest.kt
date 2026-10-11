@@ -232,6 +232,12 @@ class VectorStoreTest {
 
     @Test
     fun `concurrent inserts and searches do not lose data`() = runTest {
+        val database = java.util.concurrent.ConcurrentHashMap<String, ChunkEntity>()
+        coEvery { chunkDao.updateEmbedding(any(), any()) } answers {
+            val id = firstArg<String>()
+            database[id] = ChunkEntity(id, "t", "f", 0, secondArg())
+        }
+        coEvery { chunkDao.getChunksWithEmbeddings() } answers { database.values.toList() }
         val v = unit(77)
         coEvery { embeddings.embed("q") } returns v
         store.search("q")
@@ -240,5 +246,60 @@ class VectorStoreTest {
         }
         jobs.forEach { it.await() }
         assertEquals(40L, store.count())
+    }
+
+    // ---- hubs: the shared component of all vectors is removed once there is enough data ----
+
+    /** Every vector shares a large common part; item "hub" is only that common part plus a little noise. */
+    private fun withSharedPart(seed: Long, topic: Int, strength: Float = 1f): FloatArray {
+        val shared = FloatArray(dims) { 1f }
+        val own = FloatArray(dims) { if (it % 10 == topic) strength * 3f else 0f }
+        val noise = Random(seed).let { r -> FloatArray(dims) { r.nextGaussian().toFloat() * 0.05f } }
+        return FloatArray(dims) { shared[it] + own[it] + noise[it] }
+    }
+
+    @Test
+    fun `a hub that resembles everything does not outrank the real match`() = runTest {
+        val items = (0 until 9).map { entity("topic$it", "f$it", "text $it", withSharedPart(it.toLong(), it)) } +
+            entity("hub", "hubfile", "generic", FloatArray(dims) { 1f })
+        coEvery { chunkDao.getChunksWithEmbeddings() } returns items
+        // a question about topic 3 (plus the shared part every text vector has)
+        coEvery { embeddings.embed("q") } returns withSharedPart(99, 3, strength = 0.7f)
+        assertEquals("topic3", store.search("q", topK = 3).first().chunkId)
+    }
+
+    @Test
+    fun `without enough vectors they are compared as they are`() = runTest {
+        val target = withSharedPart(1, 2)
+        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
+            entity("a", "f", "t", target), entity("b", "f", "t", withSharedPart(2, 5)),
+        )
+        coEvery { embeddings.embed("q") } returns target
+        val best = store.search("q").first()
+        assertEquals("a", best.chunkId)
+        assertEquals(1f, best.score, 1e-4f)
+    }
+
+    @Test
+    fun `a collection of identical vectors still searches`() = runTest {
+        val same = FloatArray(dims) { 0.1f }
+        coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..12).map { entity("c$it", "f", "t", same) }
+        coEvery { embeddings.embed("q") } returns same
+        assertEquals(12, store.search("q", topK = 20).size)
+    }
+
+    @Test
+    fun `the average is refreshed as the collection doubles`() = runTest {
+        val database = java.util.concurrent.ConcurrentHashMap<String, ChunkEntity>()
+        coEvery { chunkDao.updateEmbedding(any(), any()) } answers {
+            val id = firstArg<String>()
+            database[id] = ChunkEntity(id, "t", "f", 0, secondArg())
+        }
+        coEvery { chunkDao.getChunksWithEmbeddings() } answers { database.values.toList() }
+        coEvery { embeddings.embed(any()) } returns unit(1)
+        (1..10).forEach { store.insert("a$it", "f", "t", unit(it.toLong())) }
+        store.search("q") // loads and computes the first average from 10 vectors
+        (1..25).forEach { store.insert("b$it", "f", "t", unit(it.toLong() + 100)) }
+        assertEquals(35L, store.count())
     }
 }
