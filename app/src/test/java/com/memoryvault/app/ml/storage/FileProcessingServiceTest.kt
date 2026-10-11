@@ -9,6 +9,7 @@ import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.ml.ocr.OcrService
+import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.Chunker
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.vector.VectorStore
@@ -44,6 +45,7 @@ class FileProcessingServiceTest {
     private lateinit var service: FileProcessingService
     private val storage = mockk<FileStorageRepository>(relaxed = true)
     private val ocr = mockk<OcrService>()
+    private val pdf = mockk<PdfTextExtractor>()
     private val embeddings = mockk<EmbeddingService>()
     private val vectors = mockk<VectorStore>(relaxed = true)
 
@@ -52,9 +54,10 @@ class FileProcessingServiceTest {
         val context: Context = RuntimeEnvironment.getApplication()
         db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).allowMainThreadQueries().build()
         repo = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), vectors, storage)
-        service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, Chunker(), embeddings, vectors)
+        service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors)
         coEvery { embeddings.embedBatch(any()) } coAnswers { firstArg<List<String>>().map { FloatArray(100) { 0.1f } } }
         coEvery { ocr.recognizeText(any<ByteArray>()) } returns ""
+        coEvery { pdf.extract(any()) } returns ""
     }
 
     @After
@@ -106,6 +109,35 @@ class FileProcessingServiceTest {
         assertEquals("ELECTRICITY BILL Amount due Rs 1,284.50", m.ocrText)
         assertEquals("", m.extractedText)
         assertTrue(db.chunkDao().getChunksForFile(id).single().text.contains("Rs 1,284.50"))
+    }
+
+    @Test
+    fun `a pdf is indexed from the text read out of its pages`() = runTest {
+        coEvery { pdf.extract(any()) } returns "Health insurance policy HDFC-7788\n\nPremium due 30 November"
+        val id = add(MemoryType.PDF, ByteArray(500) { 1 })
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.READY, m.status)
+        assertTrue(m.extractedText.contains("HDFC-7788"))
+        assertTrue(db.chunkDao().getChunksForFile(id).joinToString(" ") { it.text }.contains("Premium due"))
+    }
+
+    @Test
+    fun `a pdf with no readable text is still ready and keeps its note searchable`() = runTest {
+        val id = add(MemoryType.PDF, ByteArray(500), note = "scanned tax form")
+        service.processFile(id)
+        assertEquals(MemoryStatus.READY, status(id).status)
+        assertTrue(db.chunkDao().getChunksForFile(id).single().text.contains("scanned tax form"))
+    }
+
+    @Test
+    fun `a pdf that cannot be opened is an error with a readable message`() = runTest {
+        coEvery { pdf.extract(any()) } throws IllegalStateException("This PDF is password protected")
+        val id = add(MemoryType.PDF, ByteArray(500))
+        service.processFile(id)
+        val m = status(id)
+        assertEquals(MemoryStatus.ERROR, m.status)
+        assertEquals("This PDF is password protected", m.errorMessage)
     }
 
     @Test

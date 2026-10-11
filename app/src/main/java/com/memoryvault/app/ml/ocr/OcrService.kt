@@ -50,6 +50,18 @@ class OcrService @Inject constructor(
         }
     }
 
+    /** Recognises text in an already decoded image, for example a rendered PDF page. */
+    suspend fun recognizeText(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
+        val image = InputImage.fromBitmap(bitmap, 0)
+        withTimeoutOrNull(30_000L) {
+            suspendCancellableCoroutine { cont ->
+                recognizer.process(image)
+                    .addOnSuccessListener { result -> cont.resume(result.text) }
+                    .addOnFailureListener { cont.resume("") }
+            }
+        } ?: ""
+    }
+
     suspend fun recognizeText(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) return@withContext ""
         val bitmap = decodeBounded(bytes) ?: return@withContext ""

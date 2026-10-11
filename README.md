@@ -16,7 +16,7 @@ Everything is stored encrypted on your phone. There is no account, no cloud sync
 ## Features
 
 - **Ask or search.** One box does both: keyword search, and natural-language questions answered from your own saved items with sources.
-- **Reads your photos.** Text in photos and screenshots is extracted on-device (ML Kit OCR) so bills, receipts and notes become searchable.
+- **Reads your photos and PDFs.** Text in photos, screenshots and PDF pages is extracted on-device (ML Kit OCR) so bills, receipts and notes become searchable.
 - **Add context.** After saving a photo you can attach a short note (for example, "he is my friend") that becomes part of what the search can find.
 - **Understands dates.** Ask about "yesterday", "3 days ago", "last friday", "last week" or a specific day such as "12 oct", and the answer comes from what you saved then. If nothing was saved on that day, it says so. The model is told today's date and when each item was saved, and dates inside documents are labelled like "(tomorrow)" or "(3 days ago)", so questions such as "is my bill overdue?" or "how many days until check-in?" are answered correctly.
 - **Watched folders (optional).** Pick folders such as Screenshots or Downloads and new files are added automatically. Access uses Android's folder picker, so the app never asks for broad storage permission.
@@ -93,6 +93,6 @@ This is an early version. It builds and the unit tests pass. The full flow (OCR,
 
 - Gemma 4 E2B loads and answers in the bundled llama.cpp engine on the emulator (including refusing questions the memories cannot answer). Speed and memory use on physical phones are untested; on the emulator an answer takes roughly 10 to 30 seconds.
 - The engine is the upstream llama.cpp Android example built locally with a few small patches. See [libs/README.md](libs/README.md).
-- PDF text extraction is not implemented yet. PDFs are stored and can carry a note, but their contents are not searchable.
+- PDF text is read by drawing each page (first 20) and running the same on-device OCR used for photos. It works for scanned and normal PDFs but is slower than a text file, and password-protected PDFs are reported as an error.
 - Model downloads are checked against a pinned SHA-256, but the model comes from a third-party Hugging Face repository.
 - Search quality with the bundled embedder has not been benchmarked against alternatives.

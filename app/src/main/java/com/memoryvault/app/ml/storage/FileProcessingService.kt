@@ -11,6 +11,7 @@ import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.ml.ocr.OcrService
+import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.Chunker
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.vector.VectorStore
@@ -40,6 +41,7 @@ class FileProcessingService @Inject constructor(
     private val fileStorageRepository: FileStorageRepository,
     private val chunkDao: ChunkDao,
     private val ocrService: OcrService,
+    private val pdfTextExtractor: PdfTextExtractor,
     private val chunker: Chunker,
     private val embeddingService: EmbeddingService,
     private val vectorStore: VectorStore,
@@ -76,7 +78,7 @@ class FileProcessingService @Inject constructor(
                         ""
                     }
                 }
-                com.memoryvault.app.core.domain.model.MemoryType.PDF -> extractPdfText(file)
+                com.memoryvault.app.core.domain.model.MemoryType.PDF -> pdfTextExtractor.extract(fileBytes)
                 com.memoryvault.app.core.domain.model.MemoryType.TEXT -> TextDecoding.decodeCapped(fileBytes)
                 com.memoryvault.app.core.domain.model.MemoryType.OTHER -> ""
             }
@@ -134,13 +136,6 @@ class FileProcessingService @Inject constructor(
         }
     }
 
-
-    private fun extractPdfText(file: File): String {
-        // PDF text extraction using Android's PdfRenderer is limited to rendering.
-        // For text extraction, a library like PDFBox-Android would be used.
-        // For now, returns empty string — the pipeline still works with user notes.
-        return ""
-    }
 
     /** Quietly rebuilds embeddings after a model change; no-op when everything is already embedded. */
     suspend fun reindexIfNeeded() = withContext(Dispatchers.IO) {
