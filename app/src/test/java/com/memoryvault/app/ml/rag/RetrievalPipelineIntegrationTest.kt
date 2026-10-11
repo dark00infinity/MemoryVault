@@ -291,4 +291,66 @@ class RetrievalPipelineIntegrationTest {
         val prompt = pipeline.retrieve("insurance").augmentedPrompt
         assertTrue(prompt.contains("(Source: bill.txt, saved "))
     }
+
+    // ---- a date mentioned inside the question, not about when it was saved ----
+
+    @Test
+    fun `a date word that is not about saving does not hide older items`() = runTest {
+        memory("old", "bill.txt", captured = now - 20 * day)
+        chunk("o1", "old", "Electricity bill. Amount due Rs 1,284.50")
+        memory("new", "new.txt", captured = now)
+        chunk("n1", "new", "unrelated note saved today")
+        val result = pipeline.retrieve("is my electricity bill due today")
+        assertTrue("o1" in result.chunks.map { it.id })
+    }
+
+    @Test
+    fun `items from the mentioned day are still surfaced without a save word`() = runTest {
+        memory("new", "new.txt", captured = now)
+        chunk("n1", "new", "grocery list")
+        memory("old", "old.txt", captured = now - 20 * day)
+        chunk("o1", "old", "something else entirely")
+        val result = pipeline.retrieve("what documents from today")
+        assertTrue("n1" in result.chunks.map { it.id })
+    }
+
+    @Test
+    fun `no nothing saved note appears when the date is just mentioned`() = runTest {
+        memory("old", "bill.txt", captured = now - 20 * day)
+        chunk("o1", "old", "bill due soon")
+        val result = pipeline.retrieve("when is my bill due today")
+        assertFalse(result.augmentedPrompt.contains("Nothing was saved"))
+    }
+
+    @Test
+    fun `a mentioned day boosts its items above equally ranked others`() = runTest {
+        memory("a", "a.txt", captured = now - 30 * day)
+        memory("b", "b.txt", captured = now)
+        chunk("ca", "a", "insurance note")
+        chunk("cb", "b", "insurance note two")
+        val result = pipeline.retrieve("insurance today")
+        assertEquals("cb", result.chunks.first().id)
+    }
+
+    @Test
+    fun `a day with several items lists all their names for the model`() = runTest {
+        memory("a", "note.txt", captured = now)
+        memory("b", "water_bill.png", captured = now)
+        memory("c", "statement.pdf", captured = now)
+        chunk("ca", "a", "first")
+        chunk("cb", "b", "second")
+        chunk("cc", "c", "third")
+        memory("old", "old.txt", captured = now - 10 * day)
+        val prompt = pipeline.retrieve("what did I upload today").augmentedPrompt
+        assertTrue(prompt.contains("Items saved in the period you asked about:"))
+        for (name in listOf("note.txt", "water_bill.png", "statement.pdf")) assertTrue(name, prompt.contains(name))
+        assertFalse(prompt.substringAfter("Items saved in the period you asked about:").substringBefore("\n").contains("old.txt"))
+    }
+
+    @Test
+    fun `an item with no readable text is still named in the day list`() = runTest {
+        memory("a", "scan.pdf", captured = now) // no chunks at all
+        val prompt = pipeline.retrieve("what did I upload today").augmentedPrompt
+        assertTrue(prompt.contains("Items saved in the period you asked about: scan.pdf."))
+    }
 }

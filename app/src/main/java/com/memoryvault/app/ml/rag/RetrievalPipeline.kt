@@ -1,5 +1,6 @@
 package com.memoryvault.app.ml.rag
 
+import com.memoryvault.app.core.common.util.DateIntent
 import com.memoryvault.app.core.common.util.KeywordExtractor
 import com.memoryvault.app.core.common.util.RelativeDateParser
 import com.memoryvault.app.core.data.room.ChunkDao
@@ -48,12 +49,21 @@ class RetrievalPipeline @Inject constructor(
         val inRangeMemories = dateRange?.let {
             memoryDao.getMemoriesCapturedBetween(it.first, it.last + 1, DATE_MODE_MEMORIES)
         }.orEmpty()
-        val dateMode = inRangeMemories.isNotEmpty()
+        // "What did I upload yesterday" restricts to that day. "Is my bill due today" only
+        // mentions a date, so items from any day stay eligible and that day merely gets a boost.
+        val savedDateQuestion = dateRange != null && DateIntent.asksWhenSaved(question)
+        val dateMode = savedDateQuestion && inRangeMemories.isNotEmpty()
         val inRangeIds = inRangeMemories.map { it.id }.toSet()
+        val inRangeChunks = inRangeMemories
+            .flatMap { chunkDao.getChunksForFile(it.id) }
+            .associate { it.id to it.toDomain() }
+        val inRangeChunkIds = inRangeChunks.keys
 
         val fused = RankFusion.fuse(
-            rankings = listOf(dense.map { it.chunkId }, keywordHits.map { it.id }),
-            boostedIds = chunkFileIds.filterValues { it in inRangeIds }.keys,
+            rankings = listOf(dense.map { it.chunkId }, keywordHits.map { it.id }) +
+                // Lets items from the mentioned day surface even when nothing else matched them.
+                if (!dateMode && inRangeChunkIds.isNotEmpty()) listOf(inRangeChunkIds.toList()) else emptyList(),
+            boostedIds = chunkFileIds.filterValues { it in inRangeIds }.keys + inRangeChunkIds,
         )
 
         // Prompt processing dominates answer latency, so cap both the chunk count and the
@@ -62,17 +72,15 @@ class RetrievalPipeline @Inject constructor(
         val candidates: Map<String, Chunk>
         if (dateMode) {
             // Only items from that period, best match first, then any remaining chunks.
-            val inRangeChunks = inRangeMemories
-                .flatMap { chunkDao.getChunksForFile(it.id) }
-                .associate { it.id to it.toDomain() }
             val byScore = fused.map { it.first }.filter { it in inRangeChunks }
             val scored = byScore.toSet()
             rankedIds = byScore + inRangeChunks.keys.filter { it !in scored }
             candidates = inRangeChunks
         } else {
             rankedIds = fused.map { it.first }
-            candidates = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N * 2))
+            val fromDatabase = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N * 2).filter { it !in inRangeChunks })
                 .associate { it.id to it.toDomain() }
+            candidates = fromDatabase + inRangeChunks
         }
         val chunks = ContextSelector.select(
             rankedIds = rankedIds,
@@ -84,11 +92,14 @@ class RetrievalPipeline @Inject constructor(
         )
 
         // A date was asked for but nothing was captured then: say so instead of guessing.
-        val dateNote = if (dateRange != null && !dateMode) {
-            "Nothing was saved on ${promptBuilder.formatDate(dateRange.first)}" +
-                if (dateRange.last - dateRange.first > DAY_MILLIS) " (or that period)." else "."
-        } else {
-            null
+        val dateNote = when {
+            // The model tends to name just one item, so state the full list outright.
+            dateMode -> "Items saved in the period you asked about: " +
+                inRangeMemories.joinToString(", ") { it.filename } + "."
+            savedDateQuestion ->
+                "Nothing was saved on ${promptBuilder.formatDate(dateRange!!.first)}" +
+                    if (dateRange.last - dateRange.first > DAY_MILLIS) " (or that period)." else "."
+            else -> null
         }
 
         val fileIds = chunks.map { it.fileId }.distinct()
