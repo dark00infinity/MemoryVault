@@ -11,7 +11,7 @@ Everything is stored encrypted on your phone. There is no account, no cloud sync
   <img src="docs/screenshots/answer-not-found.png" width="23%" alt="Answer when nothing matches" />
 </p>
 
-*Real queries on an emulator: search as you type, then Ask for an answer with sources, including a question the saved memories cannot answer.*
+*Real queries on an emulator, answered on-device by Gemma 4 E2B: search as you type, then Ask for an answer with sources. When nothing matches, it says so and lists no sources.*
 
 ## Features
 
