@@ -106,7 +106,14 @@ class SearchViewModel @Inject constructor(
                         quickAnswer = _uiState.value.quickAnswer + token,
                     )
                 }
-                _uiState.value = _uiState.value.copy(isAnswering = false, isRetrievingAnswer = false)
+                // The sources were only the closest matches; listing them under a
+                // "not found" reply would suggest they contain the answer.
+                val notFound = isNotFoundAnswer(_uiState.value.quickAnswer)
+                _uiState.value = _uiState.value.copy(
+                    isAnswering = false,
+                    isRetrievingAnswer = false,
+                    answerSources = if (notFound) emptyList() else _uiState.value.answerSources,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -128,5 +135,11 @@ class SearchViewModel @Inject constructor(
             answerSources = emptyList(),
             answerError = null,
         )
+    }
+
+    companion object {
+        /** True when the reply is the standard "nothing in your memories" message. */
+        internal fun isNotFoundAnswer(answer: String): Boolean =
+            answer.trimStart().startsWith("I couldn't find", ignoreCase = true)
     }
 }
