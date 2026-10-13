@@ -81,6 +81,80 @@ class HeldOutQualityTest {
         saveReport("quality_heldout_explain.txt")
     }
 
+    /**
+     * Prints the raw signals a "not found" decision could use, one line per question, so the
+     * answerable and not-saved questions can be compared before any threshold is chosen.
+     */
+    @Test
+    fun signalsPerQuestion() = runBlocking {
+        val chunkDao = harness.db.chunkDao()
+        val total = chunkDao.getChunkCount()
+        for (case in selected()) {
+            val question = case.question.trim()
+            val words = com.memoryvault.app.core.common.text.WordTokenizer.words(question).map { it.text }.distinct()
+            val dense = harness.store.search(question, topK = 20)
+            val d1 = dense.firstOrNull()?.score ?: 0f
+            val rest = dense.drop(4).take(10).map { it.score }
+            val gap = d1 - (rest.average().takeIf { !it.isNaN() } ?: 0.0).toFloat()
+            val frequencies = LinkedHashMap<String, Int>()
+            for (word in words) frequencies[word] = chunkDao.countMatching(com.memoryvault.app.core.data.room.LikePattern.contains(word))
+            val keywords = com.memoryvault.app.core.common.text.KeywordWeighting.select(frequencies, total)
+            val maxWeight = com.memoryvault.app.core.common.text.KeywordWeighting.weight(0, total)
+            val unmatched = frequencies.filter { it.value == 0 && it.key.length > 1 }.keys
+            val hits = harness.keywordSearch.search(words).chunks
+            val top = hits.firstOrNull()?.text?.lowercase().orEmpty()
+            val matchedWeight = keywords.filter { top.contains(it.word) }.sumOf { it.weight }
+            val allWeight = keywords.sumOf { it.weight } + unmatched.size * maxWeight
+            val coverage = if (allWeight == 0.0) 0.0 else matchedWeight / allWeight
+            val label = if (case.notFound) "NOTFOUND" else "ANSWER"
+            say("SIG|$label|${case.category}|d1=${"%.3f".format(d1)}|gap=${"%.3f".format(gap)}|cov=${"%.2f".format(coverage)}|strong=${harness.keywordSearch.search(words).strong}|unmatched=${unmatched.joinToString(",")}|kw=${keywords.joinToString(",") { it.word }}|q=$question")
+        }
+        saveReport("quality_heldout_signals.txt")
+    }
+
+    /**
+     * Experiment: can the model itself tell, from the retrieved text, whether the question is
+     * answerable? Prints one line per question: JUDGE|label|category|YES/NO|question|quote.
+     */
+    @Test
+    fun relevanceJudge() = runBlocking {
+        assumeTrue("model not downloaded on this device", harness.modelAvailable)
+        harness.llm.ensureModelLoaded()
+        for (case in selected()) {
+            val question = case.question.trim()
+            val label = if (case.notFound) "NOTFOUND" else "ANSWER"
+            val retrieval = harness.pipeline.retrieve(question)
+            if (retrieval.listing != null || retrieval.chunks.isEmpty()) {
+                say("JUDGE|$label|${case.category}|SKIP|$question|")
+                continue
+            }
+            val saved = retrieval.chunks.take(3).mapIndexed { i, c -> "[${i + 1}] ${c.text.trim()}" }.joinToString("\n")
+            val prompt = "Saved text:\n$saved\n\nQuestion: $question\n\n" +
+                "Does the saved text contain the specific thing the question asks for? " +
+                "The text must be about the same subject the question names. A text about a different subject, " +
+                "person or kind of document does not count, even if it looks similar.\n" +
+                "Reply in exactly this format:\nQuote: <the sentence from the saved text that gives the answer, or NONE>\nAnswer: YES or NO"
+            val started = System.currentTimeMillis()
+            val reply = harness.llm.complete(prompt, 80).orEmpty().trim().replace('\n', ' ')
+            val yes = reply.substringAfterLast("Answer:", "").trim().uppercase().startsWith("YES")
+            say("JUDGE|$label|${case.category}|${if (yes) "YES" else "NO"}|$question|$reply|${(System.currentTimeMillis() - started) / 1000}s")
+        }
+        saveReport("quality_heldout_judge.txt")
+    }
+
+    /** Prints the model's raw reply (before any parsing) for the questions in -e explain "q1|q2". */
+    @Test
+    fun rawReplies() = runBlocking {
+        val questions = InstrumentationRegistry.getArguments().getString("explain")?.split('|')
+        assumeTrue(questions != null && harness.modelAvailable)
+        harness.llm.ensureModelLoaded()
+        for (question in questions!!) {
+            val retrieval = harness.pipeline.retrieve(question.trim())
+            val reply = harness.llm.complete(retrieval.augmentedPrompt, 200).orEmpty()
+            say("RAW|$question|" + reply.replace("\n", "\\n"))
+        }
+    }
+
     @Test
     fun answersAreCorrect() = runBlocking {
         assumeTrue("model not downloaded on this device", harness.modelAvailable)

@@ -86,6 +86,12 @@ Last result on the Gemma 4 E2B emulator build: 82 of 83 answers correct. The one
 
 `HeldOutQualityTest` is the same kind of check on a second collection that the search was never tuned on: 26 new items among 150 look-alike invoices, receipts and appointments, and 89 differently worded questions (several phrasings per fact, typos, one-word queries, questions whose answer is not saved). Last result: retrieval put the right item in the top five for 75 of 79 answerable questions, and 77 of 89 answers were correct (87%). Direct lookups did well (50 of 52); the weak spots are questions whose answer is not saved (6 of 10: the model sometimes answers from a similar item), typos, and "due this week" style questions, which look at the saved date rather than the due date. The 99% on the first collection overstates real-world quality, so treat the held-out figure as the honest one.
 
+Experiments on the "answer from a loosely related item" weakness, all on the Gemma 4 E2B emulator build (the held-out set was used to choose between them, so it is no longer untouched):
+
+- Raw search signals (top dense score, margin, rare-word coverage) do not separate answerable from not-saved questions: the medians overlap (dense 0.46 vs 0.43), so a threshold would refuse many valid paraphrase questions.
+- A separate yes/no relevance call on the retrieved text refused 10 of 10 not-saved questions but also 13 of 75 answerable ones, and about doubles answer time.
+- Having the model quote its evidence, give a verdict and then answer, in one call, with the quote checked against the retrieved text, improved not-saved questions (8 of 10) but lowered overall correctness (held-out 69 of 89, first set 68 of 83) because the 2B model is inconsistent in following the format and in judging. It was not adopted.
+
 
 ### Design notes
 

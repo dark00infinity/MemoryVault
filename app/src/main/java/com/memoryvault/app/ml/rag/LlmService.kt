@@ -138,6 +138,26 @@ class LlmService @Inject constructor(
         return ExpansionParser.words(reply.toString(), question)
     }
 
+    /**
+     * One short, stateless completion for checks that are not answers to the user. Null when no
+     * model is loaded or the call fails.
+     */
+    suspend fun complete(prompt: String, maxTokens: Int): String? {
+        if (!isLoaded) return null
+        val reply = StringBuilder()
+        try {
+            engineMutex.withLock {
+                generateWithModel(prompt, maxTokens).collect { reply.append(it) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Completion failed", e)
+            return null
+        }
+        return reply.toString()
+    }
+
     // Checked once: loading the native engine on a phone it cannot run on would crash the app.
     private val deviceCanRunModel: Boolean by lazy {
         DeviceSupport.evaluate(context) == DeviceSupport.Result.OK
