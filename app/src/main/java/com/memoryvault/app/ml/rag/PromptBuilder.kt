@@ -1,6 +1,7 @@
 package com.memoryvault.app.ml.rag
 
 import com.memoryvault.app.core.common.date.DateAnnotator
+import com.memoryvault.app.core.common.text.Highlighter
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.Source
@@ -89,16 +90,25 @@ class PromptBuilder @Inject constructor(
         }
     }
 
-    fun buildSources(chunks: List<Chunk>, memories: List<MemoryItem>): List<Source> {
-        return chunks.mapNotNull { chunk ->
+    fun buildSources(chunks: List<Chunk>, memories: List<MemoryItem>, highlightWords: List<String> = emptyList()): List<Source> {
+        // Show the items whose text contains the words that found them. When none does (a question
+        // answered by meaning rather than by words), show the best matches instead.
+        val withMatch = chunks.filter { Highlighter.ranges(it.text, highlightWords).isNotEmpty() }
+        val shown = withMatch.ifEmpty { chunks }
+        return shown.mapNotNull { chunk ->
             val mem = memories.firstOrNull { it.id == chunk.fileId } ?: return@mapNotNull null
             Source(
                 fileId = mem.id,
                 filename = mem.filename,
                 mimeType = mem.mimeType,
-                snippet = chunk.text.take(200),
+                snippet = Highlighter.excerpt(chunk.text, highlightWords, SNIPPET_LENGTH),
                 score = 0f,
             )
-        }.distinctBy { it.fileId }
+        }.distinctBy { it.fileId }.take(MAX_SOURCES)
+    }
+
+    private companion object {
+        const val SNIPPET_LENGTH = 200
+        const val MAX_SOURCES = 3
     }
 }

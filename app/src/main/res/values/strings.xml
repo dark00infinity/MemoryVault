@@ -26,7 +26,9 @@
     <string name="action_answering">Answering</string>
     <string name="action_clear_answer">Clear answer</string>
     <string name="answer_title">Answer</string>
-    <string name="answer_sources">Sources</string>
+    <string name="answer_sources">Found in</string>
+    <string name="answer_disclaimer">Written by the on-device model and can be wrong. Check it against the text above.</string>
+    <string name="answer_summary_title">Summary</string>
     <string name="answer_searching">Searching memories…</string>
     <string name="answer_writing">Writing answer…</string>
     <string name="no_matching_memories">No matching memories</string>

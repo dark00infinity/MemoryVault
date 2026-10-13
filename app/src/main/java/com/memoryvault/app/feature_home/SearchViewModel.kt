@@ -26,6 +26,7 @@ data class SearchUiState(
     val isRetrievingAnswer: Boolean = false,
     val quickAnswer: String = "",
     val answerSources: List<Source> = emptyList(),
+    val highlightWords: List<String> = emptyList(),
     val answerError: UserMessage? = null,
 )
 
@@ -102,6 +103,7 @@ class SearchViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isRetrievingAnswer = false,
                     answerSources = retrievalResult.sources,
+                    highlightWords = retrievalResult.highlightWords,
                 )
                 llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing)).collect { token ->
                     _uiState.value = _uiState.value.copy(

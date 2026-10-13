@@ -35,19 +35,38 @@ class RetrievalPipeline @Inject constructor(
     private val promptBuilder: PromptBuilder,
     private val dateResolver: DateResolver,
     private val expander: QueryExpander,
+    private val vocabulary: VocabularyIndex,
 ) {
 
     suspend fun retrieve(question: String): RetrievalResult = withContext(Dispatchers.Default) {
         val now = System.currentTimeMillis()
         val mention = dateResolver.resolve(question, now)
 
-        // The words that name the date ("yesterday", "12 oct") are not content to search for.
-        val contentWords = WordTokenizer.words(question)
-            .filterIndexed { index, _ -> mention == null || index !in mention.firstWord..mention.lastWord }
-            .map { it.text }
+        // A word that is in none of the saved text and one typo away from a word that is gets
+        // replaced by it ("passprt" becomes "passport"). The words that name the date are left alone.
+        val questionWords = WordTokenizer.words(question)
+        val vocab = vocabulary.snapshot()
+        val spell = vocab.corrector
+        val fixed = questionWords.mapIndexed { index, word ->
+            val isDate = mention != null && index in mention.firstWord..mention.lastWord
+            if (isDate) null else spell.correction(word.text)
+        }
+        val searchQuestion = if (fixed.all { it == null }) question else applyCorrections(question, questionWords, fixed)
 
+        // The words that name the date ("yesterday", "12 oct") are not content to search for.
+        val contentWords = questionWords.mapIndexedNotNull { index, word ->
+            if (mention != null && index in mention.firstWord..mention.lastWord) null else fixed[index] ?: word.text
+        }
+
+        // The question as typed always gets its own semantic search: a word that is missing from the
+        // saved text is often a fine word the user chose ("plane"), not a typo. The corrected
+        // question is searched as well and the two rankings are fused.
         val dense = vectorStore.search(question, topK = DENSE_CANDIDATES)
-        val keywordResult = keywordSearch.search(contentWords)
+        val correctedDense = if (searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = DENSE_CANDIDATES)
+        // Identifiers the text recognition may have misread ("AI-101" saved as "Al-1O1") are searched
+        // for under their saved spellings too.
+        val misreads = contentWords.flatMap { vocab.confusables.variants(it) }
+        val keywordResult = keywordSearch.search(contentWords + misreads)
         val keywordHits = keywordResult.chunks
 
         // No rare word in common with anything saved (only words like "my" or "where"): ask the
@@ -67,6 +86,7 @@ class RetrievalPipeline @Inject constructor(
         val fused = RankFusion.fuse(
             rankings = listOfNotNull(
                 dense.map { it.chunkId },
+                correctedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
                 keywordHits.map { it.id },
                 expandedKeyword.map { it.id }.takeIf { it.isNotEmpty() },
                 expandedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
@@ -128,12 +148,29 @@ class RetrievalPipeline @Inject constructor(
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
 
+        // The question's own informative words (chosen from the saved text, so no list), for
+        // marking them on screen.
+        val highlightWords = keywordResult.keywords.map { it.word }
+
         RetrievalResult(
             chunks = chunks,
-            sources = if (noEvidence) emptyList() else promptBuilder.buildSources(chunks, memories),
+            sources = if (noEvidence) emptyList() else promptBuilder.buildSources(chunks, memories, highlightWords),
             augmentedPrompt = promptBuilder.buildPrompt(question, chunks, memories, dateNote),
             listing = listing,
+            highlightWords = highlightWords,
         )
+    }
+
+    /** [question] with each corrected word swapped in at its position, the rest untouched. */
+    private fun applyCorrections(question: String, words: List<com.memoryvault.app.core.common.text.Word>, fixed: List<String?>): String {
+        val out = StringBuilder()
+        var last = 0
+        words.forEachIndexed { index, word ->
+            val replacement = fixed[index] ?: return@forEachIndexed
+            out.append(question, last, word.start).append(replacement)
+            last = word.end
+        }
+        return out.append(question, last, question.length).toString()
     }
 
     fun buildPrompt(question: String, chunks: List<Chunk>, memories: List<MemoryItem>): String {

@@ -91,6 +91,8 @@ data class RetrievalResult(
     val augmentedPrompt: String,
     /** Set when the question only asks what was saved in a period; null for content questions. */
     val listing: SavedListing? = null,
+    /** The question's words that were used to find the chunks; the screen marks them in the excerpts. */
+    val highlightWords: List<String> = emptyList(),
 )
 
 data class SearchResult(

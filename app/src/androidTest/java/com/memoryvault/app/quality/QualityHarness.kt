@@ -116,6 +116,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         pipeline = RetrievalPipeline(
             store, db.memoryDao(), db.chunkDao(), keywordSearch,
             PromptBuilder(DateAnnotator(resolver, dates)), resolver, llm,
+            com.memoryvault.app.ml.rag.VocabularyIndex(db.chunkDao()),
         )
         return this
     }

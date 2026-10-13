@@ -17,6 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.memoryvault.app.R
 import com.memoryvault.app.core.common.navigation.Route
+import com.memoryvault.app.core.common.text.Highlighter
 import com.memoryvault.app.core.common.ui.EmptyState
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.ui.memoryTypeIcon
@@ -345,57 +349,71 @@ private fun QuickAnswerCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.answer_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            }
-
-            when {
-                uiState.answerError != null -> {
-                    Text(
-                        text = stringResource(uiState.answerError.res, ""),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                uiState.isRetrievingAnswer -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.answer_searching), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                uiState.quickAnswer.isBlank() && uiState.isAnswering -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.answer_writing), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                else -> {
-                    Text(text = uiState.quickAnswer, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The saved text comes first: it is what the answer is based on and what to trust.
             if (uiState.answerSources.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = stringResource(R.string.answer_sources),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     uiState.answerSources.forEach { source ->
                         SourceRow(
                             source = source,
+                            highlightWords = uiState.highlightWords,
                             onClick = { navController.navigate(Route.Viewer.createRoute(source.fileId)) },
                         )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        stringResource(if (uiState.answerSources.isNotEmpty()) R.string.answer_summary_title else R.string.answer_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                when {
+                    uiState.answerError != null -> {
+                        Text(
+                            text = stringResource(uiState.answerError.res, ""),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    uiState.isRetrievingAnswer -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.answer_searching), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    uiState.quickAnswer.isBlank() && uiState.isAnswering -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.answer_writing), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    else -> {
+                        Text(text = uiState.quickAnswer, style = MaterialTheme.typography.bodyMedium)
+                        if (uiState.answerSources.isNotEmpty() && uiState.quickAnswer.isNotBlank()) {
+                            Text(
+                                text = stringResource(R.string.answer_disclaimer),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -404,27 +422,56 @@ private fun QuickAnswerCard(
 }
 
 @Composable
-private fun SourceRow(source: Source, onClick: () -> Unit) {
-    Row(
+private fun SourceRow(source: Source, highlightWords: List<String>, onClick: () -> Unit) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(
-            imageVector = memoryTypeIcon(MemoryType.fromMime(source.mimeType)),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = source.filename,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = memoryTypeIcon(MemoryType.fromMime(source.mimeType)),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = source.filename,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (source.snippet.isNotBlank()) {
+            Text(
+                text = highlighted(source.snippet, highlightWords),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 24.dp),
+            )
+        }
+    }
+}
+
+/** [text] with the words that matched the question in bold on a tinted background. */
+@Composable
+private fun highlighted(text: String, words: List<String>): AnnotatedString {
+    val marker = SpanStyle(
+        fontWeight = FontWeight.Bold,
+        background = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    return buildAnnotatedString {
+        append(text)
+        for (range in Highlighter.ranges(text, words)) {
+            addStyle(marker, range.first, range.last + 1)
+        }
     }
 }
 

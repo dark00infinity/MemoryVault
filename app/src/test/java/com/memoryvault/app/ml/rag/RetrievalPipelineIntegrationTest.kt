@@ -52,7 +52,7 @@ class RetrievalPipelineIntegrationTest {
         val resolver = DateResolver(dates, locales)
         pipeline = RetrievalPipeline(
             vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
-            PromptBuilder(DateAnnotator(resolver, dates)), resolver, expander,
+            PromptBuilder(DateAnnotator(resolver, dates)), resolver, expander, VocabularyIndex(db.chunkDao()),
         )
     }
 
@@ -100,6 +100,57 @@ class RetrievalPipelineIntegrationTest {
         assertEquals(listOf("c1"), result.chunks.map { it.id })
         assertEquals(listOf("policy.txt"), result.sources.map { it.filename })
         assertTrue(result.augmentedPrompt.contains("Rs 14,200"))
+    }
+
+    @Test
+    fun `a mistyped word still finds the item`() = runTest {
+        memory("m1", "passport.txt")
+        memory("m2", "dentist.txt")
+        chunk("c1", "m1", "Passport renewal appointment at the Seva Kendra on 18 November")
+        chunk("c2", "m2", "Dentist appointment on 9 November")
+        // enough other text for ordinary words ("is", "my") to count as common
+        for (i in 1..25) chunk("filler$i", "m1", "this is my unrelated filler text number $i", i)
+        val result = pipeline.retrieve("when is my passprt appointment")
+        assertEquals("c1", result.chunks.first().id)
+    }
+
+    @Test
+    fun `the corrected question is searched semantically as well as the original`() = runTest {
+        memory("m1", "passport.txt")
+        chunk("c1", "m1", "Passport renewal appointment")
+        pipeline.retrieve("where is my passprt")
+        io.mockk.coVerify { vectors.search("where is my passport", any()) }
+        io.mockk.coVerify { vectors.search("where is my passprt", any()) } // the question as typed is searched too
+    }
+
+    @Test
+    fun `a word that is saved is not changed`() = runTest {
+        memory("m1", "a.txt")
+        chunk("c1", "m1", "Passport renewal appointment")
+        pipeline.retrieve("where is my passport")
+        io.mockk.coVerify { vectors.search("where is my passport", any()) }
+    }
+
+    @Test
+    fun `words added later are known to the corrector`() = runTest {
+        memory("m1", "a.txt")
+        chunk("c1", "m1", "Passport renewal appointment")
+        pipeline.retrieve("hello")
+        memory("m2", "b.txt")
+        chunk("c2", "m2", "Electricity bill for October")
+        val result = pipeline.retrieve("electricty bill")
+        assertEquals("c2", result.chunks.first().id)
+    }
+
+    @Test
+    fun `an identifier misread by text recognition is still found`() = runTest {
+        memory("m1", "flight.pdf")
+        memory("m2", "wifi.txt")
+        chunk("c1", "m1", "Air India Al-1O1 Mumbai to Delhi departs 18:40")
+        chunk("c2", "m2", "Office guest wifi password blue-tiger-77")
+        for (i in 1..25) chunk("filler$i", "m2", "unrelated filler text number $i", i)
+        val result = pipeline.retrieve("AI-101")
+        assertEquals("c1", result.chunks.first().id)
     }
 
     @Test
@@ -492,6 +543,7 @@ class RetrievalPipelineIntegrationTest {
             object : QueryExpander {
                 override suspend fun expand(question: String): List<String> { asked++; return emptyList() }
             },
+            VocabularyIndex(db.chunkDao()),
         )
         counting.retrieve("insurance premium")
         assertEquals(0, asked)
@@ -509,6 +561,7 @@ class RetrievalPipelineIntegrationTest {
             object : QueryExpander {
                 override suspend fun expand(question: String): List<String> { asked++; return emptyList() }
             },
+            VocabularyIndex(db.chunkDao()),
         )
         counting.retrieve("what did I upload yesterday")
         assertEquals(0, asked)

@@ -115,8 +115,14 @@ class KeywordWeightingTest {
 
     @Test
     fun `single letters are dropped but single digits are kept`() {
-        val result = KeywordWeighting.select(freq("a" to 3, "5" to 3, "ab" to 3), totalDocuments = 100)
-        assertEquals(setOf("5", "ab"), result.map { it.word }.toSet())
+        val result = KeywordWeighting.select(freq("a" to 3, "5" to 3, "abc" to 3), totalDocuments = 100)
+        assertEquals(setOf("5", "abc"), result.map { it.word }.toSet())
+    }
+
+    @Test
+    fun `two letter words of spaced scripts are dropped but numbers and ideographs are kept`() {
+        val result = KeywordWeighting.select(freq("ai" to 2, "42" to 2, "电费" to 2, "ab1" to 2), totalDocuments = 100)
+        assertEquals(setOf("42", "电费", "ab1"), result.map { it.word }.toSet())
     }
 
     @Test

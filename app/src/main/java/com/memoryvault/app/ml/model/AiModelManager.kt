@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -60,12 +61,26 @@ class AiModelManager @Inject constructor(
 
     init {
         scope.launch {
-            _state.value = if (finalFile.exists() && finalFile.length() > 0) {
-                AiModelState.Ready
-            } else {
-                AiModelState.NotDownloaded
-            }
+            val present = finalFile.exists() && finalFile.length() > 0
+            if (present) registerExistingFile()
+            _state.value = if (present) AiModelState.Ready else AiModelState.NotDownloaded
         }
+    }
+
+    /**
+     * The file is the truth: if it is on disk but the database or settings lost track of it (an
+     * app-data reset that kept files, a rebuilt database), register it again instead of leaving the
+     * app on its no-model fallback while it says the model is ready.
+     */
+    private suspend fun registerExistingFile() {
+        val record = modelRepository.getModelById(model.id)
+        val active = settingsDataStore.activeModelId.first()
+        if (record?.localPath == finalFile.absolutePath && active == model.id) return
+        modelRepository.updateModel(
+            model.copy(status = ModelStatus.DOWNLOADED, localPath = finalFile.absolutePath, downloadProgress = 100),
+        )
+        modelRepository.setActiveModel(model.id)
+        settingsDataStore.setActiveModel(model.id)
     }
 
     fun download() {

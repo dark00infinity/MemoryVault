@@ -75,6 +75,7 @@ class HeldOutQualityTest {
         val keyword = harness.keywordSearch.search(words)
         say("KEYWORDS: " + keyword.keywords.joinToString { "${it.word}=${"%.2f".format(it.weight)}" })
         say("KEYWORD HITS: " + keyword.chunks.joinToString { it.fileId })
+        keyword.chunks.take(4).forEach { say("HIT TEXT ${it.fileId}: " + it.text.replace("\n", " / ").take(140)) }
         val result = harness.pipeline.retrieve(question)
         say("CONTEXT: " + result.chunks.joinToString { it.fileId })
         result.augmentedPrompt.lines().forEach { say("PROMPT| $it") }

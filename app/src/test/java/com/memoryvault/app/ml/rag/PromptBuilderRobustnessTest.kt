@@ -119,7 +119,14 @@ class PromptBuilderRobustnessTest {
     @Test
     fun `source snippet is cut to 200 characters`() {
         val sources = builder.buildSources(listOf(chunk("1", "a", "w".repeat(1_000))), listOf(mem("a", "a.txt")))
-        assertEquals(200, sources.single().snippet.length)
+        assertEquals(200 + 1, sources.single().snippet.length) // the cut is marked with an ellipsis
+    }
+
+    @Test
+    fun `source snippet is centred on the words that matched`() {
+        val text = "alpha ".repeat(80) + "the electricity bill is Rs 1,200 " + "omega ".repeat(80)
+        val sources = builder.buildSources(listOf(chunk("1", "a", text)), listOf(mem("a", "a.txt")), listOf("electricity"))
+        assertTrue(sources.single().snippet.contains("electricity bill"))
     }
 
     @Test

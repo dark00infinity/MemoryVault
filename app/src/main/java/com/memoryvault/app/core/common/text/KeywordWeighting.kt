@@ -57,6 +57,23 @@ object KeywordWeighting {
             .take(max)
     }
 
-    /** A lone letter says nothing on its own; a lone digit can ("5"). */
-    private fun isSingleLetter(word: String): Boolean = word.length == 1 && !word[0].isDigit()
+    /**
+     * Too short to search for. Keywords are found by substring, so "ai" would match inside "air"
+     * and "airbnb" and outrank real matches. A lone letter and a two-letter word of a script that
+     * puts spaces between words are dropped; digits are kept ("5", "42"), and so are short words
+     * of scripts whose words are naturally one or two characters (Chinese, Japanese, Korean, Thai).
+     */
+    private fun isSingleLetter(word: String): Boolean {
+        if (word.any { it.isDigit() }) return false
+        if (word.length == 1) return true
+        return word.length == 2 && word.all { it.isLetter() && !isShortWordScript(it) }
+    }
+
+    private fun isShortWordScript(c: Char): Boolean = when (Character.UnicodeScript.of(c.code)) {
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.HANGUL, Character.UnicodeScript.THAI, Character.UnicodeScript.LAO,
+        Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR,
+        -> true
+        else -> false
+    }
 }

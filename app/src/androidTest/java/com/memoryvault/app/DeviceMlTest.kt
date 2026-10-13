@@ -158,6 +158,7 @@ class DeviceMlTest {
             val pipeline = RetrievalPipeline(
                 store, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
                 PromptBuilder(DateAnnotator(resolver, dates)), resolver, com.memoryvault.app.ml.rag.NoQueryExpansion,
+                com.memoryvault.app.ml.rag.VocabularyIndex(db.chunkDao()),
             )
             val now = System.currentTimeMillis()
             val items = listOf(

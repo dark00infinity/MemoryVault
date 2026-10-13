@@ -82,6 +82,10 @@ interface ChunkDao {
     @Query("SELECT * FROM chunks WHERE text LIKE :pattern ESCAPE '\\' LIMIT :limit")
     suspend fun findMatching(pattern: String, limit: Int): List<ChunkEntity>
 
+    /** The text of [limit] chunks starting at [offset], for building the word list of the saved text. */
+    @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
+    suspend fun getTexts(limit: Int, offset: Int): List<String>
+
     @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
     suspend fun countUnembedded(): Int
 
