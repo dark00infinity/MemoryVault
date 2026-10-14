@@ -98,6 +98,12 @@ Search quality changes after those experiments (same emulator, same two question
 - Search now uses EmbeddingGemma 300M instead of the bundled 100-d encoder. It is downloaded once (about 184 MB, Wi-Fi only, resumable, checksum-verified); until then the bundled encoder is used, and after the switch every item is re-embedded in the background from its stored text. Retrieval with the right item in the top five: held-out 75 of 79 (was 74), first set 71 of 71; ranked first: held-out 72 (was 66), first set 69 (was 66).
 - Answers with the model: held-out 78 of 89 correct (88%), first set 82 of 83 (98%). The held-out set is no longer untouched, so treat these as the same kind of estimate as before, not a fresh measurement.
 
+`LockedQualityTest` is a third collection (42 items among 160 look-alikes, 232 questions) written after the first two had been used for decisions and kept for measurement only. First result, with EmbeddingGemma search and the Gemma 4 E2B model on the emulator:
+
+- Retrieval: right item in the top five for 166 of 168 answerable questions (98%), ranked first for 153 (91%).
+- Answers: 208 of 232 correct (89.7%). Answerable questions: 165 of 171 (96.5%). Questions about things never saved: 19 of 20. Near-misses (a related item is saved, the fact asked for is not): 24 of 41 (59%).
+- Of the 17 near-miss failures, 5 were correct refusals worded as "the context does not mention ..." instead of the app's own not-found message, and about 12 were wrong answers drawn from a related item (a class teacher taken from a Spanish class, a blood group taken from a driving licence, a "sponsor" answered with the project lead).
+
 
 ### Design notes
 
