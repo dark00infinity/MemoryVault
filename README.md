@@ -92,6 +92,12 @@ Experiments on the "answer from a loosely related item" weakness, all on the Gem
 - A separate yes/no relevance call on the retrieved text refused 10 of 10 not-saved questions but also 13 of 75 answerable ones, and about doubles answer time.
 - Having the model quote its evidence, give a verdict and then answer, in one call, with the quote checked against the retrieved text, improved not-saved questions (8 of 10) but lowered overall correctness (held-out 69 of 89, first set 68 of 83) because the 2B model is inconsistent in following the format and in judging. It was not adopted.
 
+Search quality changes after those experiments (same emulator, same two question sets):
+
+- Typos in long words are corrected from the user's own saved text, identifiers that text recognition misread (`A|-101`, `1O1`) are matched under their saved spelling, and two-letter substring matches are no longer used for keyword search.
+- Search now uses EmbeddingGemma 300M instead of the bundled 100-d encoder. It is downloaded once (about 184 MB, Wi-Fi only, resumable, checksum-verified); until then the bundled encoder is used, and after the switch every item is re-embedded in the background from its stored text. Retrieval with the right item in the top five: held-out 75 of 79 (was 74), first set 71 of 71; ranked first: held-out 72 (was 66), first set 69 (was 66).
+- Answers with the model: held-out 78 of 89 correct (88%), first set 82 of 83 (98%). The held-out set is no longer untouched, so treat these as the same kind of estimate as before, not a fresh measurement.
+
 
 ### Design notes
 
