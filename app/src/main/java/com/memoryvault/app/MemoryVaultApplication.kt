@@ -3,9 +3,15 @@ package com.memoryvault.app
 import android.app.Application
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import com.memoryvault.app.ml.model.EmbeddingModelManager
+import com.memoryvault.app.ml.model.EmbeddingModelWorker
 import com.memoryvault.app.ml.storage.FolderScanWorker
 import com.memoryvault.app.ml.storage.ReindexWorker
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -17,6 +23,11 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: androidx.hilt.work.HiltWorkerFactory
 
+    @Inject
+    lateinit var embeddingModel: EmbeddingModelManager
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -27,7 +38,13 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
         installCrashLogger()
         val workManager = WorkManager.getInstance(this)
         FolderScanWorker.enqueuePeriodic(workManager)
-        ReindexWorker.enqueue(workManager)
+        // The search model must be settled before anything is re-indexed, so that stored vectors
+        // and questions always come from the same model.
+        appScope.launch {
+            runCatching { embeddingModel.restore() }
+            ReindexWorker.enqueue(workManager)
+            EmbeddingModelWorker.enqueue(workManager)
+        }
     }
 
     /**

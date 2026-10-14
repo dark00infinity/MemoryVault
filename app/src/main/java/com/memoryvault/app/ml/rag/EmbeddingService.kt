@@ -1,5 +1,6 @@
 package com.memoryvault.app.ml.rag
 
+import com.memoryvault.app.ml.embedding.EmbedRole
 import com.memoryvault.app.ml.embedding.TextEmbedderEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,7 +13,12 @@ import javax.inject.Singleton
  * embedding if the embedder can't be created, so the pipeline always works.
  */
 interface EmbeddingProvider {
+    /** An embedding of saved text. */
     suspend fun embed(text: String): FloatArray
+
+    /** An embedding of a question, for models that treat questions and saved text differently. */
+    suspend fun embedQuery(text: String): FloatArray = embed(text)
+
     suspend fun embedBatch(texts: List<String>): List<FloatArray>
 }
 
@@ -23,6 +29,10 @@ class EmbeddingService @Inject constructor(
 
     override suspend fun embed(text: String): FloatArray = withContext(Dispatchers.Default) {
         textEmbedder.embed(text) ?: hashEmbed(text, FALLBACK_DIMS)
+    }
+
+    override suspend fun embedQuery(text: String): FloatArray = withContext(Dispatchers.Default) {
+        textEmbedder.embed(text, EmbedRole.QUERY) ?: hashEmbed(text, FALLBACK_DIMS)
     }
 
     override suspend fun embedBatch(texts: List<String>): List<FloatArray> = withContext(Dispatchers.Default) {

@@ -28,10 +28,10 @@ class ReindexWorker @AssistedInject constructor(
     }
 
     companion object {
-        fun enqueue(workManager: WorkManager) {
+        fun enqueue(workManager: WorkManager, replace: Boolean = false) {
             workManager.enqueueUniqueWork(
                 "reindex_if_needed",
-                ExistingWorkPolicy.KEEP,
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<ReindexWorker>().build(),
             )
         }

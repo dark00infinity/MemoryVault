@@ -326,14 +326,33 @@ class FileProcessingServiceTest {
     }
 
     @Test
-    fun `reindex if needed rebuilds chunks that lost their embeddings`() = runTest {
+    fun `reindex if needed re-embeds chunks that lost their embeddings from the stored text`() = runTest {
         val id = add(MemoryType.TEXT, "Document.".toByteArray())
         service.processFile(id)
         // The vector store is faked, so chunks have no embedding blob, as after a model change.
         assertTrue(db.chunkDao().countUnembedded() > 0)
-        val before = db.chunkDao().getChunksForFile(id).map { it.id }
+        val before = db.chunkDao().getChunksForFile(id)
         service.reindexIfNeeded()
-        assertNotNull(db.chunkDao().getChunksForFile(id).firstOrNull())
-        assertTrue(before != db.chunkDao().getChunksForFile(id).map { it.id })
+        // The text is not read or recognised again: the same chunks get new vectors.
+        assertEquals(before.map { it.id }, db.chunkDao().getChunksForFile(id).map { it.id })
+        before.forEach { chunk -> coVerify(atLeast = 1) { vectors.insert(chunk.id, id, chunk.text, any()) } }
+    }
+
+    @Test
+    fun `reindex if needed does nothing when every chunk has a vector`() = runTest {
+        val id = add(MemoryType.TEXT, "Document.".toByteArray())
+        service.processFile(id)
+        db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(4)) }
+        io.mockk.clearMocks(vectors, answers = false)
+        service.reindexIfNeeded()
+        coVerify(exactly = 0) { vectors.insert(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `reindex if needed stops even when vectors cannot be saved`() = runTest {
+        val id = add(MemoryType.TEXT, "Document.".toByteArray())
+        service.processFile(id)
+        service.reindexIfNeeded() // the fake store never saves a vector; this must still end
+        assertTrue(db.chunkDao().countUnembedded() > 0)
     }
 }

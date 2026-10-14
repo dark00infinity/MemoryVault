@@ -52,7 +52,7 @@ class VectorStoreTest {
 
     @Test
     fun `searching an empty store returns nothing`() = runTest {
-        coEvery { embeddings.embed(any()) } returns unit(1)
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
         assertTrue(store.search("anything").isEmpty())
     }
 
@@ -62,7 +62,7 @@ class VectorStoreTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..200).map {
             entity("c$it", "f$it", "text $it", if (it == 77) target else unit(it.toLong() + 1000))
         }
-        coEvery { embeddings.embed("q") } returns target
+        coEvery { embeddings.embedQuery("q") } returns target
         val results = store.search("q", topK = 5)
         assertEquals("c77", results.first().chunkId)
         assertEquals(1f, results.first().score, 1e-4f)
@@ -72,7 +72,7 @@ class VectorStoreTest {
     fun `results are sorted by similarity and limited to topK`() = runTest {
         val q = unit(3)
         coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..100).map { entity("c$it", "f", "t", unit(it.toLong() + 50)) }
-        coEvery { embeddings.embed("q") } returns q
+        coEvery { embeddings.embedQuery("q") } returns q
         val results = store.search("q", topK = 7)
         assertEquals(7, results.size)
         assertEquals(results.sortedByDescending { it.score }, results)
@@ -83,7 +83,7 @@ class VectorStoreTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
             entity("a", "f", "one", unit(1)), entity("b", "f", "two", unit(2)),
         )
-        coEvery { embeddings.embed(any()) } returns unit(1)
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
         assertEquals(2, store.search("q", topK = 10).size)
     }
 
@@ -91,7 +91,7 @@ class VectorStoreTest {
     fun `result carries chunk file and text`() = runTest {
         val v = unit(9)
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("c1", "file-1", "hello world", v))
-        coEvery { embeddings.embed(any()) } returns v
+        coEvery { embeddings.embedQuery(any()) } returns v
         val r = store.search("q").single()
         assertEquals("c1", r.chunkId)
         assertEquals("file-1", r.fileId)
@@ -104,7 +104,7 @@ class VectorStoreTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
             entity("with", "f", "t", v), entity("without", "f", "t", null),
         )
-        coEvery { embeddings.embed(any()) } returns v
+        coEvery { embeddings.embedQuery(any()) } returns v
         assertEquals(listOf("with"), store.search("q").map { it.chunkId })
     }
 
@@ -122,7 +122,7 @@ class VectorStoreTest {
     @Test
     fun `an inserted chunk is searchable straight away`() = runTest {
         val v = unit(21)
-        coEvery { embeddings.embed("q") } returns v
+        coEvery { embeddings.embedQuery("q") } returns v
         store.search("q") // loads the (empty) cache
         store.insert("new", "f", "fresh text", v)
         assertEquals("new", store.search("q").first().chunkId)
@@ -131,7 +131,7 @@ class VectorStoreTest {
     @Test
     fun `inserting the same chunk twice keeps one copy`() = runTest {
         val v = unit(22)
-        coEvery { embeddings.embed("q") } returns v
+        coEvery { embeddings.embedQuery("q") } returns v
         store.search("q")
         store.insert("dup", "f", "first", v)
         store.insert("dup", "f", "second", v)
@@ -143,7 +143,7 @@ class VectorStoreTest {
     @Test
     fun `deleting a file drops its chunks from later searches`() = runTest {
         val v = unit(30)
-        coEvery { embeddings.embed("q") } returns v
+        coEvery { embeddings.embedQuery("q") } returns v
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "file-a", "t", v), entity("b", "file-b", "t", unit(31)))
         assertEquals(2, store.search("q").size)
         // The repository deletes the rows first; the store then reloads from the database.
@@ -155,7 +155,7 @@ class VectorStoreTest {
     @Test
     fun `deleteAll empties the store`() = runTest {
         val v = unit(32)
-        coEvery { embeddings.embed("q") } returns v
+        coEvery { embeddings.embedQuery("q") } returns v
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", v))
         assertEquals(1, store.search("q").size)
         coEvery { chunkDao.getChunksWithEmbeddings() } returns emptyList()
@@ -166,24 +166,33 @@ class VectorStoreTest {
     @Test
     fun `the database is read only once while the cache is valid`() = runTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1)))
-        coEvery { embeddings.embed(any()) } returns unit(1)
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
         repeat(5) { store.search("q") }
         coVerify(exactly = 1) { chunkDao.getChunksWithEmbeddings() }
     }
 
     @Test
-    fun `a query vector of the wrong size does not crash and scores zero`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1, dims = 100)))
-        coEvery { embeddings.embed(any()) } returns unit(2, dims = 384)
+    fun `vectors from a model of another size are skipped rather than compared`() = runTest {
+        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
+            entity("old", "f", "t", unit(1, dims = 100)),
+            entity("new", "g", "t", unit(2, dims = 384)),
+        )
+        coEvery { embeddings.embedQuery(any()) } returns unit(2, dims = 384)
         val results = store.search("q")
-        assertEquals(1, results.size)
-        assertEquals(0f, results.single().score, 0f)
+        assertEquals(listOf("new"), results.map { it.chunkId })
+    }
+
+    @Test
+    fun `when no stored vector has the question's size nothing is returned`() = runTest {
+        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1, dims = 100)))
+        coEvery { embeddings.embedQuery(any()) } returns unit(2, dims = 384)
+        assertTrue(store.search("q").isEmpty())
     }
 
     @Test
     fun `an all zero query vector does not produce NaN`() = runTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1)))
-        coEvery { embeddings.embed(any()) } returns FloatArray(dims)
+        coEvery { embeddings.embedQuery(any()) } returns FloatArray(dims)
         val results = store.search("q")
         assertTrue(results.all { !it.score.isNaN() })
     }
@@ -192,7 +201,7 @@ class VectorStoreTest {
     fun `a corrupt blob of odd length is tolerated`() = runTest {
         val odd = ChunkEntity("odd", "f", "t", 0, embeddingBlob = ByteArray(401))
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(odd, entity("ok", "f", "t", unit(1)))
-        coEvery { embeddings.embed(any()) } returns unit(1)
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
         val ids = store.search("q").map { it.chunkId }
         assertTrue("ok" in ids)
     }
@@ -213,7 +222,7 @@ class VectorStoreTest {
             entity("p$i", "f", "t", v)
         }
         coEvery { chunkDao.getChunksWithEmbeddings() } returns noise + planted
-        coEvery { embeddings.embed("q") } returns query
+        coEvery { embeddings.embedQuery("q") } returns query
         val top = store.search("q", topK = 20).map { it.chunkId }
         val found = top.count { it.startsWith("p") }
         assertTrue("only $found of 20 planted vectors found", found >= 18)
@@ -222,7 +231,7 @@ class VectorStoreTest {
     @Test
     fun `search over thousands of vectors is fast once loaded`() = runTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..5000).map { entity("c$it", "f", "t", unit(it.toLong())) }
-        coEvery { embeddings.embed(any()) } returns unit(1)
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
         store.search("warm up")
         val start = System.nanoTime()
         repeat(10) { store.search("q", topK = 20) }
@@ -239,7 +248,7 @@ class VectorStoreTest {
         }
         coEvery { chunkDao.getChunksWithEmbeddings() } answers { database.values.toList() }
         val v = unit(77)
-        coEvery { embeddings.embed("q") } returns v
+        coEvery { embeddings.embedQuery("q") } returns v
         store.search("q")
         val jobs = (1..40).map { i ->
             async(Dispatchers.Default) { store.insert("c$i", "f", "t", unit(i.toLong())) }
@@ -264,7 +273,7 @@ class VectorStoreTest {
             entity("hub", "hubfile", "generic", FloatArray(dims) { 1f })
         coEvery { chunkDao.getChunksWithEmbeddings() } returns items
         // a question about topic 3 (plus the shared part every text vector has)
-        coEvery { embeddings.embed("q") } returns withSharedPart(99, 3, strength = 0.7f)
+        coEvery { embeddings.embedQuery("q") } returns withSharedPart(99, 3, strength = 0.7f)
         assertEquals("topic3", store.search("q", topK = 3).first().chunkId)
     }
 
@@ -274,7 +283,7 @@ class VectorStoreTest {
         coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
             entity("a", "f", "t", target), entity("b", "f", "t", withSharedPart(2, 5)),
         )
-        coEvery { embeddings.embed("q") } returns target
+        coEvery { embeddings.embedQuery("q") } returns target
         val best = store.search("q").first()
         assertEquals("a", best.chunkId)
         assertEquals(1f, best.score, 1e-4f)
@@ -284,7 +293,7 @@ class VectorStoreTest {
     fun `a collection of identical vectors still searches`() = runTest {
         val same = FloatArray(dims) { 0.1f }
         coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..12).map { entity("c$it", "f", "t", same) }
-        coEvery { embeddings.embed("q") } returns same
+        coEvery { embeddings.embedQuery("q") } returns same
         assertEquals(12, store.search("q", topK = 20).size)
     }
 
@@ -296,7 +305,7 @@ class VectorStoreTest {
             database[id] = ChunkEntity(id, "t", "f", 0, secondArg())
         }
         coEvery { chunkDao.getChunksWithEmbeddings() } answers { database.values.toList() }
-        coEvery { embeddings.embed(any()) } returns unit(1)
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
         (1..10).forEach { store.insert("a$it", "f", "t", unit(it.toLong())) }
         store.search("q") // loads and computes the first average from 10 vectors
         (1..25).forEach { store.insert("b$it", "f", "t", unit(it.toLong() + 100)) }

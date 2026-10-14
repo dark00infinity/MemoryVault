@@ -89,6 +89,14 @@ interface ChunkDao {
     @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
     suspend fun countUnembedded(): Int
 
+    /** Chunks that still need an embedding, oldest first, for re-embedding after a model change. */
+    @Query("SELECT * FROM chunks WHERE embeddingBlob IS NULL ORDER BY fileId, chunkIndex LIMIT :limit")
+    suspend fun getUnembedded(limit: Int): List<ChunkEntity>
+
+    /** Forgets every embedding (they came from a different model); the text is kept. */
+    @Query("UPDATE chunks SET embeddingBlob = NULL")
+    suspend fun clearEmbeddings()
+
     @Query("SELECT * FROM chunks WHERE embeddingBlob IS NOT NULL")
     suspend fun getChunksWithEmbeddings(): List<ChunkEntity>
 

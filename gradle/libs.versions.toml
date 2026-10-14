@@ -17,7 +17,7 @@ coil = "2.7.0"
 mlkitTextRecognition = "16.0.1"
 documentfile = "1.0.1"
 
-mediapipeTasks = "0.10.35"
+mediapipeTasks = "1.1.0"
 securityCrypto = "1.1.0-alpha06"
 biometric = "1.2.0-alpha05"
 coroutines = "1.9.0"

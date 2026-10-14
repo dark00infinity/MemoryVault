@@ -25,6 +25,7 @@ class SettingsDataStore @Inject constructor(
         val ACTIVE_MODEL = stringPreferencesKey("active_model_id")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
+        val EMBEDDING_MODEL = stringPreferencesKey("embedding_model")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -49,6 +50,15 @@ class SettingsDataStore @Inject constructor(
         }
     }
 
+
+    /** Which embedding model produced the stored vectors; null means the bundled one. */
+    val embeddingModel: Flow<String?> = context.dataStore.data.map { it[Keys.EMBEDDING_MODEL] }
+
+    suspend fun setEmbeddingModel(id: String?) {
+        context.dataStore.edit { prefs ->
+            if (id == null) prefs.remove(Keys.EMBEDDING_MODEL) else prefs[Keys.EMBEDDING_MODEL] = id
+        }
+    }
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }

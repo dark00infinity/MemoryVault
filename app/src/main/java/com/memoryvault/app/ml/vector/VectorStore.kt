@@ -83,8 +83,10 @@ class VectorStore @Inject constructor(
     }
 
     suspend fun search(query: String, topK: Int = 10): List<VectorSearchResult> = withContext(Dispatchers.IO) {
-        val queryEmbedding = embeddingService.embed(query)
-        val all = ensureCacheLoaded()
+        val queryEmbedding = embeddingService.embedQuery(query)
+        // Vectors from another embedding model (a different length) cannot be compared with this
+        // question; they are skipped until they have been rebuilt.
+        val all = ensureCacheLoaded().filter { it.raw.size == queryEmbedding.size }
         if (all.isEmpty()) return@withContext emptyList()
 
         val queryCompared = centred(queryEmbedding, centroid)

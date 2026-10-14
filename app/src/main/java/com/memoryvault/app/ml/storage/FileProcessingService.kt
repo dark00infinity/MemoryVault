@@ -149,9 +149,30 @@ class FileProcessingService @Inject constructor(
     }
 
 
-    /** Quietly rebuilds embeddings after a model change; no-op when everything is already embedded. */
+    /**
+     * Quietly rebuilds embeddings after a model change; no-op when everything is already embedded.
+     * Only the vectors are rebuilt, from the text already stored (no second pass of text
+     * recognition), so it is quick and an interrupted run simply continues next time.
+     */
     suspend fun reindexIfNeeded() = withContext(Dispatchers.IO) {
-        if (chunkDao.countUnembedded() > 0) reindexAll()
+        val titles = HashMap<String, String>()
+        // A chunk is tried once per run, so a vector that cannot be saved cannot loop this forever.
+        val tried = HashSet<String>()
+        while (true) {
+            val batch = chunkDao.getUnembedded(REEMBED_BATCH).filter { tried.add(it.id) }
+            if (batch.isEmpty()) break
+            val labelled = batch.map { chunk ->
+                val label = titles.getOrPut(chunk.fileId) {
+                    val memory = memoryRepository.getMemoryById(chunk.fileId)
+                    TitleLabel.of(memory?.title?.ifBlank { memory.filename }.orEmpty())
+                }
+                if (label.isEmpty()) chunk.text else "$label. ${chunk.text}"
+            }
+            val embeddings = embeddingService.embedBatch(labelled)
+            batch.zip(embeddings).forEach { (chunk, embedding) ->
+                vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding)
+            }
+        }
     }
 
     suspend fun reindexAll() = withContext(Dispatchers.IO) {
@@ -168,4 +189,8 @@ class FileProcessingService @Inject constructor(
         }
     }
 
+
+    private companion object {
+        const val REEMBED_BATCH = 20
+    }
 }

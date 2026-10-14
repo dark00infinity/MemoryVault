@@ -177,3 +177,8 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Some tests build multi-megabyte inputs; the default 512 MB test heap is too tight when other tools run alongside.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
+}

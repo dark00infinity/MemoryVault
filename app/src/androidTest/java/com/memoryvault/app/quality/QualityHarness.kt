@@ -1,6 +1,7 @@
 package com.memoryvault.app.quality
 
 import android.content.Context
+import androidx.test.platform.app.InstrumentationRegistry
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -55,7 +56,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
 
     private suspend fun build(): QualityHarness {
         db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
-        val embeddings = EmbeddingService(TextEmbedderEngine(context))
+        val engine = TextEmbedderEngine(context)
+        // -e embedder <file name in the app's files folder> tries another embedding model.
+        InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
+        val embeddings = EmbeddingService(engine)
         store = VectorStore(embeddings, db.chunkDao(), RandomProjection())
         val storage = object : FileStorageRepository {
             override suspend fun copyUriToInternal(uri: Uri, filename: String) = error("unused")
