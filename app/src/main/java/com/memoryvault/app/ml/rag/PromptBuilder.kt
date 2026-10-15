@@ -21,7 +21,9 @@ class PromptBuilder @Inject constructor(
         Answer the question using ONLY the context below, speaking to the user as "you".
         Reply in one complete sentence that states the key detail from the context (the date, amount or name), even for yes or no questions. Never reply with just yes or no.
         Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". A due date that is already in the past means overdue.
-        If the context does not mention what is asked, reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER} and nothing else.
+        If the context does not mention what is asked, reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER} and nothing else. A related item is not an answer: if the question asks about one thing and the context only has another (a different person, a different kind of document, a different detail), reply ${NoAnswerDetector.NO_ANSWER_MARKER}.
+        Example: context "Piano class on Mondays with Ms Rao." Question "Who is my guitar teacher?" Reply: ${NoAnswerDetector.NO_ANSWER_MARKER}
+        Example: context "Rent is Rs 20,000, due on the 1st." Question "How much is the rent?" Reply: Your rent is Rs 20,000.
         Write plain text only: no markdown, no asterisks, no em dashes.
     """.trimIndent()
 

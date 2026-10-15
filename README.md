@@ -104,6 +104,8 @@ Search quality changes after those experiments (same emulator, same two question
 - Answers: 208 of 232 correct (89.7%). Answerable questions: 165 of 171 (96.5%). Questions about things never saved: 19 of 20. Near-misses (a related item is saved, the fact asked for is not): 24 of 41 (59%).
 - Of the 17 near-miss failures, 5 were correct refusals worded as "the context does not mention ..." instead of the app's own not-found message, and about 12 were wrong answers drawn from a related item (a class teacher taken from a Spanish class, a blood group taken from a driving licence, a "sponsor" answered with the project lead).
 
+After that result the prompt was changed to include one refusal example ("a related item is not an answer"). Re-running the locked set's refusal groups afterwards (no longer a clean test, since the change was made after seeing those failures): near-misses 29 of 41 (was 24), never-saved 18 of 20 (was 19, one sampling difference). On the two design sets the change gave held-out near-misses 8 of 10 (was 7) and left the first set's not-saved, yes/no and lookup groups at 100%.
+
 
 ### Design notes
 
