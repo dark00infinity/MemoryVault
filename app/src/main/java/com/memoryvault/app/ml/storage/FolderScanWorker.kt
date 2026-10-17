@@ -7,7 +7,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -108,7 +107,7 @@ class FolderScanWorker @AssistedInject constructor(
         // concurrent duplicate scan (which could double-ingest the same file).
         fun enqueueNow(workManager: WorkManager) {
             val request = OneTimeWorkRequestBuilder<FolderScanWorker>()
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .expeditedIfSupported()
                 .build()
             workManager.enqueueUniqueWork(UNIQUE_ONE_TIME_NAME, ExistingWorkPolicy.KEEP, request)
         }

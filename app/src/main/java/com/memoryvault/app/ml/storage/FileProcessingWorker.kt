@@ -5,7 +5,6 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -52,7 +51,7 @@ class FileProcessingWorker @AssistedInject constructor(
                 // Asks the OS to run this promptly rather than deferring it under Doze/App
                 // Standby; falls back to regular (non-expedited) scheduling once the
                 // expedited quota is exhausted instead of failing to enqueue.
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .expeditedIfSupported()
                 .build()
             workManager.enqueueUniqueWork("file_processing_$memoryId", ExistingWorkPolicy.REPLACE, request)
         }
