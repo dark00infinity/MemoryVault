@@ -68,10 +68,12 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                 maxNumTokens = MAX_CONTEXT_TOKENS,
                 cacheDir = context.cacheDir.path,
             )
+            val started = System.currentTimeMillis()
             Engine(config).also {
                 it.initialize()
                 engine = it
                 backendInUse = name
+                Log.i(TAG, "LiteRT-LM ready on the $name in ${System.currentTimeMillis() - started} ms")
             }
         } catch (e: CancellationException) {
             throw e
