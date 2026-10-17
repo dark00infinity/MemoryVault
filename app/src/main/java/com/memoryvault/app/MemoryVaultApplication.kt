@@ -7,6 +7,7 @@ import com.memoryvault.app.ml.model.EmbeddingModelManager
 import com.memoryvault.app.ml.model.EmbeddingModelWorker
 import com.memoryvault.app.ml.storage.FolderScanWorker
 import com.memoryvault.app.ml.storage.ReindexWorker
+import com.memoryvault.app.ml.vector.VectorStore
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,9 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var embeddingModel: EmbeddingModelManager
 
+    @Inject
+    lateinit var vectorStore: VectorStore
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val workManagerConfiguration: Configuration
@@ -44,6 +48,8 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
             runCatching { embeddingModel.restore() }
             ReindexWorker.enqueue(workManager)
             EmbeddingModelWorker.enqueue(workManager)
+            // Read the saved vectors into the search index now, not during the first question.
+            runCatching { vectorStore.warmUp() }
         }
     }
 

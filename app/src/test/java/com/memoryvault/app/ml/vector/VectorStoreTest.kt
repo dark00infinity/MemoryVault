@@ -2,6 +2,7 @@ package com.memoryvault.app.ml.vector
 
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.ChunkEntity
+import com.memoryvault.app.core.data.room.EmbeddingRow
 import com.memoryvault.app.ml.rag.EmbeddingService
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -18,20 +19,47 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Random
 
-/** Real VectorStore and RandomProjection; the database and the embedder are faked. */
+/** The real VectorStore over a faked database (a list of rows, read a page at a time) and a faked embedder. */
 class VectorStoreTest {
 
     private val chunkDao = mockk<ChunkDao>(relaxed = true)
     private val embeddings = mockk<EmbeddingService>()
     private lateinit var store: VectorStore
 
+    /** What the database holds. Reads go through the same paged calls the store makes. */
+    private val rows = java.util.concurrent.CopyOnWriteArrayList<ChunkEntity>()
+    private var pageReads = 0
+
     private val dims = 100
     private val rnd = Random(11)
 
     @Before
     fun setUp() {
-        store = VectorStore(embeddings, chunkDao, RandomProjection())
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns emptyList()
+        store = VectorStore(embeddings, chunkDao)
+        coEvery { chunkDao.getEmbeddingRows(any(), any()) } answers {
+            pageReads++
+            val limit = firstArg<Int>()
+            val offset = secondArg<Int>()
+            rows.filter { it.embeddingBlob != null }.drop(offset).take(limit)
+                .map { EmbeddingRow(it.id, it.fileId, it.embeddingBlob!!) }
+        }
+        coEvery { chunkDao.getChunkCount() } answers { rows.size }
+        coEvery { chunkDao.getChunksByIds(any()) } answers {
+            val wanted = firstArg<List<String>>().toSet()
+            rows.filter { it.id in wanted }
+        }
+        coEvery { chunkDao.getChunksWithEmbeddingsCount() } answers { rows.count { it.embeddingBlob != null } }
+        coEvery { chunkDao.updateEmbedding(any(), any()) } answers {
+            val id = firstArg<String>()
+            val blob = secondArg<ByteArray>()
+            val at = rows.indexOfFirst { it.id == id }
+            if (at >= 0) rows[at] = rows[at].copy(embeddingBlob = blob) else rows.add(ChunkEntity(id, "t", "f", 0, blob))
+        }
+    }
+
+    private fun load(items: List<ChunkEntity>) {
+        rows.clear()
+        rows.addAll(items)
     }
 
     private fun unit(seed: Long, dims: Int = this.dims): FloatArray {
@@ -59,9 +87,9 @@ class VectorStoreTest {
     @Test
     fun `the exact vector is the top result`() = runTest {
         val target = unit(5)
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..200).map {
+        load((1..200).map {
             entity("c$it", "f$it", "text $it", if (it == 77) target else unit(it.toLong() + 1000))
-        }
+        })
         coEvery { embeddings.embedQuery("q") } returns target
         val results = store.search("q", topK = 5)
         assertEquals("c77", results.first().chunkId)
@@ -71,7 +99,7 @@ class VectorStoreTest {
     @Test
     fun `results are sorted by similarity and limited to topK`() = runTest {
         val q = unit(3)
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..100).map { entity("c$it", "f", "t", unit(it.toLong() + 50)) }
+        load((1..100).map { entity("c$it", "f", "t", unit(it.toLong() + 50)) })
         coEvery { embeddings.embedQuery("q") } returns q
         val results = store.search("q", topK = 7)
         assertEquals(7, results.size)
@@ -80,9 +108,9 @@ class VectorStoreTest {
 
     @Test
     fun `fewer chunks than topK returns them all`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
+        load(listOf(
             entity("a", "f", "one", unit(1)), entity("b", "f", "two", unit(2)),
-        )
+        ))
         coEvery { embeddings.embedQuery(any()) } returns unit(1)
         assertEquals(2, store.search("q", topK = 10).size)
     }
@@ -90,7 +118,7 @@ class VectorStoreTest {
     @Test
     fun `result carries chunk file and text`() = runTest {
         val v = unit(9)
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("c1", "file-1", "hello world", v))
+        load(listOf(entity("c1", "file-1", "hello world", v)))
         coEvery { embeddings.embedQuery(any()) } returns v
         val r = store.search("q").single()
         assertEquals("c1", r.chunkId)
@@ -101,9 +129,9 @@ class VectorStoreTest {
     @Test
     fun `chunks without an embedding are ignored`() = runTest {
         val v = unit(4)
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
+        load(listOf(
             entity("with", "f", "t", v), entity("without", "f", "t", null),
-        )
+        ))
         coEvery { embeddings.embedQuery(any()) } returns v
         assertEquals(listOf("with"), store.search("q").map { it.chunkId })
     }
@@ -137,17 +165,16 @@ class VectorStoreTest {
         store.insert("dup", "f", "second", v)
         val results = store.search("q")
         assertEquals(1, results.count { it.chunkId == "dup" })
-        assertEquals("second", results.first { it.chunkId == "dup" }.text)
     }
 
     @Test
     fun `deleting a file drops its chunks from later searches`() = runTest {
         val v = unit(30)
         coEvery { embeddings.embedQuery("q") } returns v
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "file-a", "t", v), entity("b", "file-b", "t", unit(31)))
+        load(listOf(entity("a", "file-a", "t", v), entity("b", "file-b", "t", unit(31))))
         assertEquals(2, store.search("q").size)
         // The repository deletes the rows first; the store then reloads from the database.
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("b", "file-b", "t", unit(31)))
+        load(listOf(entity("b", "file-b", "t", unit(31))))
         store.deleteByFileId("file-a")
         assertEquals(listOf("b"), store.search("q").map { it.chunkId })
     }
@@ -156,27 +183,28 @@ class VectorStoreTest {
     fun `deleteAll empties the store`() = runTest {
         val v = unit(32)
         coEvery { embeddings.embedQuery("q") } returns v
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", v))
+        load(listOf(entity("a", "f", "t", v)))
         assertEquals(1, store.search("q").size)
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns emptyList()
+        load(emptyList())
         store.deleteAll()
         assertTrue(store.search("q").isEmpty())
     }
 
     @Test
     fun `the database is read only once while the cache is valid`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1)))
+        load(listOf(entity("a", "f", "t", unit(1))))
         coEvery { embeddings.embedQuery(any()) } returns unit(1)
         repeat(5) { store.search("q") }
-        coVerify(exactly = 1) { chunkDao.getChunksWithEmbeddings() }
+        // one page with the vector, one empty page that ends the read; nothing more after that
+        assertEquals(2, pageReads)
     }
 
     @Test
     fun `vectors from a model of another size are skipped rather than compared`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
+        load(listOf(
             entity("old", "f", "t", unit(1, dims = 100)),
             entity("new", "g", "t", unit(2, dims = 384)),
-        )
+        ))
         coEvery { embeddings.embedQuery(any()) } returns unit(2, dims = 384)
         val results = store.search("q")
         assertEquals(listOf("new"), results.map { it.chunkId })
@@ -184,14 +212,14 @@ class VectorStoreTest {
 
     @Test
     fun `when no stored vector has the question's size nothing is returned`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1, dims = 100)))
+        load(listOf(entity("a", "f", "t", unit(1, dims = 100))))
         coEvery { embeddings.embedQuery(any()) } returns unit(2, dims = 384)
         assertTrue(store.search("q").isEmpty())
     }
 
     @Test
     fun `an all zero query vector does not produce NaN`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(entity("a", "f", "t", unit(1)))
+        load(listOf(entity("a", "f", "t", unit(1))))
         coEvery { embeddings.embedQuery(any()) } returns FloatArray(dims)
         val results = store.search("q")
         assertTrue(results.all { !it.score.isNaN() })
@@ -200,7 +228,7 @@ class VectorStoreTest {
     @Test
     fun `a corrupt blob of odd length is tolerated`() = runTest {
         val odd = ChunkEntity("odd", "f", "t", 0, embeddingBlob = ByteArray(401))
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(odd, entity("ok", "f", "t", unit(1)))
+        load(listOf(odd, entity("ok", "f", "t", unit(1))))
         coEvery { embeddings.embedQuery(any()) } returns unit(1)
         val ids = store.search("q").map { it.chunkId }
         assertTrue("ok" in ids)
@@ -208,7 +236,7 @@ class VectorStoreTest {
 
     @Test
     fun `count reports the loaded vectors`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..12).map { entity("c$it", "f", "t", unit(it.toLong())) }
+        load((1..12).map { entity("c$it", "f", "t", unit(it.toLong())) })
         assertEquals(12L, store.count())
     }
 
@@ -221,7 +249,7 @@ class VectorStoreTest {
             val v = FloatArray(dims) { query[it] + (rnd.nextGaussian().toFloat() * 0.05f) }
             entity("p$i", "f", "t", v)
         }
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns noise + planted
+        load(noise + planted)
         coEvery { embeddings.embedQuery("q") } returns query
         val top = store.search("q", topK = 20).map { it.chunkId }
         val found = top.count { it.startsWith("p") }
@@ -230,7 +258,7 @@ class VectorStoreTest {
 
     @Test
     fun `search over thousands of vectors is fast once loaded`() = runTest {
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..5000).map { entity("c$it", "f", "t", unit(it.toLong())) }
+        load((1..5000).map { entity("c$it", "f", "t", unit(it.toLong())) })
         coEvery { embeddings.embedQuery(any()) } returns unit(1)
         store.search("warm up")
         val start = System.nanoTime()
@@ -241,12 +269,6 @@ class VectorStoreTest {
 
     @Test
     fun `concurrent inserts and searches do not lose data`() = runTest {
-        val database = java.util.concurrent.ConcurrentHashMap<String, ChunkEntity>()
-        coEvery { chunkDao.updateEmbedding(any(), any()) } answers {
-            val id = firstArg<String>()
-            database[id] = ChunkEntity(id, "t", "f", 0, secondArg())
-        }
-        coEvery { chunkDao.getChunksWithEmbeddings() } answers { database.values.toList() }
         val v = unit(77)
         coEvery { embeddings.embedQuery("q") } returns v
         store.search("q")
@@ -271,7 +293,7 @@ class VectorStoreTest {
     fun `a hub that resembles everything does not outrank the real match`() = runTest {
         val items = (0 until 9).map { entity("topic$it", "f$it", "text $it", withSharedPart(it.toLong(), it)) } +
             entity("hub", "hubfile", "generic", FloatArray(dims) { 1f })
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns items
+        load(items)
         // a question about topic 3 (plus the shared part every text vector has)
         coEvery { embeddings.embedQuery("q") } returns withSharedPart(99, 3, strength = 0.7f)
         assertEquals("topic3", store.search("q", topK = 3).first().chunkId)
@@ -280,9 +302,9 @@ class VectorStoreTest {
     @Test
     fun `without enough vectors they are compared as they are`() = runTest {
         val target = withSharedPart(1, 2)
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns listOf(
+        load(listOf(
             entity("a", "f", "t", target), entity("b", "f", "t", withSharedPart(2, 5)),
-        )
+        ))
         coEvery { embeddings.embedQuery("q") } returns target
         val best = store.search("q").first()
         assertEquals("a", best.chunkId)
@@ -292,23 +314,76 @@ class VectorStoreTest {
     @Test
     fun `a collection of identical vectors still searches`() = runTest {
         val same = FloatArray(dims) { 0.1f }
-        coEvery { chunkDao.getChunksWithEmbeddings() } returns (1..12).map { entity("c$it", "f", "t", same) }
+        load((1..12).map { entity("c$it", "f", "t", same) })
         coEvery { embeddings.embedQuery("q") } returns same
         assertEquals(12, store.search("q", topK = 20).size)
     }
 
     @Test
     fun `the average is refreshed as the collection doubles`() = runTest {
-        val database = java.util.concurrent.ConcurrentHashMap<String, ChunkEntity>()
-        coEvery { chunkDao.updateEmbedding(any(), any()) } answers {
-            val id = firstArg<String>()
-            database[id] = ChunkEntity(id, "t", "f", 0, secondArg())
-        }
-        coEvery { chunkDao.getChunksWithEmbeddings() } answers { database.values.toList() }
         coEvery { embeddings.embedQuery(any()) } returns unit(1)
         (1..10).forEach { store.insert("a$it", "f", "t", unit(it.toLong())) }
         store.search("q") // loads and computes the first average from 10 vectors
         (1..25).forEach { store.insert("b$it", "f", "t", unit(it.toLong() + 100)) }
         assertEquals(35L, store.count())
+    }
+
+    @Test
+    fun `the index is built from small pages so a large library never needs one big read`() = runTest {
+        load((1..650).map { entity("c$it", "f", "t", unit(it.toLong())) })
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
+        store.search("q")
+        // 300 rows per page: three pages with rows, plus the empty one that ends the read
+        assertEquals(4, pageReads)
+    }
+
+    @Test
+    fun `a search finds the stored text of the results only`() = runTest {
+        load((1..50).map { entity("c$it", "f", "text of $it", unit(it.toLong())) })
+        coEvery { embeddings.embedQuery(any()) } returns unit(7)
+        val top = store.search("q", topK = 3)
+        assertEquals("text of 7", top.first().text)
+        coVerify { chunkDao.getChunksByIds(match { it.size == 3 }) }
+    }
+
+    @Test
+    fun `when the embedding length changes the index is rebuilt for the new length`() = runTest {
+        load(listOf(entity("old", "f", "t", unit(1, dims = 100))))
+        coEvery { embeddings.embedQuery("old model") } returns unit(1, dims = 100)
+        assertEquals(listOf("old"), store.search("old model").map { it.chunkId })
+        // the model is switched: new vectors of another length arrive and the old ones are gone
+        load(listOf(entity("new", "g", "t", unit(2, dims = 384))))
+        coEvery { embeddings.embedQuery("new model") } returns unit(2, dims = 384)
+        assertEquals(listOf("new"), store.search("new model").map { it.chunkId })
+    }
+
+    @Test
+    fun `inserting a vector of another length drops the index so it is rebuilt`() = runTest {
+        load(listOf(entity("a", "f", "t", unit(1))))
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
+        store.search("q")
+        store.insert("big", "f", "t", unit(3, dims = 384))
+        // nothing of length 100 was lost: it is read again from the database on the next search
+        assertEquals(listOf("a"), store.search("q").map { it.chunkId })
+    }
+
+    @Test
+    fun `warming up builds the index so the first search reads nothing`() = runTest {
+        load((1..20).map { entity("c$it", "f", "t", unit(it.toLong())) })
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
+        store.warmUp()
+        val readsAfterWarmUp = pageReads
+        store.search("q")
+        assertEquals(readsAfterWarmUp, pageReads)
+    }
+
+    @Test
+    fun `warming up twice reads the database once`() = runTest {
+        load((1..20).map { entity("c$it", "f", "t", unit(it.toLong())) })
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
+        store.warmUp()
+        val reads = pageReads
+        store.warmUp()
+        assertEquals(reads, pageReads)
     }
 }

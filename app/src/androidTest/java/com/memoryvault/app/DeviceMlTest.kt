@@ -21,7 +21,6 @@ import com.memoryvault.app.ml.rag.ChunkKeywordSearch
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.rag.PromptBuilder
 import com.memoryvault.app.ml.rag.RetrievalPipeline
-import com.memoryvault.app.ml.vector.RandomProjection
 import com.memoryvault.app.ml.vector.VectorStore
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -151,7 +150,7 @@ class DeviceMlTest {
         val db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
         try {
             val embeddings = EmbeddingService(embedder)
-            val store = VectorStore(embeddings, db.chunkDao(), RandomProjection())
+            val store = VectorStore(embeddings, db.chunkDao())
             val locales = listOf(Locale.ENGLISH)
             val dates = IcuRelativeDates(locales)
             val resolver = DateResolver(dates, locales)

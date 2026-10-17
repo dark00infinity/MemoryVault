@@ -107,6 +107,13 @@ interface ChunkDao {
     @Query("SELECT * FROM chunks WHERE embeddingBlob IS NOT NULL")
     suspend fun getChunksWithEmbeddings(): List<ChunkEntity>
 
+    /** The saved vectors a page at a time, without their texts, so loading a large library stays small. */
+    @Query("SELECT id, fileId, embeddingBlob FROM chunks WHERE embeddingBlob IS NOT NULL ORDER BY rowid LIMIT :limit OFFSET :offset")
+    suspend fun getEmbeddingRows(limit: Int, offset: Int): List<EmbeddingRow>
+
+    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NOT NULL")
+    suspend fun getChunksWithEmbeddingsCount(): Int
+
     @Query("UPDATE chunks SET embeddingBlob = :embeddingBlob WHERE id = :chunkId")
     suspend fun updateEmbedding(chunkId: String, embeddingBlob: ByteArray)
 }

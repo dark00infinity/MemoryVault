@@ -106,6 +106,16 @@ Search quality changes after those experiments (same emulator, same two question
 
 After that result the prompt was changed to include one refusal example ("a related item is not an answer"). Re-running the locked set's refusal groups afterwards (no longer a clean test, since the change was made after seeing those failures): near-misses 29 of 41 (was 24), never-saved 18 of 20 (was 19, one sampling difference). On the two design sets the change gave held-out near-misses 8 of 10 (was 7) and left the first set's not-saved, yes/no and lookup groups at 100%.
 
+Search index at scale (Galaxy S24, 768-dimension vectors, 256 MB app heap, synthetic clustered chunks plus one real document, first search builds the in-memory index):
+
+| Chunks | Old index (per-vector objects + random-projection codes) | Current index (flat int8 array, exact scan) |
+|---|---|---|
+| 10,000 | first search 24.3 s, 75 MB of heap | 2.9 s, 12 MB |
+| 30,000 | out of memory | 7.5 s, 29 MB |
+| 50,000 | out of memory | 10.8 s, 46 MB |
+
+A later search costs about one second, nearly all of it embedding the question; scanning 50,000 vectors takes well under 100 ms. The index is also built in the background right after the app starts. Retrieval on the three question sets did not drop (right item in the top five: locked 167 of 168, held-out 76 of 79, first set 71 of 71).
+
 Speed on a real phone (Samsung Galaxy S24, Exynos 2400, 8 GB), one question with a retrieved-text prompt of about 1,500 to 2,000 characters:
 
 | Runtime | Time to first word | Whole answer |

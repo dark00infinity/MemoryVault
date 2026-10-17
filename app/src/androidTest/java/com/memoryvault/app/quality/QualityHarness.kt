@@ -33,7 +33,6 @@ import com.memoryvault.app.ml.rag.LlmService
 import com.memoryvault.app.ml.rag.PromptBuilder
 import com.memoryvault.app.ml.rag.RetrievalPipeline
 import com.memoryvault.app.ml.storage.FileProcessingService
-import com.memoryvault.app.ml.vector.RandomProjection
 import com.memoryvault.app.ml.vector.VectorStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -64,7 +63,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // -e embedder <file name in the app's files folder> tries another embedding model.
         InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
         val embeddings = EmbeddingService(engine)
-        store = VectorStore(embeddings, db.chunkDao(), RandomProjection())
+        store = VectorStore(embeddings, db.chunkDao())
         val storage = object : FileStorageRepository {
             override suspend fun copyUriToInternal(uri: Uri, filename: String) = error("unused")
             override suspend fun readFile(path: String) = File(path).readBytes()
