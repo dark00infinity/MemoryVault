@@ -29,6 +29,9 @@ class SettingsViewModel @Inject constructor(
     val biometricEnabled: StateFlow<Boolean> = settingsDataStore.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val hideScreen: StateFlow<Boolean> = settingsDataStore.hideScreen
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val aiModelState = aiModelManager.state
     val aiModelSizeBytes: Long get() = aiModelManager.sizeBytes
 
@@ -41,6 +44,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settingsDataStore.setThemeMode(mode) }
+    }
+
+    fun setHideScreen(hide: Boolean) {
+        viewModelScope.launch { settingsDataStore.setHideScreen(hide) }
     }
 
     fun setBiometricEnabled(enabled: Boolean) {

@@ -30,6 +30,7 @@ fun SettingsScreen(navController: NavController) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
+    val hideScreen by viewModel.hideScreen.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchModelState.collectAsStateWithLifecycle()
     val reindex by viewModel.reindexProgress.collectAsStateWithLifecycle()
@@ -93,6 +94,15 @@ fun SettingsScreen(navController: NavController) {
                     subtitle = stringResource(R.string.app_lock_hint),
                     checked = biometricEnabled,
                     onCheckedChange = viewModel::setBiometricEnabled,
+                )
+            }
+            item {
+                SwitchRow(
+                    icon = Icons.Filled.VisibilityOff,
+                    title = stringResource(R.string.hide_screen),
+                    subtitle = stringResource(R.string.hide_screen_hint),
+                    checked = hideScreen,
+                    onCheckedChange = viewModel::setHideScreen,
                 )
             }
 

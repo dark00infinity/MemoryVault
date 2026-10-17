@@ -1,6 +1,7 @@
 package com.memoryvault.app
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -103,6 +104,15 @@ class MainActivity : FragmentActivity() {
             // a user who enables this then removes their fingerprint would be locked out
             // of their own vault with no way back in.
             val requiresUnlock = biometricEnabled == true && canUseBiometrics() && !isUnlocked
+
+            // With the app lock on (and for the blank moment before the setting is known) the screen is
+            // always hidden from screenshots and the recent-apps list; otherwise only if the person chose that.
+            val hideScreen by mainViewModel.hideScreen.collectAsStateWithLifecycle()
+            val secure = hideScreen || biometricEnabled != false
+            LaunchedEffect(secure) {
+                if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
 
             MemoryVaultTheme(themeMode = themeMode) {
                 if (biometricEnabled == null) {

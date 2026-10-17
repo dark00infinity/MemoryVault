@@ -24,6 +24,7 @@ class SettingsDataStore @Inject constructor(
         val THEME = stringPreferencesKey("theme_mode")
         val ACTIVE_MODEL = stringPreferencesKey("active_model_id")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val HIDE_SCREEN = booleanPreferencesKey("hide_screen")
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
         val EMBEDDING_MODEL = stringPreferencesKey("embedding_model")
     }
@@ -36,6 +37,9 @@ class SettingsDataStore @Inject constructor(
     val activeModelId: Flow<String?> = context.dataStore.data.map { it[Keys.ACTIVE_MODEL] }
 
     val biometricEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.BIOMETRIC_ENABLED] ?: false }
+
+    /** Blocks screenshots and hides the app's picture in the recent-apps list. */
+    val hideScreen: Flow<Boolean> = context.dataStore.data.map { it[Keys.HIDE_SCREEN] ?: false }
 
     val onboardingComplete: Flow<Boolean> = context.dataStore.data.map { it[Keys.ONBOARDING_COMPLETE] ?: false }
 
@@ -62,6 +66,10 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BIOMETRIC_ENABLED] = enabled }
+    }
+
+    suspend fun setHideScreen(hide: Boolean) {
+        context.dataStore.edit { it[Keys.HIDE_SCREEN] = hide }
     }
 
     suspend fun setOnboardingComplete(complete: Boolean) {

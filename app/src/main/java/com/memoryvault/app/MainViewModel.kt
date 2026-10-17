@@ -24,5 +24,8 @@ class MainViewModel @Inject constructor(
         .map<Boolean, Boolean?> { it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val hideScreen: StateFlow<Boolean> = settingsDataStore.hideScreen
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val lock = AppLock()
 }

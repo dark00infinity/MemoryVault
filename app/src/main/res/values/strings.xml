@@ -71,7 +71,9 @@
     <string name="watched_folders_hint">Automatically add screenshots, downloads and more</string>
     <string name="settings_privacy_section">Privacy</string>
     <string name="app_lock">App lock</string>
-    <string name="app_lock_hint">Ask for fingerprint or face to open</string>
+    <string name="app_lock_hint">Ask for fingerprint or face to open, and again after 30 seconds away</string>
+    <string name="hide_screen">Hide screen contents</string>
+    <string name="hide_screen_hint">Block screenshots and hide the app in the recent-apps list (always on while the app lock is on)</string>
     <string name="settings_appearance_section">Appearance</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
@@ -132,6 +134,10 @@
     <string name="about_feature_ocr">Reads text in photos, screenshots and PDFs</string>
     <string name="about_feature_lock">Optional fingerprint / face lock</string>
     <string name="about_feature_private">No account, no analytics, no tracking</string>
+    <string name="about_licences_title">Open-source licences and model terms</string>
+    <string name="about_licences_body">Gemma 4 E2B (the model that writes answers) is by Google and is published under the Apache License 2.0. EmbeddingGemma (the model that finds matches by meaning) is by Google and is used under the Gemma Terms of Use, ai.google.dev/gemma/terms. Both are downloaded once, from Hugging Face and Google, when you choose to. Text in images is read with Google ML Kit under its terms of service.
+
+This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX, Jetpack Compose, Kotlin, Hilt and WorkManager (Apache License 2.0); llama.cpp (MIT); SQLCipher by Zetetic (BSD-style licence). Their full licence texts are available from their projects.</string>
     <string name="about_version">Version %1$s</string>
 
     <!-- App lock -->
