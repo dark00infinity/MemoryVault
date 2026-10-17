@@ -45,10 +45,15 @@ object DatabaseSafety {
      * Copies the database aside when its stored version is older than [targetVersion]. Returns the
      * old version when a copy was made, otherwise null (no database yet, or already current).
      */
-    fun snapshotIfUpgrading(context: Context, name: String, targetVersion: Int): Int? {
+    fun snapshotIfUpgrading(
+        context: Context,
+        name: String,
+        targetVersion: Int,
+        versionReader: (File) -> Int? = ::storedVersion,
+    ): Int? {
         val file = context.getDatabasePath(name)
         if (!file.exists()) return null
-        val stored = storedVersion(file) ?: return null
+        val stored = versionReader(file) ?: return null
         if (stored >= targetVersion) return null
         val folder = snapshotFolder(context)
         folder.mkdirs()

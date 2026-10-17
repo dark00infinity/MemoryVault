@@ -1,7 +1,8 @@
 package com.memoryvault.app
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import com.memoryvault.app.core.data.room.DatabaseKey
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -55,7 +56,8 @@ class DatabaseSafetyDeviceTest {
     fun a_damaged_file_is_set_aside_whole_and_the_app_starts_empty() {
         val file = context.getDatabasePath(name)
         file.parentFile!!.mkdirs()
-        file.writeBytes("this is not a database, but somebody's data".toByteArray())
+        // Larger than one page: SQLite treats a file shorter than its header as a new, empty database.
+        file.writeBytes(ByteArray(16 * 1024) { (it * 31 + 7).toByte() })
         val before = sha(file)
 
         val db = DatabaseModule.openSafely(context, name)
@@ -79,12 +81,13 @@ class DatabaseSafetyDeviceTest {
         )
         first.close()
         val file = context.getDatabasePath(name)
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { it.version = MemoryVaultDatabase.VERSION - 1 }
+        val passphrase = DatabaseKey.forApp(context).passphrase()
+        SQLiteDatabase.openDatabase(file.path, passphrase, null, SQLiteDatabase.OPEN_READWRITE, null, null).use { it.version = MemoryVaultDatabase.VERSION - 1 }
 
         // The upgrade to the current version is made to fail half way.
         val failing = { c: Context, n: String ->
             Room.databaseBuilder(c, MemoryVaultDatabase::class.java, n)
-                .openHelperFactory(KeepCorruptFilesFactory(c))
+                .openHelperFactory(com.memoryvault.app.core.data.room.EncryptedOpenHelperFactory(c, passphrase))
                 .addMigrations(object : Migration(MemoryVaultDatabase.VERSION - 1, MemoryVaultDatabase.VERSION) {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("DELETE FROM memories") // damage, to be undone
@@ -97,9 +100,9 @@ class DatabaseSafetyDeviceTest {
 
         assertNotNull(DatabaseSafety.lastFailure(context))
         db.close()
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { restored ->
+        SQLiteDatabase.openDatabase(file.path, passphrase, null, SQLiteDatabase.OPEN_READONLY, null, null).use { restored ->
             assertEquals("back at the old version", MemoryVaultDatabase.VERSION - 1, restored.version)
-            restored.rawQuery("SELECT userNote FROM memories WHERE id = 'm1'", null).use {
+            restored.rawQuery("SELECT userNote FROM memories WHERE id = 'm1'", arrayOf<String>()).use {
                 assertTrue("the item survived", it.moveToFirst())
                 assertEquals("keep me", it.getString(0))
             }

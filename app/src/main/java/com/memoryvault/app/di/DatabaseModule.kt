@@ -1,12 +1,19 @@
 package com.memoryvault.app.di
 
 import android.content.Context
+import android.os.Build
+import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.util.Log
+import com.memoryvault.app.core.data.room.DatabaseEncryption
+import com.memoryvault.app.core.data.room.DatabaseKey
 import com.memoryvault.app.core.data.room.DatabaseSafety
+import com.memoryvault.app.core.data.room.CorruptFiles
+import com.memoryvault.app.core.data.room.EncryptedOpenHelperFactory
+import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import com.memoryvault.app.core.data.room.KeepCorruptFilesFactory
 
 import com.memoryvault.app.core.data.repository.FileStorageRepositoryImpl
@@ -139,9 +146,10 @@ object DatabaseModule {
         MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
     )
 
-    internal fun build(context: Context, name: String): MemoryVaultDatabase =
-        Room.databaseBuilder(context, MemoryVaultDatabase::class.java, name)
-            .openHelperFactory(KeepCorruptFilesFactory(context))
+    /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
+    internal fun build(context: Context, name: String): MemoryVaultDatabase {
+        return Room.databaseBuilder(context, MemoryVaultDatabase::class.java, name)
+            .openHelperFactory(openHelperFactory(context))
             .addMigrations(*MIGRATIONS)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
@@ -150,6 +158,7 @@ object DatabaseModule {
                 }
             })
             .build()
+    }
 
     // v10 -> v11: the sourceUri rule moves from a raw partial unique index (which Room's schema
     // check cannot account for) to an ordinary index plus a trigger. Existing rows are unchanged.
@@ -159,6 +168,18 @@ object DatabaseModule {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_sourceUri` ON `memories` (`sourceUri`)")
             db.execSQL(SOURCE_URI_TRIGGER_SQL)
         }
+    }
+
+    /**
+     * Unit tests run on a computer, where neither the Android Keystore nor the SQLCipher native
+     * library exists, so they use the plain file. On a phone this is always false.
+     */
+    private val onTestJvm: Boolean get() = Build.FINGERPRINT == "robolectric"
+
+    private fun openHelperFactory(context: Context): SupportSQLiteOpenHelper.Factory {
+        if (onTestJvm) return KeepCorruptFilesFactory(context)
+        DatabaseEncryption.load()
+        return EncryptedOpenHelperFactory(context, DatabaseKey.forApp(context).passphrase())
     }
 
     @Provides
@@ -175,9 +196,23 @@ object DatabaseModule {
     internal fun openSafely(
         context: Context,
         name: String,
-        builder: (Context, String) -> MemoryVaultDatabase = ::build,
+        builder: (Context, String) -> MemoryVaultDatabase = { c, n -> build(c, n) },
     ): MemoryVaultDatabase {
-        val upgradedFrom = DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
+        val upgradedFrom = if (onTestJvm) {
+            DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
+        } else {
+            val passphrase = DatabaseKey.forApp(context).passphrase()
+            // A database from a build before encryption is converted first; if that fails it stays as it
+            // was and the failure is shown, the same as a failed upgrade.
+            try {
+                DatabaseEncryption.encryptIfPlaintext(context, name, passphrase)
+            } catch (e: Exception) {
+                Log.e("DatabaseModule", "The database could not be encrypted", e)
+                DatabaseSafety.recordFailure(context, "Encrypting the saved items failed: ${e.message ?: e.javaClass.simpleName}")
+                return build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME)
+            }
+            DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION) { DatabaseEncryption.storedVersion(it, passphrase) }
+        }
         val database = builder(context, name)
         return try {
             // Runs any upgrade now, not at the first query. Android quietly falls back to a read-only
@@ -193,8 +228,14 @@ object DatabaseModule {
             runCatching { database.close() }
             Log.e("DatabaseModule", "The saved items could not be opened", e)
             DatabaseSafety.recordFailure(context, e.message ?: e.javaClass.simpleName)
-            if (upgradedFrom != null) DatabaseSafety.restoreSnapshot(context, name)
-            build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME)
+            if (upgradedFrom != null) {
+                DatabaseSafety.restoreSnapshot(context, name)
+            } else if (generateSequence<Throwable>(e) { it.cause }.any { it is SQLiteNotADatabaseException }) {
+                // Damaged, or encrypted with a key this phone no longer has: keep the file under another name
+                // so the next start can make a new one, instead of failing on it forever.
+                CorruptFiles.setAside(context.getDatabasePath(name).path)
+            }
+            build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME).also { it.openHelper.writableDatabase }
         }
     }
 

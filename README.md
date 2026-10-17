@@ -2,7 +2,7 @@
 
 An Android app that remembers things for you. Save photos, screenshots, files and short notes, then find them later by asking in plain language: *"was there an electricity bill last week?"* or *"who is my friend Aman?"*
 
-Everything is stored encrypted on your phone. There is no account, no cloud sync and no analytics.
+Everything is stored encrypted on your phone: your files with AES-256-GCM, and the searchable text, notes and search vectors in a SQLCipher (AES-256) database. The keys are random, made on your phone and kept in the Android Keystore; they are not tied to your fingerprint, and nothing is backed up to the cloud. There is no account, no cloud sync and no analytics.
 
 <p align="center">
   <img src="docs/screenshots/search.png" width="23%" alt="Search results for 'hotel'" />
@@ -27,9 +27,9 @@ Everything is stored encrypted on your phone. There is no account, no cloud sync
 
 1. A file is copied into app-private storage, encrypted with `EncryptedFile` (AES-256-GCM, Android Keystore).
 2. Text is extracted (OCR for images), split into chunks, and each chunk is turned into an embedding with Google's MediaPipe text embedder. The embedder model ships inside the app, so there is nothing to download for search.
-3. Each embedding is also reduced to a 2048-bit binary sketch. A search ranks everything by Hamming distance (fast integer popcount), then re-ranks the shortlist with exact cosine similarity.
+3. Embeddings are kept in the database as float vectors and searched with an exact scan over an in-memory int8 copy (one byte per dimension plus a scale), so a search is exact and 50,000 chunks need about 40 MB.
 4. Vector results are fused with keyword results (reciprocal rank fusion) and nudged by any date phrase in the question.
-5. For questions, the top passages go to an on-device language model (Gemma 4 E2B, GGUF) which writes the answer. Without the model, search still works and answers fall back to showing the best matching passage.
+5. For questions, the top passages go to an on-device language model (Gemma 4 E2B) which writes the answer. Without the model, search still works and answers fall back to showing the best matching passage.
 
 ## Requirements
 

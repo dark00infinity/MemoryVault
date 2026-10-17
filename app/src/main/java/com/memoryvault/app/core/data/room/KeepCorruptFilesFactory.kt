@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
-import java.io.File
 
 /**
  * Android deletes a database file as soon as SQLite reports it as corrupt, and Room then quietly
@@ -34,7 +33,7 @@ class KeepCorruptFilesFactory(
                 val path = db.path
                 Log.e(TAG, "SQLite reports the database as corrupt: $path")
                 DatabaseSafety.recordFailure(context, "The database file is damaged. A copy was kept.")
-                if (path != null) setAside(path)
+                if (path != null) CorruptFiles.setAside(path)
             }
         }
         val next = SupportSQLiteOpenHelper.Configuration.builder(configuration.context)
@@ -46,14 +45,6 @@ class KeepCorruptFilesFactory(
         return inner.create(next)
     }
 
-    /** Renames the damaged file and its journal files so nothing is deleted. */
-    private fun setAside(path: String) {
-        val stamp = System.currentTimeMillis()
-        for (suffix in listOf("", "-wal", "-shm", "-journal")) {
-            val file = File(path + suffix)
-            if (file.exists()) file.renameTo(File("$path$suffix.corrupt-$stamp"))
-        }
-    }
 
     private companion object {
         const val TAG = "KeepCorruptFiles"

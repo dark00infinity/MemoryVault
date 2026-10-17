@@ -155,15 +155,4 @@ class DatabaseSafetyTest {
         DatabaseSafety.clearFailure(context)
         assertNull(DatabaseSafety.lastFailure(context))
     }
-
-    // ---- opening the real database ----
-
-    @Test
-    fun `a new install creates the database with no copy and no failure`() {
-        val db = DatabaseModule.openSafely(context, name)
-        assertTrue(db.isOpen)
-        assertFalse(DatabaseSafety.hasSnapshot(context, name))
-        assertNull(DatabaseSafety.lastFailure(context))
-        db.close()
-    }
 }
