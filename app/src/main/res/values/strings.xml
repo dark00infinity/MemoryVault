@@ -57,6 +57,11 @@
     <string name="ai_model_name">Gemma 4 E2B</string>
     <string name="ai_ready">Ready, works offline</string>
     <string name="ai_not_downloaded">Not downloaded (%1$s GB)</string>
+    <string name="search_model_name">Search model</string>
+    <string name="search_model_waiting">Downloads by itself on Wi-Fi (%1$s MB). Until then search uses a smaller built-in model.</string>
+    <string name="search_model_ready">Ready. Search finds items by meaning, offline.</string>
+    <string name="search_model_reindexing">Updating search for your saved items: %1$d of %2$d</string>
+    <string name="action_download_now">Download now</string>
     <string name="settings_library_section">Library</string>
     <string name="watched_folders">Watched folders</string>
     <string name="watched_folders_hint">Automatically add screenshots, downloads and more</string>

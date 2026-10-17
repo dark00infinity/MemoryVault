@@ -89,6 +89,13 @@ interface ChunkDao {
     @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
     suspend fun countUnembedded(): Int
 
+    /** How many chunks exist and how many still wait for an embedding, for showing progress. */
+    @Query("SELECT COUNT(*) FROM chunks")
+    fun observeCount(): kotlinx.coroutines.flow.Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
+    fun observeUnembedded(): kotlinx.coroutines.flow.Flow<Int>
+
     /** Chunks that still need an embedding, oldest first, for re-embedding after a model change. */
     @Query("SELECT * FROM chunks WHERE embeddingBlob IS NULL ORDER BY fileId, chunkIndex LIMIT :limit")
     suspend fun getUnembedded(limit: Int): List<ChunkEntity>

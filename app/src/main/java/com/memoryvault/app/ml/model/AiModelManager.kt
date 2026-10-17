@@ -63,9 +63,22 @@ class AiModelManager @Inject constructor(
     init {
         scope.launch {
             val present = finalFile.exists() && finalFile.length() > 0
-            if (present) registerExistingFile()
+            if (present) {
+                registerExistingFile()
+                removeLegacyModels()
+            }
             _state.value = if (present) AiModelState.Ready else AiModelState.NotDownloaded
         }
+    }
+
+    /**
+     * Earlier versions ran the model on llama.cpp from a GGUF file of about 3 GB. Once the current
+     * model is in place that file is dead weight, so it (and any half-downloaded copy) is deleted.
+     */
+    private fun removeLegacyModels() {
+        modelsDir.listFiles()
+            ?.filter { it.name.endsWith("." + TextGenerator.LLAMA_EXTENSION) || it.name.endsWith("." + TextGenerator.LLAMA_EXTENSION + ".part") }
+            ?.forEach { it.delete() }
     }
 
     /**
@@ -200,6 +213,7 @@ class AiModelManager @Inject constructor(
         )
         modelRepository.setActiveModel(model.id)
         settingsDataStore.setActiveModel(model.id)
+        removeLegacyModels()
         _state.value = AiModelState.Ready
     }
 }

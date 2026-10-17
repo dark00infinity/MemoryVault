@@ -103,6 +103,16 @@ class EmbeddingModelManagerTest {
     }
 
     @Test
+    fun `reindex progress counts chunks that already have a vector`() = runTest {
+        // setUp stored one chunk with a vector
+        assertEquals(1 to 1, manager.reindexProgress.first())
+        db.chunkDao().insertChunks(listOf(ChunkEntity("c2", "more text", "f", 1, null)))
+        assertEquals(1 to 2, manager.reindexProgress.first())
+        db.chunkDao().clearEmbeddings()
+        assertEquals(0 to 2, manager.reindexProgress.first())
+    }
+
+    @Test
     fun `the catalog entry looks sane`() {
         assertTrue(EmbeddingModelCatalog.DOWNLOAD_URL.startsWith("https://"))
         assertEquals(64, EmbeddingModelCatalog.SHA256.length)

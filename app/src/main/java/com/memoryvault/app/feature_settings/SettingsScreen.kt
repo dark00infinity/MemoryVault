@@ -22,6 +22,7 @@ import com.memoryvault.app.core.common.navigation.Route
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.ml.model.AiModelState
+import com.memoryvault.app.ml.model.EmbeddingModelState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,6 +31,8 @@ fun SettingsScreen(navController: NavController) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
+    val searchState by viewModel.searchModelState.collectAsStateWithLifecycle()
+    val reindex by viewModel.reindexProgress.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRemoveAiDialog by remember { mutableStateOf(false) }
 
@@ -59,6 +62,16 @@ fun SettingsScreen(navController: NavController) {
                     sizeBytes = viewModel.aiModelSizeBytes,
                     onDownload = viewModel::downloadAiModel,
                     onRemove = { showRemoveAiDialog = true },
+                )
+            }
+
+            item {
+                SearchModelCard(
+                    state = searchState,
+                    sizeBytes = viewModel.searchModelSizeBytes,
+                    reindexed = reindex.first,
+                    total = reindex.second,
+                    onDownload = viewModel::downloadSearchModel,
                 )
             }
 
@@ -174,6 +187,50 @@ private fun AiAssistantCard(
                 else ->
                     Button(onClick = onDownload) {
                         Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))
+                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchModelCard(
+    state: EmbeddingModelState,
+    sizeBytes: Long,
+    reindexed: Int,
+    total: Int,
+    onDownload: () -> Unit,
+) {
+    val updating = state is EmbeddingModelState.Ready && reindexed < total
+    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.search_model_name), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        when {
+                            updating -> stringResource(R.string.search_model_reindexing, reindexed, total)
+                            state == EmbeddingModelState.Ready -> stringResource(R.string.search_model_ready)
+                            state is EmbeddingModelState.Downloading -> stringResource(R.string.ai_downloading, state.progress)
+                            state is EmbeddingModelState.Failed -> stringResource(state.error.res, state.detail.orEmpty())
+                            else -> stringResource(R.string.search_model_waiting, (sizeBytes / 1_000_000).toString())
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state is EmbeddingModelState.Failed) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            when {
+                state is EmbeddingModelState.Downloading ->
+                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                updating ->
+                    LinearProgressIndicator(progress = { reindexed.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+                state != EmbeddingModelState.Ready ->
+                    OutlinedButton(onClick = onDownload) {
+                        Text(stringResource(if (state is EmbeddingModelState.Failed) R.string.action_try_again else R.string.action_download_now))
                     }
             }
         }

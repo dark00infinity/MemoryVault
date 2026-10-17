@@ -6,6 +6,8 @@ import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.ml.model.AiModelManager
+import com.memoryvault.app.ml.model.EmbeddingModelCatalog
+import com.memoryvault.app.ml.model.EmbeddingModelManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +20,7 @@ class SettingsViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val memoryRepository: MemoryRepository,
     private val aiModelManager: AiModelManager,
+    private val embeddingModelManager: EmbeddingModelManager,
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
@@ -29,6 +32,13 @@ class SettingsViewModel @Inject constructor(
     val aiModelState = aiModelManager.state
     val aiModelSizeBytes: Long get() = aiModelManager.sizeBytes
 
+    val searchModelState = embeddingModelManager.state
+    val searchModelSizeBytes: Long = EmbeddingModelCatalog.SIZE_BYTES
+
+    /** (items searchable by meaning, all items) while the saved items are being re-indexed. */
+    val reindexProgress: StateFlow<Pair<Int, Int>> = embeddingModelManager.reindexProgress
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0 to 0)
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settingsDataStore.setThemeMode(mode) }
     }
@@ -38,6 +48,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun downloadAiModel() = aiModelManager.download()
+
+    fun downloadSearchModel() = embeddingModelManager.downloadNow()
 
     fun removeAiModel() = aiModelManager.delete()
 

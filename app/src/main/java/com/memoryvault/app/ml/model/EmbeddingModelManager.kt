@@ -8,7 +8,14 @@ import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.ml.embedding.TextEmbedderEngine
 import com.memoryvault.app.ml.vector.VectorStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import androidx.work.WorkManager
+import com.memoryvault.app.ml.storage.ReindexWorker
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +67,23 @@ class EmbeddingModelManager @Inject constructor(
     private val finalFile get() = File(modelsDir, EmbeddingModelCatalog.FILE_NAME)
     private val partFile get() = File(modelsDir, EmbeddingModelCatalog.FILE_NAME + ".part")
     private val lock = Mutex()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Rebuilding progress as (chunks with a vector, all chunks); the two are equal when there is
+     * nothing to rebuild. Changes as the background re-indexing works through the saved items.
+     */
+    val reindexProgress: Flow<Pair<Int, Int>> =
+        combine(chunkDao.observeCount(), chunkDao.observeUnembedded()) { total, missing -> (total - missing) to total }
+
+    /** Starts the download now, on any network, for a user who does not want to wait for Wi-Fi. */
+    fun downloadNow() {
+        if (_state.value is EmbeddingModelState.Downloading) return
+        scope.launch {
+            if (download()) ReindexWorker.enqueue(WorkManager.getInstance(context), replace = true)
+        }
+    }
 
     /** The size a complete download has; tests use a small stand-in file. */
     internal var expectedSize = EmbeddingModelCatalog.SIZE_BYTES
