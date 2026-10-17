@@ -7,6 +7,7 @@ import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.data.repository.ModelCatalog
 import com.memoryvault.app.core.domain.model.ModelStatus
 import com.memoryvault.app.core.domain.repository.ModelRepository
+import com.memoryvault.app.ml.llm.TextGenerator
 import com.memoryvault.app.ml.rag.LlmService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -51,8 +52,8 @@ class AiModelManager @Inject constructor(
 
     private val model = ModelCatalog.GEMMA
     private val modelsDir get() = File(context.filesDir, "models").apply { mkdirs() }
-    private val finalFile get() = File(modelsDir, "${model.id}.gguf")
-    private val partFile get() = File(modelsDir, "${model.id}.gguf.part")
+    private val finalFile get() = File(modelsDir, "${model.id}.${TextGenerator.LITERT_EXTENSION}")
+    private val partFile get() = File(modelsDir, "${model.id}.${TextGenerator.LITERT_EXTENSION}.part")
 
     private val _state = MutableStateFlow<AiModelState>(AiModelState.NotDownloaded)
     val state: StateFlow<AiModelState> = _state.asStateFlow()

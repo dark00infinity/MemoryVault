@@ -1,0 +1,32 @@
+package com.memoryvault.app.ml.llm
+
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * One on-device language model runtime. The app chooses the runtime from the model file it finds
+ * (see [com.memoryvault.app.ml.rag.LlmService]); everything above this interface is the same for
+ * both. Every call to [generate] is stateless: earlier questions never leak into this one.
+ */
+interface TextGenerator {
+
+    /** True while a model is loaded and ready to generate. */
+    val isLoaded: Boolean
+
+    /** Loads the model in [path]. Returns false (without throwing) when it cannot be loaded. */
+    suspend fun load(path: String): Boolean
+
+    /** Frees the model. */
+    suspend fun unload()
+
+    /** Streams the reply to [prompt] as pieces of text, at most [maxTokens] long. Not thread safe: the caller serialises calls. */
+    fun generate(system: String, prompt: String, maxTokens: Int): Flow<String>
+
+    /** Interrupts a running [generate]. Safe to call at any time. */
+    fun stop()
+
+    companion object {
+        /** File extension of models for each runtime. */
+        const val LITERT_EXTENSION = "litertlm"
+        const val LLAMA_EXTENSION = "gguf"
+    }
+}

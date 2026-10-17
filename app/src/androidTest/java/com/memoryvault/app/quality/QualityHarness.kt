@@ -51,7 +51,11 @@ class QualityHarness private constructor(val context: Context, private val docs:
     lateinit var store: VectorStore
     lateinit var keywordSearch: ChunkKeywordSearch
 
-    val modelFile: File get() = File(context.filesDir, "models/$MODEL_ID.gguf")
+    /** -e runtime llama uses the llama.cpp model; anything else uses the LiteRT-LM one the app downloads. */
+    val modelFile: File get() {
+        val llama = InstrumentationRegistry.getArguments().getString("runtime") == "llama"
+        return File(context.filesDir, if (llama) "models/gemma-4-e2b-it-q4km.gguf" else "models/$MODEL_ID.litertlm")
+    }
     val modelAvailable: Boolean get() = modelFile.exists() && modelFile.length() > 1_000_000_000L
 
     private suspend fun build(): QualityHarness {
@@ -131,7 +135,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        llm.generateStream(AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks)).collect { text.append(it) }
+        llm.generateStream(AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing)).collect { text.append(it) }
         return retrieval to text.toString()
     }
 
@@ -149,7 +153,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     }
 
     companion object {
-        const val MODEL_ID = "gemma-4-e2b-it-q4km"
+        const val MODEL_ID = "gemma-4-e2b-it-litertlm"
 
         suspend fun create(context: Context, docs: List<Doc> = Corpus.docs): QualityHarness = QualityHarness(context, docs).build()
 

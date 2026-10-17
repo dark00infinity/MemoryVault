@@ -2,32 +2,29 @@ package com.memoryvault.app.ml.rag
 
 import android.content.Context
 import android.util.Log
-import com.arm.aichat.AiChat
-import com.arm.aichat.InferenceEngine
-import com.arm.aichat.isModelLoaded
 import com.memoryvault.app.R
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.core.domain.repository.ModelRepository
-import com.memoryvault.app.ml.model.DeviceSupport
+import com.memoryvault.app.ml.llm.LiteRtGenerator
+import com.memoryvault.app.ml.llm.LlamaCppGenerator
+import com.memoryvault.app.ml.llm.TextGenerator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * LLM inference abstraction. Supports streaming token generation.
- * When the model is loaded it runs on the on-device llama.cpp engine; otherwise it answers with
+ * When the model is loaded it runs on the on-device LiteRT-LM (or, for a GGUF model, llama.cpp) runtime; otherwise it answers with
  * the best matching sentence from the retrieved text, so the app works before the download.
  */
 interface LlmProvider {
@@ -57,8 +54,15 @@ class LlmService @Inject constructor(
     // stopGeneration() deliberately does NOT take this lock so it can interrupt a running call.
     private val engineMutex = Mutex()
 
-    // On-device llama.cpp engine (official Android example library, com.arm.aichat).
-    private val engine: InferenceEngine by lazy { AiChat.getInferenceEngine(context) }
+    // The runtime follows the model file: ".litertlm" runs on LiteRT-LM (GPU or CPU), ".gguf" on llama.cpp.
+    private val liteRt: LiteRtGenerator by lazy { LiteRtGenerator(context) }
+    private val llama: LlamaCppGenerator by lazy { LlamaCppGenerator(context) }
+
+    @Volatile
+    private var active: TextGenerator? = null
+
+    private fun generatorFor(path: String): TextGenerator =
+        if (path.endsWith("." + TextGenerator.LLAMA_EXTENSION)) llama else liteRt
 
     override val notFoundMessage: String
         get() = context.getString(R.string.answer_not_found)
@@ -158,59 +162,44 @@ class LlmService @Inject constructor(
         return reply.toString()
     }
 
-    // Checked once: loading the native engine on a phone it cannot run on would crash the app.
-    private val deviceCanRunModel: Boolean by lazy {
-        DeviceSupport.evaluate(context) == DeviceSupport.Result.OK
-    }
-
-    override suspend fun isModelLoaded(): Boolean = deviceCanRunModel && engine.state.value.isModelLoaded
+    override suspend fun isModelLoaded(): Boolean = active?.isLoaded == true
 
     override suspend fun loadModel(path: String): Boolean = withContext(Dispatchers.IO) {
-        if (!deviceCanRunModel) return@withContext false
         engineMutex.withLock {
             // A warm-up and a question can race here; the second caller finds it loaded.
-            if (engine.state.value.isModelLoaded) {
+            if (active?.isLoaded == true) {
                 isLoaded = true
                 return@withLock true
             }
             isLoaded = false
-            if (!java.io.File(path).exists()) return@withLock false
+            val generator = generatorFor(path)
             try {
-                // The native library initialises asynchronously after the engine is created.
-                withTimeout(ENGINE_INIT_TIMEOUT_MS) {
-                    engine.state.first { it is InferenceEngine.State.Initialized || it is InferenceEngine.State.Error }
-                }
-                if (engine.state.value is InferenceEngine.State.Error) engine.cleanUp()
-                engine.loadModel(path)
-                isLoaded = true
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Inference engine did not start", e)
+                isLoaded = generator.load(path)
+                if (isLoaded) active = generator
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Model load failed", e)
-                runCatching { engine.cleanUp() }
             }
             isLoaded
         }
     }
 
     suspend fun unloadModel() = withContext(Dispatchers.IO) {
-        if (!deviceCanRunModel) return@withContext
         engineMutex.withLock {
-            if (engine.state.value.isModelLoaded) runCatching { engine.cleanUp() }
+            runCatching { active?.unload() }
+            active = null
             isLoaded = false
         }
     }
 
     override fun stopGeneration() {
         stopRequested = true
-        if (deviceCanRunModel) engine.stopGeneration()
+        active?.stop()
     }
 
     suspend fun ensureModelLoaded(): Boolean = withContext(Dispatchers.IO) {
-        if (!deviceCanRunModel) return@withContext false
-        if (engine.state.value.isModelLoaded) {
+        if (active?.isLoaded == true) {
             isLoaded = true
             return@withContext true
         }
@@ -223,14 +212,13 @@ class LlmService @Inject constructor(
     }
 
     /**
-     * Streams tokens from the engine. Every call is stateless: setting the system prompt
-     * resets the native conversation, so earlier questions never leak into this one.
-     * Caller must hold [engineMutex].
+     * Streams text from the loaded model. Every call is stateless: earlier questions never leak
+     * into this one. Caller must hold [engineMutex].
      */
     private fun generateWithModel(prompt: String, maxTokens: Int): Flow<String> = flow {
+        val generator = active ?: return@flow
         try {
-            engine.setSystemPrompt(SYSTEM_PROMPT)
-            engine.sendUserPrompt(prompt.trim(), maxTokens).collect { raw ->
+            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens).collect { raw ->
                 val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
                 if (txt.isNotEmpty()) emit(txt)
             }
@@ -238,7 +226,8 @@ class LlmService @Inject constructor(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Generation failed", e)
-            runCatching { engine.cleanUp() }
+            runCatching { generator.unload() }
+            active = null
             isLoaded = false
             emit("\n" + context.getString(R.string.error_answer_failed))
         }
@@ -248,7 +237,6 @@ class LlmService @Inject constructor(
         const val TAG = "LlmService"
         const val ANSWER_TOKENS = 1024
         const val EXPANSION_TOKENS = 48
-        const val ENGINE_INIT_TIMEOUT_MS = 30_000L
         const val SYSTEM_PROMPT =
             "You are MemoryVault, a private memory assistant."
     }

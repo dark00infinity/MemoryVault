@@ -114,7 +114,18 @@ Speed on a real phone (Samsung Galaxy S24, Exynos 2400, 8 GB), one question with
 | LiteRT-LM, CPU | 3.0 s | 3.8 s |
 | LiteRT-LM, GPU | 0.9 s | 1.8 s (first start: 13.9 s to load, 2.6 s afterwards) |
 
-Same Gemma 4 E2B weights; the speed difference is the runtime. LiteRT-LM 0.17 and later are built with Kotlin 2.4, which this project's Kotlin 2.3 and Hilt cannot read (0.16.0 builds), and its Flow-based streaming call needs a newer kotlinx.coroutines than the project uses (the callback form works). Answer quality with LiteRT-LM has not been measured yet.
+Same Gemma 4 E2B weights; the speed difference is the runtime. LiteRT-LM 0.17 and later are built with Kotlin 2.4, which this project's Kotlin 2.3 and Hilt cannot read (0.16.0 builds), and its Flow-based streaming call needs a newer kotlinx.coroutines than the project uses (the callback form works). Answer quality with LiteRT-LM is below.
+
+The app now answers with LiteRT-LM (GPU first, CPU as fallback; llama.cpp stays available for GGUF models). Quality on the same three question sets, run on the Galaxy S24 itself at about 3 to 5 seconds per question:
+
+| Set | LiteRT-LM on the phone | llama.cpp on the emulator (earlier runs) |
+|---|---|---|
+| Locked (232 questions) | 213 correct (92%); near-misses 35 of 41 | 208 (90%); near-misses 24 of 41 (29 after the prompt change) |
+| Held-out (89) | 81 correct (91%) | 78 (88%) |
+| First set (83) | 80 correct (96%) | 82 (98%) |
+
+These are not a controlled comparison: the prompt gained a refusal example and the sampler now uses a lower temperature (0.3) between the llama.cpp runs and these, and the test harness now answers pure day questions from the database as the app does. The locked-set near-miss figure is therefore no longer a clean measurement.
+
 
 
 ### Design notes

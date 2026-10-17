@@ -42,16 +42,17 @@ class ModelRepositoryImpl @Inject constructor(
 }
 
 object ModelCatalog {
-    const val GEMMA_ID = "gemma-4-e2b-it-q4km"
+    const val GEMMA_ID = "gemma-4-e2b-it-litertlm"
 
+    /** Gemma 4 E2B packaged for Google's LiteRT-LM runtime (about 2.6 GB), which runs on the GPU or CPU. */
     val GEMMA = ModelInfo(
         id = GEMMA_ID,
         name = "On-device AI (Gemma 4 E2B)",
         description = "Answers your questions from your own memories, fully offline once downloaded.",
         ramRequirement = "6 GB RAM recommended",
-        sizeBytes = 3_106_738_272L,
-        downloadUrl = "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf",
-        expectedSha256 = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+        sizeBytes = 2_588_147_712L,
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+        expectedSha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
     )
 
     val CATALOG = listOf(GEMMA)

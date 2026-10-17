@@ -172,8 +172,8 @@ dependencies {
 
     // Instrumented tests
     androidTestImplementation(libs.androidx.junit)
-    // Debug builds only: the speed benchmark of Google's LiteRT-LM runtime. Not part of release builds.
-    debugImplementation(libs.litertlm.android)
+    // Google's LiteRT-LM runtime: runs the language model on the GPU or CPU (see ml/llm).
+    implementation(libs.litertlm.android)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
