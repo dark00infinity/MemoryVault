@@ -1,9 +1,10 @@
 package com.memoryvault.app.core.data.room
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "memories")
+@Entity(tableName = "memories", indices = [Index(value = ["sourceUri"])])
 data class MemoryEntity(
     @PrimaryKey val id: String,
     val filename: String,
@@ -32,6 +33,12 @@ data class ChunkEntity(
     val fileId: String,
     val chunkIndex: Int,
     val embeddingBlob: ByteArray? = null,
+    /**
+     * Which embedding model (and prompt format) produced [embeddingBlob], so vectors of different
+     * models are never compared and a model change can be rebuilt without losing the old vectors
+     * until the new ones exist. Empty when there is no vector.
+     */
+    val embeddingModel: String = "",
 )
 
 

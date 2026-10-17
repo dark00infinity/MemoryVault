@@ -10,8 +10,7 @@ import androidx.room.RoomDatabase
         ModelEntity::class,
         IndexedFolderEntity::class,
     ],
-    version = 9,
-
+    version = MemoryVaultDatabase.VERSION,
     exportSchema = true,
 )
 abstract class MemoryVaultDatabase : RoomDatabase() {
@@ -21,6 +20,12 @@ abstract class MemoryVaultDatabase : RoomDatabase() {
     abstract fun indexedFolderDao(): IndexedFolderDao
 
     companion object {
+        /** The layout version of the database. Raise it with every schema change and add a migration and a test. */
+        const val VERSION = 11
+
         const val DATABASE_NAME = "memoryvault.db"
+
+        /** Where the app runs, empty, if the real database cannot be opened; the real file is left untouched. */
+        const val RECOVERY_DATABASE_NAME = "memoryvault-recovery.db"
     }
 }

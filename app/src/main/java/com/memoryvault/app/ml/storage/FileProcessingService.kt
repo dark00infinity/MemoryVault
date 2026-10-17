@@ -159,7 +159,7 @@ class FileProcessingService @Inject constructor(
         // A chunk is tried once per run, so a vector that cannot be saved cannot loop this forever.
         val tried = HashSet<String>()
         while (true) {
-            val batch = chunkDao.getUnembedded(REEMBED_BATCH).filter { tried.add(it.id) }
+            val batch = chunkDao.getNeedingEmbedding(REEMBED_BATCH, embeddingService.modelId).filter { tried.add(it.id) }
             if (batch.isEmpty()) break
             val labelled = batch.map { chunk ->
                 val label = titles.getOrPut(chunk.fileId) {

@@ -1,0 +1,109 @@
+package com.memoryvault.app
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.memoryvault.app.core.data.room.MemoryVaultDatabase
+import com.memoryvault.app.di.DatabaseModule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Every database layout the app has ever shipped can be upgraded to the current one, one step at a
+ * time and all the way, with the exported schemas as the reference, and the data in it survives.
+ * Add a step here with every schema change: this is what makes an update safe for real users.
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+
+    @get:Rule
+    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), MemoryVaultDatabase::class.java)
+
+    private val name = "migration-test.db"
+
+    @Test
+    fun every_single_step_produces_the_layout_Room_expects() {
+        for (from in 1 until MemoryVaultDatabase.VERSION) {
+            helper.createDatabase(name, from).close()
+            helper.runMigrationsAndValidate(name, from + 1, true, *DatabaseModule.MIGRATIONS).close()
+            InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun the_whole_chain_from_the_first_version_reaches_the_current_one() {
+        helper.createDatabase(name, 1).close()
+        helper.runMigrationsAndValidate(name, MemoryVaultDatabase.VERSION, true, *DatabaseModule.MIGRATIONS).close()
+    }
+
+    @Test
+    fun saved_items_and_their_vectors_survive_the_upgrade_to_versioned_embeddings() {
+        helper.createDatabase(name, 9).use { db ->
+            db.execSQL(
+                "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','note','','','','','READY','TEXT','','',1)",
+            )
+            db.execSQL("INSERT INTO chunks (id, text, fileId, chunkIndex, embeddingBlob) VALUES ('gemma','one','m1',0, randomblob(3072))")
+            db.execSQL("INSERT INTO chunks (id, text, fileId, chunkIndex, embeddingBlob) VALUES ('use','two','m1',1, randomblob(400))")
+            db.execSQL("INSERT INTO chunks (id, text, fileId, chunkIndex, embeddingBlob) VALUES ('none','three','m1',2, NULL)")
+        }
+        helper.runMigrationsAndValidate(name, 10, true, *DatabaseModule.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM memories").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            db.query("SELECT id, embeddingModel, length(embeddingBlob) FROM chunks ORDER BY id").use { c ->
+                val rows = buildMap {
+                    while (c.moveToNext()) put(c.getString(0), c.getString(1) to if (c.isNull(2)) -1 else c.getInt(2))
+                }
+                assertEquals("embeddinggemma-300m-int4-p1" to 3072, rows["gemma"])
+                assertEquals("use-100-v1" to 400, rows["use"])
+                assertEquals("" to -1, rows["none"])
+            }
+        }
+    }
+
+    @Test
+    fun a_database_made_by_an_earlier_build_with_the_raw_partial_index_upgrades_cleanly() {
+        // Builds up to version 10 created a partial unique index by hand; Room's schema check cannot account for it.
+        helper.createDatabase(name, 10).use { db ->
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_sourceUri` ON `memories` (`sourceUri`) WHERE `sourceUri` != ''")
+            db.execSQL(
+                "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','note','','','','','READY','TEXT','','content://x/1',1)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 11, true, *DatabaseModule.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM memories").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            // the one-memory-per-source rule still holds: the newer insert replaces the older
+            db.execSQL(
+                "INSERT OR REPLACE INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('m2','b.txt','b',2,2,'text/plain',1,'','newer','','','','','READY','TEXT','','content://x/1',2)",
+            )
+            db.query("SELECT id FROM memories WHERE sourceUri = 'content://x/1'").use {
+                assertEquals(1, it.count)
+                it.moveToFirst()
+                assertEquals("m2", it.getString(0))
+            }
+            // manual uploads (empty source) may repeat
+            repeat(2) { i ->
+                db.execSQL(
+                    "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                        "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                        "VALUES ('manual$i','c.txt','c',3,3,'text/plain',1,'','','','','','','READY','TEXT','','',3)",
+                )
+            }
+            db.query("SELECT COUNT(*) FROM memories WHERE sourceUri = ''").use { it.moveToFirst(); assertEquals(2, it.getInt(0)) }
+        }
+    }
+
+    @Test
+    fun the_schema_for_the_current_version_has_been_exported() {
+        // Fails if the version was raised without exporting (building the project) and committing the schema.
+        helper.createDatabase(name, MemoryVaultDatabase.VERSION).close()
+        assertTrue(InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(name))
+    }
+}

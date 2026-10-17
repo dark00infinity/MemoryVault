@@ -44,6 +44,11 @@ android {
         }
     }
 
+    // The exported Room schemas (one file per database version) are test assets for MigrationTest.
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+
     buildTypes {
         release {
             if (keystorePropertiesFile.exists()) {
@@ -172,6 +177,7 @@ dependencies {
 
     // Instrumented tests
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.room.testing)
     // Google's LiteRT-LM runtime: runs the language model on the GPU or CPU (see ml/llm).
     implementation(libs.litertlm.android)
     androidTestImplementation(libs.androidx.espresso.core)

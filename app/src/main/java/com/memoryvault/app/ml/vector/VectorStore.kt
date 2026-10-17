@@ -40,7 +40,7 @@ class VectorStore @Inject constructor(
     suspend fun insert(chunkId: String, fileId: String, @Suppress("UNUSED_PARAMETER") text: String, embedding: FloatArray) =
         withContext(Dispatchers.IO) {
             // Persist embedding to Room as a compact BLOB
-            chunkDao.updateEmbedding(chunkId, floatArrayToBytes(embedding))
+            chunkDao.updateEmbedding(chunkId, floatArrayToBytes(embedding), embeddingService.modelId)
             // An index that exists is kept up to date in place; one that does not is built on demand.
             lock.withLock {
                 val current = index ?: return@withLock
@@ -78,16 +78,17 @@ class VectorStore @Inject constructor(
     }
 
     suspend fun count(): Long = withContext(Dispatchers.IO) {
-        lock.withLock { index?.size?.toLong() } ?: chunkDao.getChunksWithEmbeddingsCount().toLong()
+        lock.withLock { index?.size?.toLong() } ?: chunkDao.getChunksWithEmbeddingsCount(embeddingService.modelId).toLong()
     }
 
     /** The index for vectors of length [dimensions], built from the saved vectors when needed. Caller holds [lock]. */
     private suspend fun ensureIndex(dimensions: Int): FlatVectorIndex {
         index?.takeIf { it.dimensions == dimensions }?.let { return it }
+        val model = embeddingService.modelId
         val built = FlatVectorIndex(dimensions, initialCapacity = chunkDao.getChunkCount().coerceAtLeast(1))
         var offset = 0
         while (true) {
-            val rows = chunkDao.getEmbeddingRows(LOAD_PAGE, offset)
+            val rows = chunkDao.getEmbeddingRows(LOAD_PAGE, offset, model)
             if (rows.isEmpty()) break
             for (row in rows) {
                 if (row.embeddingBlob.size == dimensions * 4) built.add(row.id, row.fileId, bytesToFloatArray(row.embeddingBlob))

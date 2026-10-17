@@ -5,6 +5,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import android.util.Log
+import com.memoryvault.app.core.data.room.DatabaseSafety
+import com.memoryvault.app.core.data.room.KeepCorruptFilesFactory
 
 import com.memoryvault.app.core.data.repository.FileStorageRepositoryImpl
 import com.memoryvault.app.core.data.repository.IndexedFolderRepositoryImpl
@@ -83,25 +86,21 @@ object DatabaseModule {
         }
     }
 
-    // v6 -> v7: enforcing the sourceUri dedup invariant at the DB layer instead of only
-    // at the WorkManager scheduling layer (periodic and manual folder scans use different
-    // unique-work names, so that alone can't prevent both racing into insertMemory for the
-    // same file). Partial index (empty sourceUri = manual uploads, always allowed to repeat)
-    // isn't expressible via Room's @Entity indices, so it's added via raw SQL — both here
-    // (upgrade path) and in the onCreate callback below (fresh-install path), since a brand
-    // new database is built straight from the annotated entities and never runs this
-    // migration at all.
-    // OnConflictStrategy.REPLACE on insertMemory already resolves ANY unique-constraint hit,
-    // not just the primary key, so a race that slips past the in-app check still collapses
-    // to one row at insert time instead of producing a duplicate.
-    internal const val SOURCE_URI_UNIQUE_INDEX_SQL =
-        "CREATE UNIQUE INDEX IF NOT EXISTS `index_memories_sourceUri` " +
-            "ON `memories` (`sourceUri`) WHERE `sourceUri` != ''"
+    // One memory per source file: a second insert of the same watched-folder file replaces the
+    // first, as it did when this was a partial unique index. A trigger does it because Room checks
+    // every index of a table against its exported schema and has no way to declare a partial
+    // one, so a raw index made every later upgrade fail validation. The index that makes the
+    // lookup fast is declared on the entity instead. Empty sourceUri (manual uploads) may repeat.
+    internal const val SOURCE_URI_TRIGGER_SQL =
+        "CREATE TRIGGER IF NOT EXISTS `memories_one_per_source` BEFORE INSERT ON `memories` " +
+            "WHEN NEW.`sourceUri` != '' " +
+            "BEGIN DELETE FROM `memories` WHERE `sourceUri` = NEW.`sourceUri` AND `id` != NEW.`id`; END"
 
+    // v6 -> v7 used to add a partial unique index on sourceUri. That index is now a trigger plus an
+    // ordinary index (see MIGRATION_10_11), so this step does nothing: a database that went through the old
+    // step is fixed in 10 -> 11, and one that did not never gets the index.
     private val MIGRATION_6_7 = object : Migration(6, 7) {
-        override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL(SOURCE_URI_UNIQUE_INDEX_SQL)
-        }
+        override fun migrate(db: SupportSQLiteDatabase) = Unit
     }
 
     // v7 -> v8: embeddings now come from a different model (different dimensions), so old
@@ -120,22 +119,83 @@ object DatabaseModule {
         }
     }
 
-    @Provides
-    @Singleton
-    fun provideDatabase(@ApplicationContext context: Context): MemoryVaultDatabase {
-        return Room.databaseBuilder(
-            context,
-            MemoryVaultDatabase::class.java,
-            MemoryVaultDatabase.DATABASE_NAME,
-        )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+    // v9 -> v10: every vector now records which embedding model made it (and its prompt format).
+    // Vectors of 3,072 bytes (768 floats) came from EmbeddingGemma, anything else from the bundled
+    // encoder; rows without a vector stay empty.
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE chunks ADD COLUMN embeddingModel TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "UPDATE chunks SET embeddingModel = CASE WHEN length(embeddingBlob) = 3072 " +
+                    "THEN 'embeddinggemma-300m-int4-p1' ELSE 'use-100-v1' END WHERE embeddingBlob IS NOT NULL",
+            )
+        }
+    }
+
+    /** Every step from the first version to the current one, in order. Tests run the whole chain. */
+    internal val MIGRATIONS: Array<Migration>
+        get() = arrayOf(
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+    )
+
+    internal fun build(context: Context, name: String): MemoryVaultDatabase =
+        Room.databaseBuilder(context, MemoryVaultDatabase::class.java, name)
+            .openHelperFactory(KeepCorruptFilesFactory(context))
+            .addMigrations(*MIGRATIONS)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
-                    db.execSQL(SOURCE_URI_UNIQUE_INDEX_SQL)
+                    db.execSQL(SOURCE_URI_TRIGGER_SQL)
                 }
             })
             .build()
+
+    // v10 -> v11: the sourceUri rule moves from a raw partial unique index (which Room's schema
+    // check cannot account for) to an ordinary index plus a trigger. Existing rows are unchanged.
+    private val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `index_memories_sourceUri`")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_memories_sourceUri` ON `memories` (`sourceUri`)")
+            db.execSQL(SOURCE_URI_TRIGGER_SQL)
+        }
+    }
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): MemoryVaultDatabase =
+        openSafely(context, MemoryVaultDatabase.DATABASE_NAME)
+
+    /**
+     * Opens the database, upgrading it if the app update changed its layout. The file is copied
+     * aside first; if the upgrade fails the copy is put back and the app runs on a temporary empty
+     * database (with a message on the home screen) so the person's items stay exactly as they
+     * were until a fixed update can upgrade them. Nothing is ever deleted.
+     */
+    internal fun openSafely(
+        context: Context,
+        name: String,
+        builder: (Context, String) -> MemoryVaultDatabase = ::build,
+    ): MemoryVaultDatabase {
+        val upgradedFrom = DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
+        val database = builder(context, name)
+        return try {
+            // Runs any upgrade now, not at the first query. Android quietly falls back to a read-only
+            // database when it cannot open one for writing (and then skips the upgrade), so that
+            // counts as a failure too, not as success.
+            val opened = database.openHelper.writableDatabase
+            check(!opened.isReadOnly) { "The database could only be opened read-only" }
+            check(opened.version == MemoryVaultDatabase.VERSION) { "The database is at version ${opened.version}, not ${MemoryVaultDatabase.VERSION}" }
+            if (upgradedFrom != null) DatabaseSafety.clearFailure(context)
+            DatabaseSafety.noteCleanStart(context, name)
+            database
+        } catch (e: Exception) {
+            runCatching { database.close() }
+            Log.e("DatabaseModule", "The saved items could not be opened", e)
+            DatabaseSafety.recordFailure(context, e.message ?: e.javaClass.simpleName)
+            if (upgradedFrom != null) DatabaseSafety.restoreSnapshot(context, name)
+            build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME)
+        }
     }
 
     @Provides

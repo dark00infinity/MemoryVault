@@ -86,36 +86,36 @@ interface ChunkDao {
     @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
     suspend fun getTexts(limit: Int, offset: Int): List<String>
 
-    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
-    suspend fun countUnembedded(): Int
 
     /** How many chunks exist and how many still wait for an embedding, for showing progress. */
     @Query("SELECT COUNT(*) FROM chunks")
     fun observeCount(): kotlinx.coroutines.flow.Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL")
-    fun observeUnembedded(): kotlinx.coroutines.flow.Flow<Int>
-
-    /** Chunks that still need an embedding, oldest first, for re-embedding after a model change. */
-    @Query("SELECT * FROM chunks WHERE embeddingBlob IS NULL ORDER BY fileId, chunkIndex LIMIT :limit")
-    suspend fun getUnembedded(limit: Int): List<ChunkEntity>
-
-    /** Forgets every embedding (they came from a different model); the text is kept. */
-    @Query("UPDATE chunks SET embeddingBlob = NULL")
-    suspend fun clearEmbeddings()
 
     @Query("SELECT * FROM chunks WHERE embeddingBlob IS NOT NULL")
     suspend fun getChunksWithEmbeddings(): List<ChunkEntity>
 
     /** The saved vectors a page at a time, without their texts, so loading a large library stays small. */
-    @Query("SELECT id, fileId, embeddingBlob FROM chunks WHERE embeddingBlob IS NOT NULL ORDER BY rowid LIMIT :limit OFFSET :offset")
-    suspend fun getEmbeddingRows(limit: Int, offset: Int): List<EmbeddingRow>
+    @Query("SELECT id, fileId, embeddingBlob FROM chunks WHERE embeddingBlob IS NOT NULL AND embeddingModel = :model ORDER BY rowid LIMIT :limit OFFSET :offset")
+    suspend fun getEmbeddingRows(limit: Int, offset: Int, model: String): List<EmbeddingRow>
 
-    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NOT NULL")
-    suspend fun getChunksWithEmbeddingsCount(): Int
+    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NOT NULL AND embeddingModel = :model")
+    suspend fun getChunksWithEmbeddingsCount(model: String): Int
 
-    @Query("UPDATE chunks SET embeddingBlob = :embeddingBlob WHERE id = :chunkId")
-    suspend fun updateEmbedding(chunkId: String, embeddingBlob: ByteArray)
+    /** Saves a vector together with the model that made it. */
+    @Query("UPDATE chunks SET embeddingBlob = :embeddingBlob, embeddingModel = :model WHERE id = :chunkId")
+    suspend fun updateEmbedding(chunkId: String, embeddingBlob: ByteArray, model: String)
+
+    /** Chunks with no vector from [model]: never embedded, or embedded by an earlier model. */
+    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL OR embeddingModel != :model")
+    suspend fun countNeedingEmbedding(model: String): Int
+
+    @Query("SELECT * FROM chunks WHERE embeddingBlob IS NULL OR embeddingModel != :model ORDER BY fileId, chunkIndex LIMIT :limit")
+    suspend fun getNeedingEmbedding(limit: Int, model: String): List<ChunkEntity>
+
+    @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NULL OR embeddingModel != :model")
+    fun observeNeedingEmbedding(model: String): kotlinx.coroutines.flow.Flow<Int>
+
 }
 
 

@@ -5,6 +5,7 @@ import com.memoryvault.app.core.data.room.ChunkEntity
 import com.memoryvault.app.core.data.room.EmbeddingRow
 import com.memoryvault.app.ml.rag.EmbeddingService
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
@@ -31,16 +32,19 @@ class VectorStoreTest {
     private var pageReads = 0
 
     private val dims = 100
+    private val MODEL = "test-model"
     private val rnd = Random(11)
 
     @Before
     fun setUp() {
+        every { embeddings.modelId } returns MODEL
         store = VectorStore(embeddings, chunkDao)
-        coEvery { chunkDao.getEmbeddingRows(any(), any()) } answers {
+        coEvery { chunkDao.getEmbeddingRows(any(), any(), any()) } answers {
             pageReads++
             val limit = firstArg<Int>()
             val offset = secondArg<Int>()
-            rows.filter { it.embeddingBlob != null }.drop(offset).take(limit)
+            val model = thirdArg<String>()
+            rows.filter { it.embeddingBlob != null && it.embeddingModel == model }.drop(offset).take(limit)
                 .map { EmbeddingRow(it.id, it.fileId, it.embeddingBlob!!) }
         }
         coEvery { chunkDao.getChunkCount() } answers { rows.size }
@@ -48,12 +52,13 @@ class VectorStoreTest {
             val wanted = firstArg<List<String>>().toSet()
             rows.filter { it.id in wanted }
         }
-        coEvery { chunkDao.getChunksWithEmbeddingsCount() } answers { rows.count { it.embeddingBlob != null } }
-        coEvery { chunkDao.updateEmbedding(any(), any()) } answers {
+        coEvery { chunkDao.getChunksWithEmbeddingsCount(any()) } answers { rows.count { it.embeddingBlob != null && it.embeddingModel == firstArg<String>() } }
+        coEvery { chunkDao.updateEmbedding(any(), any(), any()) } answers {
             val id = firstArg<String>()
             val blob = secondArg<ByteArray>()
+            val model = thirdArg<String>()
             val at = rows.indexOfFirst { it.id == id }
-            if (at >= 0) rows[at] = rows[at].copy(embeddingBlob = blob) else rows.add(ChunkEntity(id, "t", "f", 0, blob))
+            if (at >= 0) rows[at] = rows[at].copy(embeddingBlob = blob, embeddingModel = model) else rows.add(ChunkEntity(id, "t", "f", 0, blob, model))
         }
     }
 
@@ -76,7 +81,7 @@ class VectorStoreTest {
     }
 
     private fun entity(id: String, file: String, text: String, v: FloatArray?) =
-        ChunkEntity(id = id, text = text, fileId = file, chunkIndex = 0, embeddingBlob = v?.let(::blob))
+        ChunkEntity(id = id, text = text, fileId = file, chunkIndex = 0, embeddingBlob = v?.let(::blob), embeddingModel = if (v == null) "" else MODEL)
 
     @Test
     fun `searching an empty store returns nothing`() = runTest {
@@ -139,7 +144,7 @@ class VectorStoreTest {
     @Test
     fun `insert persists the vector as a little endian float blob`() = runTest {
         val captured = slot<ByteArray>()
-        coEvery { chunkDao.updateEmbedding("c1", capture(captured)) } returns Unit
+        coEvery { chunkDao.updateEmbedding("c1", capture(captured), any()) } returns Unit
         val v = unit(8)
         store.insert("c1", "f1", "text", v)
         val back = ByteBuffer.wrap(captured.captured).order(ByteOrder.LITTLE_ENDIAN)
@@ -227,7 +232,7 @@ class VectorStoreTest {
 
     @Test
     fun `a corrupt blob of odd length is tolerated`() = runTest {
-        val odd = ChunkEntity("odd", "f", "t", 0, embeddingBlob = ByteArray(401))
+        val odd = ChunkEntity("odd", "f", "t", 0, embeddingBlob = ByteArray(401), embeddingModel = MODEL)
         load(listOf(odd, entity("ok", "f", "t", unit(1))))
         coEvery { embeddings.embedQuery(any()) } returns unit(1)
         val ids = store.search("q").map { it.chunkId }
@@ -385,5 +390,25 @@ class VectorStoreTest {
         val reads = pageReads
         store.warmUp()
         assertEquals(reads, pageReads)
+    }
+
+    @Test
+    fun `vectors from another embedding model are not searched even when they have the same length`() = runTest {
+        load(
+            listOf(
+                ChunkEntity("old", "t", "f1", 0, blob(unit(1)), "older-model"),
+                ChunkEntity("new", "t", "f2", 0, blob(unit(1)), MODEL),
+            ),
+        )
+        coEvery { embeddings.embedQuery(any()) } returns unit(1)
+        assertEquals(listOf("new"), store.search("q").map { it.chunkId })
+    }
+
+    @Test
+    fun `an inserted vector is saved with the model that made it`() = runTest {
+        val savedModel = slot<String>()
+        coEvery { chunkDao.updateEmbedding("c1", any(), capture(savedModel)) } returns Unit
+        store.insert("c1", "f1", "text", unit(8))
+        assertEquals(MODEL, savedModel.captured)
     }
 }

@@ -13,6 +13,9 @@ import javax.inject.Singleton
  * embedding if the embedder can't be created, so the pipeline always works.
  */
 interface EmbeddingProvider {
+    /** The model (and prompt format) behind the vectors this provider makes. */
+    val modelId: String get() = "unknown"
+
     /** An embedding of saved text. */
     suspend fun embed(text: String): FloatArray
 
@@ -26,6 +29,8 @@ interface EmbeddingProvider {
 class EmbeddingService @Inject constructor(
     private val textEmbedder: TextEmbedderEngine,
 ) : EmbeddingProvider {
+
+    override val modelId: String get() = textEmbedder.modelId
 
     override suspend fun embed(text: String): FloatArray = withContext(Dispatchers.Default) {
         textEmbedder.embed(text) ?: hashEmbed(text, FALLBACK_DIMS)

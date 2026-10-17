@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,8 +75,11 @@ class EmbeddingModelManager @Inject constructor(
      * Rebuilding progress as (chunks with a vector, all chunks); the two are equal when there is
      * nothing to rebuild. Changes as the background re-indexing works through the saved items.
      */
-    val reindexProgress: Flow<Pair<Int, Int>> =
-        combine(chunkDao.observeCount(), chunkDao.observeUnembedded()) { total, missing -> (total - missing) to total }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val reindexProgress: Flow<Pair<Int, Int>>
+        get() = _state.flatMapLatest {
+        combine(chunkDao.observeCount(), chunkDao.observeNeedingEmbedding(engine.modelId)) { total, missing -> (total - missing) to total }
+    }
 
     /** Starts the download now, on any network, for a user who does not want to wait for Wi-Fi. */
     fun downloadNow() {
@@ -158,7 +162,8 @@ class EmbeddingModelManager @Inject constructor(
 
     /** Uses [file] (or the bundled model when null): drops the old vectors, which are of no use to the new model. */
     private suspend fun switchTo(file: File?) {
-        chunkDao.clearEmbeddings()
+        // The old vectors stay in the database (tagged with their model) until each chunk has a new one,
+        // so an interrupted or failed switch loses nothing; only the in-memory index is dropped.
         vectorStore.deleteAll()
         engine.useModel(file)
         settings.setEmbeddingModel(if (file == null) null else EmbeddingModelCatalog.ID)

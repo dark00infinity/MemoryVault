@@ -36,6 +36,13 @@ class TextEmbedderEngine @Inject constructor(
         modelFile = file
     }
 
+    /**
+     * Names the model and prompt format in use. Saved with every vector; change it whenever the
+     * model file or the way text is prefixed changes, so old vectors are rebuilt rather than mixed in.
+     */
+    val modelId: String
+        @Synchronized get() = if (modelFile != null) EMBEDDING_GEMMA_ID else BUNDLED_ID
+
     /** True when the current model formats text by task and role (EmbeddingGemma). */
     @get:Synchronized
     val usesDownloadedModel: Boolean get() = modelFile != null
@@ -81,5 +88,7 @@ class TextEmbedderEngine @Inject constructor(
     companion object {
         private const val TAG = "TextEmbedderEngine"
         private const val MODEL_ASSET = "universal_sentence_encoder.tflite"
+        const val BUNDLED_ID = "use-100-v1"
+        const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-int4-p1"
     }
 }

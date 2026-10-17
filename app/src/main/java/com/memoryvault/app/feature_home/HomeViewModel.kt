@@ -15,7 +15,11 @@ import javax.inject.Inject
 class HomeViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val aiModelManager: AiModelManager,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
+
+    /** True when the saved items could not be upgraded for this version and are being kept safe, untouched. */
+    val databaseProblem: Boolean get() = com.memoryvault.app.core.data.room.DatabaseSafety.lastFailure(context) != null
 
     val aiModelState = aiModelManager.state
     val aiModelSizeBytes: Long get() = aiModelManager.sizeBytes

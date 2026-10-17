@@ -42,6 +42,8 @@
     <string name="add_choose_file">Choose a photo or file</string>
     <string name="cd_upload">Upload</string>
     <string name="ai_banner_title">Get smart answers</string>
+    <string name="database_problem_title">Your saved items are safe</string>
+    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library.</string>
     <string name="ai_banner_offer">Download the on-device AI once (%1$s GB, Wi-Fi recommended). Search already works without it.</string>
     <string name="ai_downloading">Downloading… %1$d%%</string>
     <string name="splash_tagline">Your offline memory assistant</string>

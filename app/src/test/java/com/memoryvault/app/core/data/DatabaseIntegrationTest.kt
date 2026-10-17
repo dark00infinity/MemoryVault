@@ -48,7 +48,7 @@ class DatabaseIntegrationTest {
             .allowMainThreadQueries()
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
-                    db.execSQL(DatabaseModule.SOURCE_URI_UNIQUE_INDEX_SQL)
+                    db.execSQL(DatabaseModule.SOURCE_URI_TRIGGER_SQL)
                 }
             })
             .build()
@@ -166,9 +166,11 @@ class DatabaseIntegrationTest {
     fun `embedding bookkeeping`() = runTest {
         val dao = db.chunkDao()
         dao.insertChunks(listOf(chunk("c1", "f", "a"), chunk("c2", "f", "b", ByteArray(8))))
-        assertEquals(1, dao.countUnembedded())
-        dao.updateEmbedding("c1", ByteArray(8))
-        assertEquals(0, dao.countUnembedded())
+        assertEquals(2, dao.countNeedingEmbedding("m")) // c1 has no vector, c2's vector is from no known model
+        dao.updateEmbedding("c1", ByteArray(8), "m")
+        assertEquals(1, dao.countNeedingEmbedding("m"))
+        dao.updateEmbedding("c2", ByteArray(8), "m")
+        assertEquals(0, dao.countNeedingEmbedding("m"))
         assertEquals(2, dao.getChunksWithEmbeddings().size)
     }
 
@@ -318,5 +320,18 @@ class DatabaseIntegrationTest {
     fun `unicode text is stored and searched`() = runTest {
         db.memoryDao().insertMemory(memory("hindi.txt", text = "बिजली का बिल जमा करना है"))
         assertEquals(listOf("hindi.txt"), repo.searchMemories("बिजली").map { it.memoryItem.filename })
+    }
+
+    @Test
+    fun `vectors of another model are listed for rebuilding but stay in the database`() = runTest {
+        val dao = db.chunkDao()
+        dao.insertChunks(listOf(chunk("a", "f", "x"), chunk("b", "f", "y")))
+        dao.updateEmbedding("a", ByteArray(400) { 1 }, "old")
+        dao.updateEmbedding("b", ByteArray(3072) { 2 }, "new")
+        assertEquals(listOf("a"), dao.getNeedingEmbedding(10, "new").map { it.id })
+        assertEquals(1, dao.getEmbeddingRows(10, 0, "new").size)
+        assertEquals("b", dao.getEmbeddingRows(10, 0, "new").single().id)
+        assertEquals(1, dao.getEmbeddingRows(10, 0, "old").size)
+        assertEquals(400, dao.getChunksForFile("f").first { it.id == "a" }.embeddingBlob!!.size) // not erased
     }
 }

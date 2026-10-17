@@ -16,6 +16,7 @@ import com.memoryvault.app.ml.rag.Chunker
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.vector.VectorStore
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
@@ -57,6 +58,7 @@ class FileProcessingServiceTest {
         db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).allowMainThreadQueries().build()
         repo = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), vectors, storage)
         service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors)
+        every { embeddings.modelId } returns "test-model"
         coEvery { embeddings.embedBatch(any()) } coAnswers { firstArg<List<String>>().map { FloatArray(100) { 0.1f } } }
         coEvery { ocr.recognizeText(any<ByteArray>()) } returns ""
         coEvery { pdf.extract(any()) } returns ""
@@ -319,7 +321,7 @@ class FileProcessingServiceTest {
         val id = add(MemoryType.TEXT, "Document.".toByteArray())
         service.processFile(id)
         // The vector store is faked, so write a real blob the way VectorStore.insert would.
-        db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(400)) }
+        db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(400), "test-model") }
         val before = db.chunkDao().getChunksForFile(id).map { it.id }
         service.reindexIfNeeded()
         assertEquals(before, db.chunkDao().getChunksForFile(id).map { it.id })
@@ -330,7 +332,7 @@ class FileProcessingServiceTest {
         val id = add(MemoryType.TEXT, "Document.".toByteArray())
         service.processFile(id)
         // The vector store is faked, so chunks have no embedding blob, as after a model change.
-        assertTrue(db.chunkDao().countUnembedded() > 0)
+        assertTrue(db.chunkDao().countNeedingEmbedding("test-model") > 0)
         val before = db.chunkDao().getChunksForFile(id)
         service.reindexIfNeeded()
         // The text is not read or recognised again: the same chunks get new vectors.
@@ -342,7 +344,7 @@ class FileProcessingServiceTest {
     fun `reindex if needed does nothing when every chunk has a vector`() = runTest {
         val id = add(MemoryType.TEXT, "Document.".toByteArray())
         service.processFile(id)
-        db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(4)) }
+        db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(4), "test-model") }
         io.mockk.clearMocks(vectors, answers = false)
         service.reindexIfNeeded()
         coVerify(exactly = 0) { vectors.insert(any(), any(), any(), any()) }
@@ -353,6 +355,6 @@ class FileProcessingServiceTest {
         val id = add(MemoryType.TEXT, "Document.".toByteArray())
         service.processFile(id)
         service.reindexIfNeeded() // the fake store never saves a vector; this must still end
-        assertTrue(db.chunkDao().countUnembedded() > 0)
+        assertTrue(db.chunkDao().countNeedingEmbedding("test-model") > 0)
     }
 }
