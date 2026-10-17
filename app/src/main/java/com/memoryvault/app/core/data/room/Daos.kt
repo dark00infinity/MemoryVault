@@ -75,6 +75,10 @@ interface ChunkDao {
     @Query("DELETE FROM chunks")
     suspend fun deleteAllChunks()
 
+    /** Removes chunks whose saved item no longer exists, which a deletion racing background work can leave behind. Returns how many. */
+    @Query("DELETE FROM chunks WHERE fileId NOT IN (SELECT id FROM memories)")
+    suspend fun deleteOrphanChunks(): Int
+
     /** Number of chunks whose text matches a [LikePattern]. */
     @Query("SELECT COUNT(*) FROM chunks WHERE text LIKE :pattern ESCAPE '\\'")
     suspend fun countMatching(pattern: String): Int

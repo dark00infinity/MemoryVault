@@ -59,6 +59,16 @@ class FlatVectorIndex(val dimensions: Int, initialCapacity: Int = 256) {
         while (slot < size) {
             if (fileIds[slot] == fileId) removeSlot(slot) else slot++
         }
+        refreshCentreAfterRemoval()
+    }
+
+    /**
+     * The average was taken over the collection as it was. After deletions it no longer describes what
+     * is left: with too few vectors it is dropped, and once the collection has halved it is taken again.
+     */
+    private fun refreshCentreAfterRemoval() {
+        if (centre == null) return
+        if (size < MIN_VECTORS_FOR_CENTERING || size <= centreBasis / 2) recomputeCentre()
     }
 
     private fun removeSlot(slot: Int) {

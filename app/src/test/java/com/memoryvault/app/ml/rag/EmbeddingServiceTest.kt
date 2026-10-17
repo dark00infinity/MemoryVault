@@ -90,6 +90,7 @@ class EmbeddingServiceTest {
 
     @Test
     fun `embedBatch keeps order and size`() = runTest {
+        every { engine.modelId } returns "m"
         every { engine.embed("one") } returns FloatArray(100) { 1f }
         every { engine.embed("two") } returns FloatArray(100) { 2f }
         every { engine.embed("three") } returns null
@@ -111,6 +112,17 @@ class EmbeddingServiceTest {
         every { engine.embed(any()) } returns null
         // The vector store mixes both kinds, so their dimensions must agree (the bundled model is 100-d).
         assertEquals(100, service.embed("x").size)
+    }
+
+    @Test
+    fun `vectors from the real model carry its name and stand-ins carry a name of their own`() = runTest {
+        every { engine.modelId } returns "real-model-v1"
+        every { engine.embed("works") } returns FloatArray(8) { 1f }
+        every { engine.embed("fails") } returns null
+        val (good, stand) = service.embedLabelled(listOf("works", "fails"))
+        assertEquals("real-model-v1", good.modelId)
+        assertEquals(EmbeddingService.FALLBACK_MODEL_ID, stand.modelId)
+        assertTrue("the stand-in must never pass for the real model", stand.modelId != "real-model-v1")
     }
 
     @Test

@@ -37,23 +37,35 @@ class VectorStore @Inject constructor(
     private val lock = Mutex()
     private var index: FlatVectorIndex? = null
 
-    suspend fun insert(chunkId: String, fileId: String, @Suppress("UNUSED_PARAMETER") text: String, embedding: FloatArray) =
-        withContext(Dispatchers.IO) {
-            // Persist embedding to Room as a compact BLOB
-            chunkDao.updateEmbedding(chunkId, floatArrayToBytes(embedding), embeddingService.modelId)
-            // An index that exists is kept up to date in place; one that does not is built on demand.
-            lock.withLock {
-                val current = index ?: return@withLock
-                if (current.dimensions == embedding.size) current.add(chunkId, fileId, embedding) else index = null
-            }
+    /**
+     * Saves [embedding] for the chunk under the name of the model that made it ([model]; the model in
+     * use unless told otherwise). A vector from another model, such as the stand-in used when the
+     * embedder is unavailable, is saved but kept out of the index, and stays due for re-embedding.
+     */
+    suspend fun insert(
+        chunkId: String,
+        fileId: String,
+        @Suppress("UNUSED_PARAMETER") text: String,
+        embedding: FloatArray,
+        model: String = embeddingService.modelId,
+    ) = withContext(Dispatchers.IO) {
+        // Persist embedding to Room as a compact BLOB
+        chunkDao.updateEmbedding(chunkId, floatArrayToBytes(embedding), model)
+        if (model != embeddingService.modelId) return@withContext
+        // An index that exists is kept up to date in place; one that does not is built on demand.
+        lock.withLock {
+            val current = index ?: return@withLock
+            if (current.dimensions == embedding.size) current.add(chunkId, fileId, embedding) else index = null
         }
+    }
 
     suspend fun search(query: String, topK: Int = 10): List<VectorSearchResult> = withContext(Dispatchers.IO) {
         val queryEmbedding = embeddingService.embedQuery(query)
         val hits = lock.withLock { ensureIndex(queryEmbedding.size).search(queryEmbedding, topK) }
         if (hits.isEmpty()) return@withContext emptyList()
         val texts = chunkDao.getChunksByIds(hits.map { it.chunkId }).associate { it.id to it.text }
-        hits.map { VectorSearchResult(it.chunkId, it.fileId, texts[it.chunkId].orEmpty(), it.score) }
+        // A vector whose chunk has been deleted in the meantime is not a result.
+        hits.filter { it.chunkId in texts }.map { VectorSearchResult(it.chunkId, it.fileId, texts.getValue(it.chunkId), it.score) }
     }
 
     /**
@@ -76,6 +88,9 @@ class VectorStore @Inject constructor(
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
         lock.withLock { index = null }
     }
+
+    /** Forgets the index so the next search rebuilds it from what is saved. */
+    suspend fun invalidate() = deleteAll()
 
     suspend fun count(): Long = withContext(Dispatchers.IO) {
         lock.withLock { index?.size?.toLong() } ?: chunkDao.getChunksWithEmbeddingsCount(embeddingService.modelId).toLong()

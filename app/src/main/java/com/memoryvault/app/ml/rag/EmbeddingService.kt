@@ -25,6 +25,9 @@ interface EmbeddingProvider {
     suspend fun embedBatch(texts: List<String>): List<FloatArray>
 }
 
+/** A vector and the model that made it, so a stand-in vector is never recorded as the real model's. */
+class Embedded(val vector: FloatArray, val modelId: String)
+
 @Singleton
 class EmbeddingService @Inject constructor(
     private val textEmbedder: TextEmbedderEngine,
@@ -52,8 +55,19 @@ class EmbeddingService @Inject constructor(
         embedded.clone()
     }
 
-    override suspend fun embedBatch(texts: List<String>): List<FloatArray> = withContext(Dispatchers.Default) {
-        texts.map { text -> textEmbedder.embed(text) ?: hashEmbed(text, FALLBACK_DIMS) }
+    override suspend fun embedBatch(texts: List<String>): List<FloatArray> = embedLabelled(texts).map { it.vector }
+
+    /**
+     * Like [embedBatch], but each vector says which model made it. When the engine cannot produce
+     * one, a stand-in made from character trigrams is returned under [FALLBACK_MODEL_ID]: it keeps
+     * the pipeline running, but it is not comparable with real vectors, so it must never be saved
+     * under the real model's name (it would then be searched as if it were, and never re-embedded).
+     */
+    suspend fun embedLabelled(texts: List<String>): List<Embedded> = withContext(Dispatchers.Default) {
+        texts.map { text ->
+            val real = textEmbedder.embed(text)
+            if (real != null) Embedded(real, textEmbedder.modelId) else Embedded(hashEmbed(text, FALLBACK_DIMS), FALLBACK_MODEL_ID)
+        }
     }
 
     /**
@@ -77,6 +91,9 @@ class EmbeddingService @Inject constructor(
 
     companion object {
         private const val FALLBACK_DIMS = 100
+
+        /** Stored with vectors that did not come from a real model; always counts as needing an embedding. */
+        const val FALLBACK_MODEL_ID = "fallback-trigram-hash"
         private const val RECENT_QUERIES = 32
     }
 }

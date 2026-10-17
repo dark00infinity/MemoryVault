@@ -110,6 +110,37 @@ class FlatVectorIndexTest {
     }
 
     @Test
+    fun `after most items are removed the average is taken again from what is left`() {
+        val shared = FloatArray(dims) { 1f }
+        val all = (1..40).map { i -> unit(i.toLong()).let { v -> FloatArray(dims) { shared[it] * 0.8f + v[it] } } }
+        val index = FlatVectorIndex(dims)
+        all.forEachIndexed { i, v -> index.add("c$i", if (i < 28) "gone" else "kept", v) }
+        index.recomputeCentre()
+        index.removeFile("gone")
+        val kept = all.drop(28)
+        val query = FloatArray(dims) { shared[it] * 0.8f + unit(500)[it] }
+        val centre = average(kept)
+        for (hit in index.search(query, 12)) {
+            val expected = centredCosine(all[hit.chunkId.substring(1).toInt()], query, centre)
+            assertEquals("chunk ${hit.chunkId}", expected, hit.score, 0.03f)
+        }
+    }
+
+    @Test
+    fun `when too few items are left the old average is dropped and plain cosine is used`() {
+        val shared = FloatArray(dims) { 1f }
+        val all = (1..30).map { i -> unit(i.toLong()).let { v -> FloatArray(dims) { shared[it] * 0.8f + v[it] } } }
+        val index = FlatVectorIndex(dims)
+        all.forEachIndexed { i, v -> index.add("c$i", if (i < 25) "gone" else "kept", v) }
+        index.recomputeCentre()
+        index.removeFile("gone")
+        val query = unit(900)
+        for (hit in index.search(query, 5)) {
+            assertEquals("chunk ${hit.chunkId}", cosine(all[hit.chunkId.substring(1).toInt()], query), hit.score, 0.02f)
+        }
+    }
+
+    @Test
     fun `removing everything leaves a usable empty index`() {
         val index = FlatVectorIndex(dims)
         index.add("a", "f", unit(1))

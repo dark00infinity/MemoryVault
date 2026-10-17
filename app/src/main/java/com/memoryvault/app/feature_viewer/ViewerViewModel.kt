@@ -71,6 +71,7 @@ class ViewerViewModel @Inject constructor(
     fun deleteMemory(onDeleted: () -> Unit) {
         viewModelScope.launch {
             val memory = _uiState.value.memory ?: return@launch
+            FileProcessingWorker.cancel(workManager, memory.id)
             memoryRepository.deleteMemory(memory.id)
             onDeleted()
         }

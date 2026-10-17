@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.security.crypto.EncryptedFile
 import androidx.security.crypto.MasterKey
+import com.memoryvault.app.core.common.util.FileLimits
 import com.memoryvault.app.core.common.util.FileNames
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,7 +49,7 @@ class FileStorageRepositoryImpl @Inject constructor(
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 encryptedFile.openFileOutput().use { output ->
-                    input.copyTo(output)
+                    FileLimits.copyCapped(input, output)
                 }
             } ?: throw IllegalStateException("Cannot open URI: $uri")
         } catch (e: Exception) {

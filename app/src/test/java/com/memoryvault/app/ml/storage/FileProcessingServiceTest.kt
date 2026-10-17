@@ -13,6 +13,7 @@ import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.ml.ocr.OcrService
 import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.Chunker
+import com.memoryvault.app.ml.rag.Embedded
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.vector.VectorStore
 import io.mockk.coEvery
@@ -59,7 +60,7 @@ class FileProcessingServiceTest {
         repo = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), vectors, storage)
         service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors)
         every { embeddings.modelId } returns "test-model"
-        coEvery { embeddings.embedBatch(any()) } coAnswers { firstArg<List<String>>().map { FloatArray(100) { 0.1f } } }
+        coEvery { embeddings.embedLabelled(any()) } coAnswers { firstArg<List<String>>().map { Embedded(FloatArray(100) { 0.1f }, "test-model") } }
         coEvery { ocr.recognizeText(any<ByteArray>()) } returns ""
         coEvery { pdf.extract(any()) } returns ""
     }
@@ -100,7 +101,7 @@ class FileProcessingServiceTest {
         assertEquals("Aman is my friend from college.", m.extractedText)
         assertEquals(1, db.chunkDao().getChunksForFile(id).size)
         assertEquals(1, m.chunkIds.size)
-        coVerify(exactly = 1) { vectors.insert(any(), id, any(), any()) }
+        coVerify(exactly = 1) { vectors.insert(any(), id, any(), any(), any()) }
     }
 
     @Test
@@ -191,7 +192,7 @@ class FileProcessingServiceTest {
         service.processFile(id)
         val chunks = db.chunkDao().getChunksForFile(id)
         assertTrue(chunks.size > 1)
-        coVerify(exactly = chunks.size) { vectors.insert(any(), id, any(), any()) }
+        coVerify(exactly = chunks.size) { vectors.insert(any(), id, any(), any(), any()) }
     }
 
     @Test
@@ -236,7 +237,7 @@ class FileProcessingServiceTest {
 
     @Test
     fun `an embedding failure leaves no half indexed chunks behind`() = runTest {
-        coEvery { embeddings.embedBatch(any()) } throws IllegalStateException("embedder crashed")
+        coEvery { embeddings.embedLabelled(any()) } throws IllegalStateException("embedder crashed")
         val id = add(MemoryType.TEXT, "Some content to index.".toByteArray())
         service.processFile(id)
         assertEquals(MemoryStatus.ERROR, status(id).status)
@@ -246,7 +247,7 @@ class FileProcessingServiceTest {
 
     @Test
     fun `a failure while writing rolls the whole transaction back`() = runTest {
-        coEvery { vectors.insert(any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        coEvery { vectors.insert(any(), any(), any(), any(), any()) } throws IllegalStateException("disk full")
         val id = add(MemoryType.TEXT, "Some content to index.".toByteArray())
         service.processFile(id)
         assertEquals(MemoryStatus.ERROR, status(id).status)
@@ -306,9 +307,9 @@ class FileProcessingServiceTest {
         service.processFile(a)
         service.processFile(b)
         var calls = 0
-        coEvery { embeddings.embedBatch(any()) } coAnswers {
+        coEvery { embeddings.embedLabelled(any()) } coAnswers {
             if (++calls == 2) throw CancellationException("app killed")
-            firstArg<List<String>>().map { FloatArray(100) { 0.1f } }
+            firstArg<List<String>>().map { Embedded(FloatArray(100) { 0.1f }, "test-model") }
         }
         runCatching { service.reindexAll() }
         // Whatever happened to the memory being processed, the one never reached is untouched.
@@ -337,7 +338,7 @@ class FileProcessingServiceTest {
         service.reindexIfNeeded()
         // The text is not read or recognised again: the same chunks get new vectors.
         assertEquals(before.map { it.id }, db.chunkDao().getChunksForFile(id).map { it.id })
-        before.forEach { chunk -> coVerify(atLeast = 1) { vectors.insert(chunk.id, id, chunk.text, any()) } }
+        before.forEach { chunk -> coVerify(atLeast = 1) { vectors.insert(chunk.id, id, chunk.text, any(), any()) } }
     }
 
     @Test
@@ -347,7 +348,7 @@ class FileProcessingServiceTest {
         db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(4), "test-model") }
         io.mockk.clearMocks(vectors, answers = false)
         service.reindexIfNeeded()
-        coVerify(exactly = 0) { vectors.insert(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { vectors.insert(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -356,5 +357,38 @@ class FileProcessingServiceTest {
         service.processFile(id)
         service.reindexIfNeeded() // the fake store never saves a vector; this must still end
         assertTrue(db.chunkDao().countNeedingEmbedding("test-model") > 0)
+    }
+
+    @Test
+    fun `an item deleted while it is being processed leaves nothing behind`() = runTest {
+        val id = add(MemoryType.TEXT, "Content that is still being embedded.".toByteArray())
+        // The person deletes the item during the slow embedding step.
+        coEvery { embeddings.embedLabelled(any()) } coAnswers {
+            repo.deleteMemory(id)
+            firstArg<List<String>>().map { Embedded(FloatArray(100) { 0.1f }, "test-model") }
+        }
+        service.processFile(id)
+        assertEquals("no chunk for an item that no longer exists", 0, db.chunkDao().getChunkCount())
+        assertEquals(null, repo.getMemoryById(id))
+        coVerify(exactly = 0) { vectors.insert(any(), id, any(), any(), any()) }
+    }
+
+    @Test
+    fun `chunks whose item is gone are swept before re-embedding`() = runTest {
+        val kept = add(MemoryType.TEXT, "Kept document.".toByteArray())
+        service.processFile(kept)
+        db.chunkDao().insertChunks(listOf(com.memoryvault.app.core.data.room.ChunkEntity("orphan", "left behind", "deleted-item", 0)))
+        service.reindexIfNeeded()
+        assertTrue(db.chunkDao().getChunksForFile("deleted-item").isEmpty())
+        assertTrue(db.chunkDao().getChunksForFile(kept).isNotEmpty())
+        coVerify { vectors.invalidate() }
+    }
+
+    @Test
+    fun `a file of an unsearchable kind is not read into memory`() = runTest {
+        val id = add(MemoryType.OTHER, ByteArray(10) { 1 })
+        service.processFile(id)
+        coVerify(exactly = 0) { storage.readFile(any()) }
+        assertEquals(MemoryStatus.READY, status(id).status)
     }
 }

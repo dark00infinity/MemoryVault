@@ -64,7 +64,10 @@ class FileProcessingService @Inject constructor(
             // Read file bytes through the storage repository (handles EncryptedFile decryption).
             // A read failure is a real error (corrupt file, lost key); treating it as "empty"
             // would mark the item READY while it silently has nothing searchable in it.
-            val fileBytes = try {
+            val fileBytes = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.OTHER) {
+                // Nothing can be read from other kinds of file; do not load them into memory.
+                ByteArray(0)
+            } else try {
                 fileStorageRepository.readFile(memory.localPath)
             } catch (e: CancellationException) {
                 throw e
@@ -103,7 +106,7 @@ class FileProcessingService @Inject constructor(
             // flying); it is only part of what is embedded, the stored chunk text stays as written.
             val label = TitleLabel.of(memory.title.ifBlank { memory.filename })
             val embeddings = if (chunks.isNotEmpty()) {
-                embeddingService.embedBatch(chunks.map { if (label.isEmpty()) it.text else "$label. ${it.text}" })
+                embeddingService.embedLabelled(chunks.map { if (label.isEmpty()) it.text else "$label. ${it.text}" })
             } else {
                 emptyList()
             }
@@ -114,11 +117,16 @@ class FileProcessingService @Inject constructor(
             // Chunks, embeddings, and the READY status must land together — a crash
             // partway through used to leave chunks/embeddings committed with the
             // memory still stuck in PROCESSING (or vice versa).
+            //
+            // The item may have been deleted while the text was being read and embedded. The check
+            // is made inside the transaction, which writers take one at a time, so a deletion
+            // either completed before it (and nothing is written) or waits until after.
             database.withTransaction {
+                if (memoryRepository.getMemoryById(memoryId) == null) return@withTransaction
                 if (chunks.isNotEmpty()) {
                     chunkDao.insertChunks(chunks.map { it.toEntity() })
                     chunks.zip(embeddings).forEach { (chunk, embedding) ->
-                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding)
+                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding.vector, embedding.modelId)
                     }
                 }
                 memoryRepository.updateMemory(
@@ -155,6 +163,8 @@ class FileProcessingService @Inject constructor(
      * recognition), so it is quick and an interrupted run simply continues next time.
      */
     suspend fun reindexIfNeeded() = withContext(Dispatchers.IO) {
+        // Text left behind by an item deleted while it was being processed is not searchable content.
+        if (chunkDao.deleteOrphanChunks() > 0) vectorStore.invalidate()
         val titles = HashMap<String, String>()
         // A chunk is tried once per run, so a vector that cannot be saved cannot loop this forever.
         val tried = HashSet<String>()
@@ -168,9 +178,9 @@ class FileProcessingService @Inject constructor(
                 }
                 if (label.isEmpty()) chunk.text else "$label. ${chunk.text}"
             }
-            val embeddings = embeddingService.embedBatch(labelled)
+            val embeddings = embeddingService.embedLabelled(labelled)
             batch.zip(embeddings).forEach { (chunk, embedding) ->
-                vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding)
+                vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding.vector, embedding.modelId)
             }
         }
     }

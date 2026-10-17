@@ -41,6 +41,11 @@ class FileProcessingWorker @AssistedInject constructor(
         // AddNoteViewModel.save()) cancels any still-running processFile() for that id
         // instead of racing it — the in-flight run's stale in-memory MemoryItem snapshot
         // would otherwise overwrite whatever the newer run just wrote.
+        /** Stops processing of an item that is being deleted, so it does not write results for something that no longer exists. */
+        fun cancel(workManager: WorkManager, memoryId: String) {
+            workManager.cancelUniqueWork("file_processing_$memoryId")
+        }
+
         fun enqueue(workManager: WorkManager, memoryId: String) {
             val request = OneTimeWorkRequestBuilder<FileProcessingWorker>()
                 .setInputData(workDataOf(KEY_MEMORY_ID to memoryId))

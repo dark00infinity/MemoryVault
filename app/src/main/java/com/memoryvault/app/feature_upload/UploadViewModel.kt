@@ -3,6 +3,7 @@ package com.memoryvault.app.feature_upload
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.memoryvault.app.core.common.error.UserFacingException
 import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryStatus
@@ -61,7 +62,7 @@ class UploadViewModel @Inject constructor(
                 _uiState.value = UploadUiState(uploadedMemoryId = memoryId)
 
             } catch (e: Exception) {
-                _uiState.value = UploadUiState(error = UserMessage.UPLOAD_FAILED)
+                _uiState.value = UploadUiState(error = (e as? UserFacingException)?.kind ?: UserMessage.UPLOAD_FAILED)
             }
         }
     }

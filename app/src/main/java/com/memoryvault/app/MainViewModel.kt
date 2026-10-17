@@ -7,6 +7,7 @@ import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
@@ -18,6 +19,10 @@ class MainViewModel @Inject constructor(
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
 
-    val biometricEnabled: StateFlow<Boolean> = settingsDataStore.biometricEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** Null until the setting has been read: the screen shows nothing in that moment instead of opening the vault. */
+    val biometricEnabled: StateFlow<Boolean?> = settingsDataStore.biometricEnabled
+        .map<Boolean, Boolean?> { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val lock = AppLock()
 }

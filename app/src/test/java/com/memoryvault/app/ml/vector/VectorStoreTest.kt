@@ -112,6 +112,17 @@ class VectorStoreTest {
     }
 
     @Test
+    fun `a vector from another model is saved under that name and kept out of the index`() = runTest {
+        val real = unit(1)
+        load(listOf(entity("a", "f", "one", real)))
+        coEvery { embeddings.embedQuery("q") } returns real
+        assertEquals(listOf("a"), store.search("q").map { it.chunkId }) // builds the index
+        store.insert("b", "f", "two", real, "fallback-trigram-hash")
+        assertEquals("saved with its own name, so it is still due for re-embedding", "fallback-trigram-hash", rows.first { it.id == "b" }.embeddingModel)
+        assertEquals("and never searched as if it were the real model's", listOf("a"), store.search("q").map { it.chunkId })
+    }
+
+    @Test
     fun `fewer chunks than topK returns them all`() = runTest {
         load(listOf(
             entity("a", "f", "one", unit(1)), entity("b", "f", "two", unit(2)),

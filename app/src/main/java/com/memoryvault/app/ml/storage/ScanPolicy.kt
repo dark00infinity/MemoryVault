@@ -1,5 +1,6 @@
 package com.memoryvault.app.ml.storage
 
+import com.memoryvault.app.core.common.util.FileLimits
 import com.memoryvault.app.core.domain.model.MemoryType
 
 /**
@@ -9,7 +10,7 @@ import com.memoryvault.app.core.domain.model.MemoryType
  */
 object ScanPolicy {
 
-    const val MAX_FILE_BYTES = 25L * 1024 * 1024
+    const val MAX_FILE_BYTES = FileLimits.MAX_FILE_BYTES
 
     fun shouldIngest(mimeType: String?, sizeBytes: Long): Boolean {
         if (sizeBytes <= 0 || sizeBytes > MAX_FILE_BYTES) return false

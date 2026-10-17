@@ -3,6 +3,7 @@ package com.memoryvault.app
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Arrangement
@@ -19,17 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -52,6 +48,18 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
+
+    private val mainViewModel: MainViewModel by viewModels()
+
+    override fun onStart() {
+        super.onStart()
+        mainViewModel.lock.onReturned()
+    }
+
+    override fun onStop() {
+        mainViewModel.lock.onLeftApp()
+        super.onStop()
+    }
 
     private fun canUseBiometrics(): Boolean {
         val manager = BiometricManager.from(this)
@@ -83,21 +91,28 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         FolderScanWorker.enqueueNow(WorkManager.getInstance(this))
         setContent {
-            val mainViewModel: MainViewModel = hiltViewModel()
             val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            val biometricEnabled by mainViewModel.biometricEnabled.collectAsStateWithLifecycle(initialValue = false)
+            val biometricEnabled by mainViewModel.biometricEnabled.collectAsStateWithLifecycle()
+            val isUnlocked by mainViewModel.lock.unlocked.collectAsStateWithLifecycle()
+            // With the lock switched off the vault counts as open, so switching it on while using the
+            // app does not lock the person out at once.
+            LaunchedEffect(biometricEnabled, isUnlocked) {
+                if (biometricEnabled == false && !isUnlocked) mainViewModel.lock.unlock()
+            }
             // No biometric hardware/enrollment ever means "treat as unlocked" — otherwise
             // a user who enables this then removes their fingerprint would be locked out
             // of their own vault with no way back in.
-            var isUnlocked by rememberSaveable { mutableStateOf(false) }
-            val requiresUnlock = biometricEnabled && canUseBiometrics() && !isUnlocked
+            val requiresUnlock = biometricEnabled == true && canUseBiometrics() && !isUnlocked
 
             MemoryVaultTheme(themeMode = themeMode) {
-                if (requiresUnlock) {
+                if (biometricEnabled == null) {
+                    // The setting is still being read: show nothing rather than the vault.
+                    Box(modifier = Modifier.fillMaxSize())
+                } else if (requiresUnlock) {
                     LaunchedEffect(Unit) {
-                        showBiometricPrompt(onSuccess = { isUnlocked = true })
+                        showBiometricPrompt(onSuccess = { mainViewModel.lock.unlock() })
                     }
-                    BiometricLockScreen(onUnlockClick = { showBiometricPrompt(onSuccess = { isUnlocked = true }) })
+                    BiometricLockScreen(onUnlockClick = { showBiometricPrompt(onSuccess = { mainViewModel.lock.unlock() }) })
                 } else {
                 val navController = rememberNavController()
                 NavHost(
