@@ -12,6 +12,7 @@ import com.memoryvault.app.ml.rag.RetrievalPipeline
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,12 @@ class SearchViewModel @Inject constructor(
     private var answerJob: Job? = null
     private var warmedUp = false
 
+    /**
+     * How long typing must pause before a search runs. Each search embeds the text, about a second
+     * of CPU on a phone, so searching on every keystroke would queue up work that is thrown away.
+     */
+    internal var searchDelayMs = SEARCH_PAUSE_MS
+
     fun onQueryChange(query: String) {
         answerJob?.cancel()
         _uiState.value = _uiState.value.copy(
@@ -71,6 +78,7 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSearching = true)
+            if (searchDelayMs > 0) delay(searchDelayMs)
             try {
                 val results = searchMemoriesUseCase(query)
                 _uiState.value = _uiState.value.copy(results = results, isSearching = false)
@@ -139,5 +147,9 @@ class SearchViewModel @Inject constructor(
             answerSources = emptyList(),
             answerError = null,
         )
+    }
+
+    private companion object {
+        const val SEARCH_PAUSE_MS = 350L
     }
 }

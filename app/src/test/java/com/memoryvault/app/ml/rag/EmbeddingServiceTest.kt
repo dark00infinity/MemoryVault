@@ -119,4 +119,36 @@ class EmbeddingServiceTest {
         val b = service.hashEmbed("completely different words", 100)
         assertTrue(a.indices.any { abs(a[it] - b[it]) > 1e-6f })
     }
+
+    @Test
+    fun `a question embedded twice costs one engine call`() = runTest {
+        val vector = FloatArray(4) { it + 1f }
+        every { engine.embed("when is my bill due", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) } returns vector
+        val first = service.embedQuery("when is my bill due")
+        val second = service.embedQuery("when is my bill due")
+        assertArrayEquals(first, second, 0f)
+        verify(exactly = 1) { engine.embed("when is my bill due", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) }
+    }
+
+    @Test
+    fun `changing the returned vector does not change the remembered one`() = runTest {
+        every { engine.embed("q", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) } returns floatArrayOf(1f, 2f)
+        service.embedQuery("q")[0] = 99f
+        assertEquals(1f, service.embedQuery("q")[0], 0f)
+    }
+
+    @Test
+    fun `a failed embedding is not remembered`() = runTest {
+        every { engine.embed("q", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) } returnsMany listOf(null, floatArrayOf(5f, 6f))
+        assertEquals(100, service.embedQuery("q").size) // the fallback while the engine is unavailable
+        assertEquals(2, service.embedQuery("q").size) // asked again, the working engine answers
+    }
+
+    @Test
+    fun `only the most recent questions are remembered`() = runTest {
+        every { engine.embed(any(), com.memoryvault.app.ml.embedding.EmbedRole.QUERY) } returns floatArrayOf(1f)
+        repeat(40) { service.embedQuery("question $it") }
+        service.embedQuery("question 0") // pushed out by now
+        verify(exactly = 2) { engine.embed("question 0", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) }
+    }
 }

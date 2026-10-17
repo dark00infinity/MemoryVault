@@ -31,8 +31,20 @@ class EmbeddingService @Inject constructor(
         textEmbedder.embed(text) ?: hashEmbed(text, FALLBACK_DIMS)
     }
 
+    /**
+     * The last few question embeddings are kept: a question typed into the search box is embedded
+     * once for the live results and again when it is asked, and each costs about a second of CPU.
+     */
+    private val recentQueries = object : LinkedHashMap<String, FloatArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > RECENT_QUERIES
+    }
+
     override suspend fun embedQuery(text: String): FloatArray = withContext(Dispatchers.Default) {
-        textEmbedder.embed(text, EmbedRole.QUERY) ?: hashEmbed(text, FALLBACK_DIMS)
+        synchronized(recentQueries) { recentQueries[text] }?.let { return@withContext it.clone() }
+        val embedded = textEmbedder.embed(text, EmbedRole.QUERY)
+        if (embedded == null) return@withContext hashEmbed(text, FALLBACK_DIMS)
+        synchronized(recentQueries) { recentQueries[text] = embedded }
+        embedded.clone()
     }
 
     override suspend fun embedBatch(texts: List<String>): List<FloatArray> = withContext(Dispatchers.Default) {
@@ -60,5 +72,6 @@ class EmbeddingService @Inject constructor(
 
     companion object {
         private const val FALLBACK_DIMS = 100
+        private const val RECENT_QUERIES = 32
     }
 }
