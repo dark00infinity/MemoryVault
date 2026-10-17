@@ -9,6 +9,13 @@ import com.memoryvault.app.core.common.text.WordTokenizer
  */
 interface QueryExpander {
     suspend fun expand(question: String): List<String>
+
+    /**
+     * Whether a question about a period of time asks only for the list of what was saved then
+     * ("what did I save last week"), as opposed to something specific ("which movie did I watch
+     * last week"). Without a model there is no way to tell, and a list is the safe reading.
+     */
+    suspend fun asksOnlyForList(question: String): Boolean = true
 }
 
 /** Used where no language model is available. */

@@ -48,6 +48,24 @@ class ListingAnswerTest {
         for (name in listOf("a.txt", "b.png", "c.pdf")) assertTrue(text, text.contains(name))
     }
 
+    private suspend fun unmatched(vararg names: String): String =
+        service.generateStream(
+            AnswerRequest("unused", "which movie did I watch", listing = SavedListing(names.toList(), day, contentNotFound = true)),
+        ).toList().joinToString("")
+
+    @Test
+    fun `a list offered for a question that matched nothing says so and still names every item`() = runTest {
+        val text = unmatched("a.txt", "b.png")
+        assertTrue(text, text.contains("couldn't find"))
+        assertTrue(text, text.contains("a.txt") && text.contains("b.png") && text.contains("2"))
+    }
+
+    @Test
+    fun `a single item is named in the same way`() = runTest {
+        val text = unmatched("only.txt")
+        assertTrue(text, text.contains("couldn't find") && text.contains("only.txt"))
+    }
+
     @Test
     fun `the model is never loaded for a listing`() = runTest {
         answer("a.txt")

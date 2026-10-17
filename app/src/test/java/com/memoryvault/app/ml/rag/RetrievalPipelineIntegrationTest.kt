@@ -35,8 +35,14 @@ class RetrievalPipelineIntegrationTest {
     private val vectors = mockk<VectorStore>()
     private lateinit var pipeline: RetrievalPipeline
     private var expansion: List<String> = emptyList()
+    private var onlyAsksForList = true
+    private var listIntentAsked = 0
     private val expander = object : QueryExpander {
         override suspend fun expand(question: String): List<String> = expansion
+        override suspend fun asksOnlyForList(question: String): Boolean {
+            listIntentAsked++
+            return onlyAsksForList
+        }
     }
 
     private val now = System.currentTimeMillis()
@@ -508,6 +514,35 @@ class RetrievalPipelineIntegrationTest {
         memory("a", "a.txt", captured = now)
         chunk("ca", "a", "electricity bill amount")
         assertEquals(null, pipeline.retrieve("electricity bill saved today").listing)
+    }
+
+    @Test
+    fun `a question about something specific in a period shows the list with a note that nothing matched`() = runTest {
+        memory("m1", "a.txt", captured = now)
+        chunk("c1", "m1", "Hotel booking")
+        onlyAsksForList = false
+        val listing = pipeline.retrieve("which movie did I watch today").listing!!
+        assertEquals(listOf("a.txt"), listing.filenames)
+        assertTrue(listing.contentNotFound)
+    }
+
+    @Test
+    fun `a question that only asks what was saved is a plain listing`() = runTest {
+        memory("m1", "a.txt", captured = now)
+        chunk("c1", "m1", "Hotel booking")
+        onlyAsksForList = true
+        val listing = pipeline.retrieve("what did I save today").listing!!
+        assertFalse(listing.contentNotFound)
+    }
+
+    @Test
+    fun `the model is not asked when the question has matches or nothing but a date`() = runTest {
+        memory("m1", "a.txt", captured = now)
+        chunk("c1", "m1", "Electricity bill due")
+        listIntentAsked = 0
+        pipeline.retrieve("electricity bill saved today") // content found: normal question
+        pipeline.retrieve("today") // only a date
+        assertEquals(0, listIntentAsked)
     }
 
     @Test

@@ -79,7 +79,7 @@ class EnglishQualityTest {
                 text.append(it)
             }
             val t2 = System.currentTimeMillis()
-            say("TIMING|${question.trim()}|promptChars=${retrieval.augmentedPrompt.length}|retrieve=${t1 - t0}ms|firstWord=${if (firstWord < 0) -1 else firstWord - t1}ms|total=${t2 - t1}ms|answerChars=${text.length}")
+            say("TIMING|${question.trim()}|promptChars=${retrieval.augmentedPrompt.length}|retrieve=${t1 - t0}ms|firstWord=${if (firstWord < 0) -1 else firstWord - t1}ms|total=${t2 - t1}ms|answerChars=${text.length}|${text.toString().replace('\n', ' ').take(260)}")
         }
     }
 

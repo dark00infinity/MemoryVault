@@ -54,6 +54,29 @@ class LlmService @Inject constructor(
     // stopGeneration() deliberately does NOT take this lock so it can interrupt a running call.
     private val engineMutex = Mutex()
 
+    /**
+     * Tells "what did I save last week" (the list is the answer) from "which movie did I watch
+     * last week" (it is not). Only asked for questions about a period that matched nothing by
+     * content, and only when the model is already loaded, so it never delays a plain list.
+     */
+    override suspend fun asksOnlyForList(question: String): Boolean {
+        if (!isLoaded) return true
+        val prompt = "Decide what kind of question this is.\n" +
+            "LIST: it asks which items were saved, uploaded or added in a period of time, and a list of items answers it.\n" +
+            "OTHER: it asks about something specific, such as a topic, a person, an amount, a colour or a kind of content.\n" +
+            "Examples:\n" +
+            "\"what did I add on Monday\" is LIST\n" +
+            "\"which song did I listen to last week\" is OTHER\n" +
+            "\"anything saved last month\" is LIST\n" +
+            "\"who did I call on Tuesday\" is OTHER\n" +
+            "\"show what I uploaded two days ago\" is LIST\n" +
+            "\"which restaurant did I visit last month\" is OTHER\n" +
+            "\"how much was the receipt I saved on Friday\" is OTHER\n" +
+            "Question: \"${question.trim()}\" is"
+        val reply = complete(prompt, LIST_INTENT_TOKENS) ?: return true
+        return !reply.trim().startsWith("OTHER", ignoreCase = true)
+    }
+
     // The runtime follows the model file: ".litertlm" runs on LiteRT-LM (GPU or CPU), ".gguf" on llama.cpp.
     private val liteRt: LiteRtGenerator by lazy { LiteRtGenerator(context) }
     private val llama: LlamaCppGenerator by lazy { LlamaCppGenerator(context) }
@@ -113,10 +136,13 @@ class LlmService @Inject constructor(
     private fun listingText(listing: SavedListing): String {
         val period = PlatformFormats.period(context, listing.range)
         val names = listing.filenames
-        return if (names.size == 1) {
-            context.getString(R.string.answer_saved_one, period, names.first())
-        } else {
-            context.getString(R.string.answer_saved_many, period, names.size, names.joinToString(", "))
+        return when {
+            listing.contentNotFound && names.size == 1 ->
+                context.getString(R.string.answer_saved_unmatched_one, period, names.first())
+            listing.contentNotFound ->
+                context.getString(R.string.answer_saved_unmatched_many, period, names.size, names.joinToString(", "))
+            names.size == 1 -> context.getString(R.string.answer_saved_one, period, names.first())
+            else -> context.getString(R.string.answer_saved_many, period, names.size, names.joinToString(", "))
         }
     }
 
@@ -237,6 +263,7 @@ class LlmService @Inject constructor(
         const val TAG = "LlmService"
         const val ANSWER_TOKENS = 1024
         const val EXPANSION_TOKENS = 48
+        const val LIST_INTENT_TOKENS = 3
         const val SYSTEM_PROMPT =
             "You are MemoryVault, a private memory assistant."
     }

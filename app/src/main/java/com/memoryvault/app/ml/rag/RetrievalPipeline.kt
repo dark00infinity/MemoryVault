@@ -134,8 +134,11 @@ class RetrievalPipeline @Inject constructor(
         val noEvidence = mention != null && inRangeMemories.isEmpty() && keywordHits.isEmpty()
         // A date and nothing else to look for ("what did I upload today") is a list the database
         // can give exactly; the support chunks from other days would only be noise.
+        // A question about a specific thing that matches nothing saved ("which movie did I watch
+        // last week") also lands here; the list is then shown with a message saying so.
         val listing = if (mention != null && inRangeMemories.isNotEmpty() && keywordHits.isEmpty()) {
-            SavedListing(inRangeMemories.map { it.filename }, mention.range)
+            val onlyAsksForList = contentWords.isEmpty() || expander.asksOnlyForList(question)
+            SavedListing(inRangeMemories.map { it.filename }, mention.range, contentNotFound = !onlyAsksForList)
         } else {
             null
         }

@@ -83,7 +83,16 @@ enum class ModelKind { LLM }
  * The answer to "what did I save on that day": the names of the items saved in [range]. It is
  * a fact read from the database, so it is shown directly instead of asking the language model.
  */
-data class SavedListing(val filenames: List<String>, val range: LongRange)
+data class SavedListing(
+    val filenames: List<String>,
+    val range: LongRange,
+    /**
+     * True when the question named something specific (a topic, a kind of content) that matches
+     * nothing saved: the list is then offered as the nearest thing the app can show, with a
+     * message saying so, not as the answer.
+     */
+    val contentNotFound: Boolean = false,
+)
 
 data class RetrievalResult(
     val chunks: List<Chunk>,
