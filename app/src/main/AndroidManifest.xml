@@ -19,6 +19,10 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         tools:targetApi="31">
+        <!-- Lets a GPU-accelerated engine find the phone's OpenCL driver (used by the speed benchmark). -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
 
         <activity
             android:name=".MainActivity"

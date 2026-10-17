@@ -62,6 +62,27 @@ class EnglishQualityTest {
         assertTrue("retrieval found only $inTopFive of $total", inTopFive >= total * 0.95)
     }
 
+    /** Times retrieval, time to the first word, and the whole answer for -e explain "q1|q2|...". */
+    @Test
+    fun timingBreakdown() = runBlocking {
+        val questions = InstrumentationRegistry.getArguments().getString("explain")?.split('|')
+        assumeTrue(questions != null && harness.modelAvailable)
+        harness.llm.ensureModelLoaded()
+        for (question in questions!!) {
+            val t0 = System.currentTimeMillis()
+            val retrieval = harness.pipeline.retrieve(question.trim())
+            val t1 = System.currentTimeMillis()
+            var firstWord = -1L
+            val text = StringBuilder()
+            harness.llm.generateStream(com.memoryvault.app.ml.rag.AnswerRequest(retrieval.augmentedPrompt, question.trim(), retrieval.chunks, retrieval.listing)).collect {
+                if (firstWord < 0) firstWord = System.currentTimeMillis()
+                text.append(it)
+            }
+            val t2 = System.currentTimeMillis()
+            say("TIMING|${question.trim()}|promptChars=${retrieval.augmentedPrompt.length}|retrieve=${t1 - t0}ms|firstWord=${if (firstWord < 0) -1 else firstWord - t1}ms|total=${t2 - t1}ms|answerChars=${text.length}")
+        }
+    }
+
     /** Shows how each search signal ranks one question, for tuning: pass -e explain "your question". */
     @Test
     fun explainOneQuestion() = runBlocking {

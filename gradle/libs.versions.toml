@@ -18,6 +18,7 @@ mlkitTextRecognition = "16.0.1"
 documentfile = "1.0.1"
 
 mediapipeTasks = "1.1.0"
+litertlm = "0.16.0"
 securityCrypto = "1.1.0-alpha06"
 biometric = "1.2.0-alpha05"
 coroutines = "1.9.0"
@@ -64,6 +65,7 @@ mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition"
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 
 mediapipe-tasks-text = { group = "com.google.mediapipe", name = "tasks-text", version.ref = "mediapipeTasks" }
+litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 
 androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }

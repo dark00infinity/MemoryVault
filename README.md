@@ -106,6 +106,16 @@ Search quality changes after those experiments (same emulator, same two question
 
 After that result the prompt was changed to include one refusal example ("a related item is not an answer"). Re-running the locked set's refusal groups afterwards (no longer a clean test, since the change was made after seeing those failures): near-misses 29 of 41 (was 24), never-saved 18 of 20 (was 19, one sampling difference). On the two design sets the change gave held-out near-misses 8 of 10 (was 7) and left the first set's not-saved, yes/no and lookup groups at 100%.
 
+Speed on a real phone (Samsung Galaxy S24, Exynos 2400, 8 GB), one question with a retrieved-text prompt of about 1,500 to 2,000 characters:
+
+| Runtime | Time to first word | Whole answer |
+|---|---|---|
+| llama.cpp, CPU (current engine) | 25 to 53 s | 25 to 53 s |
+| LiteRT-LM, CPU | 3.0 s | 3.8 s |
+| LiteRT-LM, GPU | 0.9 s | 1.8 s (first start: 13.9 s to load, 2.6 s afterwards) |
+
+Same Gemma 4 E2B weights; the speed difference is the runtime. LiteRT-LM 0.17 and later are built with Kotlin 2.4, which this project's Kotlin 2.3 and Hilt cannot read (0.16.0 builds), and its Flow-based streaming call needs a newer kotlinx.coroutines than the project uses (the callback form works). Answer quality with LiteRT-LM has not been measured yet.
+
 
 ### Design notes
 
