@@ -162,6 +162,7 @@ class RetrievalPipeline @Inject constructor(
             augmentedPrompt = promptBuilder.buildPrompt(question, chunks, memories, dateNote),
             listing = listing,
             highlightWords = highlightWords,
+            dateNote = dateNote,
         )
     }
 

@@ -102,6 +102,8 @@ data class RetrievalResult(
     val listing: SavedListing? = null,
     /** The question's words that were used to find the chunks; the screen marks them in the excerpts. */
     val highlightWords: List<String> = emptyList(),
+    /** A fact about the period the question names (which items were saved then, or that none were); null when there is no date. */
+    val dateNote: String? = null,
 )
 
 data class SearchResult(

@@ -83,7 +83,7 @@ object ExtractiveAnswerer {
     fun bestSentence(question: String, chunks: List<Chunk>): String? {
         val questionWords = WordTokenizer.words(question).map { it.text }.distinct()
         if (questionWords.isEmpty()) return null
-        val sentences = chunks.flatMap { splitSentences(it.text) }
+        val sentences = chunks.flatMap { SentenceSplitter.split(it.text) }
         if (sentences.isEmpty()) return null
 
         val wordSets = sentences.map { sentence -> WordTokenizer.words(sentence).map { it.text }.toSet() }
@@ -106,23 +106,5 @@ object ExtractiveAnswerer {
             }
         }
         return best.takeIf { bestCoverage >= MIN_COVERAGE }
-    }
-
-    /** Sentences of [text]; line breaks also end a sentence, as in recognised or tabular text. */
-    private fun splitSentences(text: String): List<String> {
-        val result = ArrayList<String>()
-        for (line in text.lineSequence()) {
-            val iterator = BreakIterator.getSentenceInstance(Locale.ROOT)
-            iterator.setText(line)
-            var start = iterator.first()
-            var end = iterator.next()
-            while (end != BreakIterator.DONE) {
-                val sentence = line.substring(start, end).trim()
-                if (sentence.any { Character.isLetterOrDigit(it) }) result.add(sentence)
-                start = end
-                end = iterator.next()
-            }
-        }
-        return result
     }
 }

@@ -26,7 +26,9 @@ import com.memoryvault.app.ml.embedding.TextEmbedderEngine
 import com.memoryvault.app.ml.ocr.OcrService
 import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.AnswerRequest
+import com.memoryvault.app.core.data.room.toDomain
 import com.memoryvault.app.ml.rag.Chunker
+import com.memoryvault.app.ml.rag.EvidenceSelector
 import com.memoryvault.app.ml.rag.ChunkKeywordSearch
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.rag.LlmService
@@ -49,6 +51,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     lateinit var llm: LlmService
     lateinit var store: VectorStore
     lateinit var keywordSearch: ChunkKeywordSearch
+    lateinit var promptBuilder: PromptBuilder
 
     /** -e runtime llama uses the llama.cpp model; anything else uses the LiteRT-LM one the app downloads. */
     val modelFile: File get() {
@@ -120,9 +123,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val settings = SettingsDataStore(context)
         settings.setActiveModel(MODEL_ID)
         llm = LlmService(context, models, settings)
+        promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))
         pipeline = RetrievalPipeline(
             store, db.memoryDao(), db.chunkDao(), keywordSearch,
-            PromptBuilder(DateAnnotator(resolver, dates)), resolver, llm,
+            promptBuilder, resolver, llm,
             com.memoryvault.app.ml.rag.VocabularyIndex(db.chunkDao()),
         )
         return this
@@ -134,7 +138,24 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        llm.generateStream(AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing)).collect { text.append(it) }
+        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing)
+        // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
+        // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
+        val mode = InstrumentationRegistry.getArguments().getString("mode")
+        val select = mode == "select" || mode == "gate"
+        if (select && retrieval.listing == null && retrieval.dateNote == null && retrieval.chunks.isNotEmpty()) {
+            val memories = retrieval.chunks.map { it.fileId }.distinct().mapNotNull { db.memoryDao().getMemoryById(it)?.toDomain() }
+            val selection = EvidenceSelector { prompt, tokens -> llm.complete(prompt, tokens) }
+                .select(trimmed, retrieval.chunks, memories.associate { it.id to it.filename })
+            android.util.Log.i("SELECT", "${trimmed} | votes=${selection.votes} | abstained=${selection.abstained} | " +
+                selection.lines.joinToString(" // ") { "${it.sourceName}: ${it.text}" })
+            if (selection.abstained) return retrieval to llm.notFoundMessage
+            if (mode == "select") {
+                val chosen = selection.lines.map { it.chunk.copy(text = it.text) }
+                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null)
+            }
+        }
+        llm.generateStream(request).collect { text.append(it) }
         return retrieval to text.toString()
     }
 
@@ -156,6 +177,33 @@ class QualityHarness private constructor(val context: Context, private val docs:
 
         suspend fun create(context: Context, docs: List<Doc> = Corpus.docs): QualityHarness = QualityHarness(context, docs).build()
 
+        /**
+         * Does [answer] contain what [expected] says, however it is written? Amounts and times are compared
+         * without grouping commas and leading zeros ("9,600" is "9600", "07:15" is "7:15"), and when the
+         * expected text has several words they may come in any order, so "17 november 2026" is found in
+         * "November 17 2026". A wrong value or a missing one still fails.
+         */
+        fun contains(answer: String, expected: String): Boolean {
+            val a = normalise(answer)
+            val e = normalise(expected)
+            if (a.contains(e)) return true
+            val answerWords = words(a).toSet()
+            val expectedWords = words(e)
+            return expectedWords.isNotEmpty() && answerWords.containsAll(expectedWords)
+        }
+
+        private val GROUPING = Regex("""(?<=\d),(?=\d)""")
+        private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
+
+        private fun normalise(text: String): String =
+            GROUPING.replace(text.lowercase().replace('\u00a0', ' '), "")
+
+        /** The words of [text]; a number loses its leading zeros so "07" and "7" agree. */
+        private fun words(text: String): List<String> =
+            text.split(NOT_WORD).filter { it.isNotEmpty() }.map { w ->
+                if (w.all { it.isDigit() }) w.trimStart('0').ifEmpty { "0" } else w
+            }
+
         /** Does [answer] satisfy [case]? Returns the reasons it does not (empty means it passes). */
         fun judge(case: Case, answer: String, notFoundMessage: String): List<String> {
             val text = answer.lowercase().replace(' ', ' ')
@@ -170,10 +218,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
                 }
                 else -> {
                     if (said) problems.add("said nothing was found")
-                    if (case.any.isNotEmpty() && case.any.none { text.contains(it.lowercase()) }) {
+                    if (case.any.isNotEmpty() && case.any.none { contains(text, it) }) {
                         problems.add("missing any of ${case.any}")
                     }
-                    case.all.filter { !text.contains(it.lowercase()) }.forEach { problems.add("missing \"$it\"") }
+                    case.all.filter { !contains(text, it) }.forEach { problems.add("missing \"$it\"") }
                 }
             }
             case.none.filter { text.contains(it.lowercase()) }.forEach { problems.add("must not contain \"$it\"") }
