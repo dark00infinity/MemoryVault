@@ -38,7 +38,8 @@ class RetrievalPipeline @Inject constructor(
     private val vocabulary: VocabularyIndex,
 ) {
 
-    suspend fun retrieve(question: String): RetrievalResult = withContext(Dispatchers.Default) {
+    suspend fun retrieve(asked: String): RetrievalResult = withContext(Dispatchers.Default) {
+        val question = QueryNormalizer.normalize(asked)
         val now = System.currentTimeMillis()
         val mention = dateResolver.resolve(question, now)
 

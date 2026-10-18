@@ -20,13 +20,7 @@ class ChunkKeywordSearch @Inject constructor(
 ) {
 
     /** [strong] is true when at least one rare, telling word of the question was found in the text. */
-    data class Result(
-        val chunks: List<ChunkEntity>,
-        val keywords: List<WeightedWord>,
-        val strong: Boolean = false,
-        /** For each item that matched, the best total weight of question words found in one of its chunks. */
-        val itemScores: Map<String, Double> = emptyMap(),
-    )
+    data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>, val strong: Boolean = false)
 
     suspend fun search(words: List<String>): Result {
         val candidates = words.distinct().take(MAX_QUESTION_WORDS)
@@ -56,9 +50,7 @@ class ChunkKeywordSearch @Inject constructor(
             .filter { it.value >= best * MIN_SHARE_OF_BEST }
             .sortedByDescending { it.value }
             .mapNotNull { byId[it.key] }
-        val itemScores = HashMap<String, Double>()
-        for ((id, score) in scores) byId[id]?.let { itemScores.merge(it.fileId, score, ::maxOf) }
-        return Result(ranked, keywords, strong = keywords.any { KeywordWeighting.isTelling(it, total) }, itemScores = itemScores)
+        return Result(ranked, keywords, strong = keywords.any { KeywordWeighting.isTelling(it, total) })
     }
 
     private suspend fun addLabelMatches(

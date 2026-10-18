@@ -48,7 +48,7 @@ class FactExtractionSpikeTest {
     }
 
     @Test
-    fun spike() = runBlocking {
+    fun spike() = runBlocking<Unit> {
         assumeTrue("model not downloaded on this device", harness.modelAvailable)
         harness.llm.ensureModelLoaded()
         val withExample = InstrumentationRegistry.getArguments().getString("prompt") == "example"

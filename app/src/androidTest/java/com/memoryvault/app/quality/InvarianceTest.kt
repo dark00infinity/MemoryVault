@@ -58,7 +58,7 @@ class InvarianceTest {
     }
 
     @Test
-    fun retrievalHoldsUnderChangesToTheQuestion() = runBlocking {
+    fun retrievalHoldsUnderChangesToTheQuestion() = runBlocking<Unit> {
         val gold = cases().filter { it.docs.isNotEmpty() }
         val baseline = gold.associateWith { rank(base, it, it.question) }
         val answered = gold.filter { baseline.getValue(it) >= 0 }
@@ -81,7 +81,7 @@ class InvarianceTest {
     }
 
     @Test
-    fun retrievalHoldsWhenTheVaultIsThreeTimesFuller() = runBlocking {
+    fun retrievalHoldsWhenTheVaultIsThreeTimesFuller() = runBlocking<Unit> {
         val gold = cases().filter { it.docs.isNotEmpty() }
         var answered = 0
         var kept = 0
@@ -103,7 +103,7 @@ class InvarianceTest {
 
     /** Answers: right as asked, still right after the change. Needs the model. */
     @Test
-    fun answersHoldUnderChanges() = runBlocking {
+    fun answersHoldUnderChanges() = runBlocking<Unit> {
         assumeTrue("model not downloaded on this device", base.modelAvailable)
         val limit = InstrumentationRegistry.getArguments().getString("limit")?.toIntOrNull() ?: 40
         val pool = cases().filter { it.docs.isNotEmpty() && it.category != "date" && it.category != "reasoning" }.take(limit)
@@ -132,7 +132,7 @@ class InvarianceTest {
 
     /** Questions the vault cannot answer must still be refused when it is fuller. Needs the model. */
     @Test
-    fun refusalsHoldWhenTheVaultIsFuller() = runBlocking {
+    fun refusalsHoldWhenTheVaultIsFuller() = runBlocking<Unit> {
         assumeTrue("model not downloaded on this device", base.modelAvailable)
         val pool = cases().filter { it.notFound }
         var refusedBefore = 0

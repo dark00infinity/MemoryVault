@@ -138,6 +138,27 @@ These are not a controlled comparison: the prompt gained a refusal example and t
 
 
 
+### Robustness checks (18 October 2026)
+
+Robustness is measured directly with `InvarianceTest`: the same question is changed in a way that should not change the answer, and a question counts as lost when it was found as asked and is not afterwards. On the 71 first-set questions with a known item (all 71 found in the top five as asked, 68 ranked first), with EmbeddingGemma search on the Galaxy S24:
+
+| Change to the question | Still in the top five, before the fixes | after |
+|---|---|---|
+| One typo (two letters swapped) | 65 of 71 | 69 of 71 |
+| Two typos | 62 of 71 | 65 of 71 |
+| Typed in capitals with "???" | 70 of 71 | 71 of 71 |
+| Wrapped in chatter ("hey so I was wondering...") | 68 of 71 | 69 of 71 |
+| Vault three times fuller (120 more look-alike items) | not measured | 70 of 71 |
+
+The fixes were two: a word with two neighbouring letters swapped is corrected from five letters (it used to be six, and swaps were not handled at all), and a question typed in capitals is lower-cased and repeated punctuation collapsed before it is searched. The "before" column is the same run with both fixes switched off. The chatter row has no typos or capitals, so its one-question difference shows the run-to-run noise at this size; read every row to within one or two questions. An earlier run that accidentally used the bundled search model instead of EmbeddingGemma showed the capitals problem much larger (37 of 64 ranked first); it is not used in the table.
+
+Model answers are also checked after they are written: every number, amount, date or reference in an answer must occur in the text the model was given, otherwise the app shows the matching sentence from the saved text instead (`AnswerVerifier`). It compares digits, so it works in any language, and treats "9,600" and "9600" as the same. It cannot tell a right value taken from the wrong field, or a wrong value that also occurs elsewhere in the text. On the first set (83 answers) the result was 77 correct (92%); the check rejected one correct answer in an earlier run (a missing thousands comma, now handled) and none after. The answers that still fail are model judgement: two refusals of answerable questions (insurance policy number, internet login), one role mix-up ("who owns testing" answered "you"), and two answers that were right but not in the form the test expects.
+
+Two ideas from the research were tried and not kept:
+
+- **Ambiguity detection** (tell the user when several items could answer the question). Using how the question's words spread over items, it called 7 of 168 locked-set questions ambiguous although one item answers each, and it also fired on questions that should say "not found" (it was matching weak words, and "rent" inside "parents"). It missed the real case it was built for. Removed.
+- **Fact cards** (the model writes "label: value" pairs for each item at indexing time, kept only when the value occurs word for word in the source). On the first set it produced 116 cards, 88 passed the guard (75%), and an expected value was recovered for 51 of 54 questions (94%, a lenient test). But it took 3.7 seconds per chunk (the bar was 2), the model often wrote label and value on separate lines, and nothing here measured whether kept cards were right. Not shipped; it would need constrained output to be reliable.
+
 ### Design notes
 
 - No hand-written word lists or regular expressions decide meaning. Which words of a question matter is learned from your own stored text (rare words count more). Dates come from the phone's locale data: relative phrases ("yesterday", "last friday", "3 days ago") from ICU, month names and numeric date order from `java.time`, in every language set on the phone plus English. Dates, sizes and "x minutes ago" are formatted by the platform.

@@ -29,6 +29,14 @@ class AnswerVerifierTest {
     }
 
     @Test
+    fun `the same amount written with or without grouping commas is accepted`() {
+        assertTrue(supported("The premium is Rs 14200."))
+        assertTrue(AnswerVerifier.isSupported("You paid 9600 rupees.", "Total 9,600 rupees."))
+        assertTrue(AnswerVerifier.isSupported("The deposit is Rs 1,00,000.", "Deposit Rs 100000."))
+        assertFalse(AnswerVerifier.isSupported("You paid 9,060 rupees.", "Total 9,600 rupees."))
+    }
+
+    @Test
     fun `an invented or altered value is rejected`() {
         assertEquals(listOf("HDFC-7787"), AnswerVerifier.unsupportedValues("Your policy number is HDFC-7787.", context))
         assertFalse(supported("The premium is Rs 14,250."))

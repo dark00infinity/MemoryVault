@@ -17,11 +17,12 @@ object AnswerVerifier {
 
     /** The exact-valued parts of [answer] that [context] does not support; empty when all are supported. */
     fun unsupportedValues(answer: String, context: String): List<String> {
-        val contextText = context.lowercase()
+        // "9,600" and "9600" are the same amount, and so are "1,00,000" and "100000".
+        val contextText = ungrouped(context).lowercase()
         // The digit groups of each value in the context, built only if some value needs them.
         var contextValues: List<Set<String>>? = null
         val unsupported = ArrayList<String>()
-        for (value in exactValues(answer)) {
+        for (value in exactValues(ungrouped(answer))) {
             if (contextText.contains(value.lowercase())) continue
             val values = contextValues ?: exactValues(contextText).map { digitGroups(it) }.also { contextValues = it }
             val needed = digitGroups(value)
@@ -32,6 +33,11 @@ object AnswerVerifier {
         }
         return unsupported
     }
+
+    private val GROUP_SEPARATOR = Regex("""(?<=\d),(?=\d)""")
+
+    /** [text] with the commas that group digits removed. */
+    private fun ungrouped(text: String): String = GROUP_SEPARATOR.replace(text, "")
 
     /** True when every exact value in [answer] is supported by [context]. */
     fun isSupported(answer: String, context: String): Boolean = unsupportedValues(answer, context).isEmpty()

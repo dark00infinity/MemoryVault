@@ -19,7 +19,9 @@ import javax.inject.Singleton
  * search engines require, and the most frequent one wins. Words under six letters and anything
  * containing a digit are left alone, because one edit changes their meaning too often ("plane" is
  * not a typo of "plan", "5521" is not "5522"). Tested on a held-out set, correcting short words
- * did more harm than good.
+ * did more harm than good. The exception is two neighbouring letters swapped ("htoel", "phoen"),
+ * the commonest typing slip: it is corrected from five letters, since a swap that turns an unknown
+ * word into a saved word is rarely a coincidence.
  *
  * The lookup uses the "symmetric delete" idea: every saved word is stored under each spelling
  * with one letter removed, so a mistyped word finds its neighbours by removing one letter itself,
@@ -40,7 +42,9 @@ class SpellCorrector(frequencies: Map<String, Int>) {
 
     /** The saved word [word] was probably meant to be, or null when it should be left as typed. */
     fun correction(word: String): String? {
-        if (word.length < MIN_TYPED_LENGTH || word in frequencies || word.any { it.isDigit() }) return null
+        if (word.length < MIN_SWAPPED_LENGTH || word in frequencies || word.any { it.isDigit() }) return null
+        swapped(word)?.let { return it }
+        if (word.length < MIN_TYPED_LENGTH) return null
         val candidates = HashSet<String>()
         byDeletion[word]?.let { candidates.addAll(it) }
         for (variant in deletions(word)) byDeletion[variant]?.let { candidates.addAll(it) }
@@ -50,12 +54,29 @@ class SpellCorrector(frequencies: Map<String, Int>) {
             .firstOrNull()
     }
 
+    /** The most frequent saved word that is [word] with two neighbouring letters swapped. */
+    private fun swapped(word: String): String? {
+        var best: String? = null
+        for (i in 0 until word.length - 1) {
+            if (word[i] == word[i + 1]) continue
+            val chars = word.toCharArray()
+            val t = chars[i]; chars[i] = chars[i + 1]; chars[i + 1] = t
+            val candidate = String(chars)
+            if (candidate[0] != word[0] || candidate !in frequencies) continue
+            if (best == null || frequencies.getValue(candidate) > frequencies.getValue(best)) best = candidate
+        }
+        return best
+    }
+
     private fun deletions(word: String): List<String> =
         word.indices.map { word.removeRange(it, it + 1) }
 
     companion object {
         /** Shorter typed words are never changed: many real words are one edit from another ("plane", "plan"). */
         const val MIN_TYPED_LENGTH = 6
+
+        /** A word with two neighbouring letters swapped is corrected from this length. */
+        const val MIN_SWAPPED_LENGTH = 5
 
         /** Saved words shorter than this are not offered as corrections. */
         const val MIN_INDEXED_LENGTH = 5

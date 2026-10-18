@@ -87,7 +87,7 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchMemories(query: String): List<SearchResult> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
+        val trimmed = com.memoryvault.app.ml.rag.QueryNormalizer.normalize(query)
         if (trimmed.isEmpty()) return@withContext emptyList()
         val keywordResults = keywordMatches(trimmed)
         val semanticResults = vectorStore.search(trimmed, topK = 20)

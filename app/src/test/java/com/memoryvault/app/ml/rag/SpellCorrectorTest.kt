@@ -39,6 +39,29 @@ class SpellCorrectorTest {
     }
 
     @Test
+    fun `swapped neighbours are fixed from five letters`() {
+        val vocab = SpellCorrector(mapOf("hotel" to 4, "phone" to 3, "flight" to 5, "bills" to 2))
+        assertEquals("hotel", vocab.correction("htoel"))
+        assertEquals("phone", vocab.correction("phoen"))
+        assertEquals("flight", vocab.correction("fligth"))
+        assertEquals("bills", vocab.correction("blils"))
+    }
+
+    @Test
+    fun `a five letter word that is one deletion away but not a swap is left alone`() {
+        val vocab = SpellCorrector(mapOf("hotel" to 4, "happen" to 2))
+        assertNull(vocab.correction("hotl"))
+        assertNull(vocab.correction("hapen"))
+    }
+
+    @Test
+    fun `a swapped word is not changed when the swap is not a saved word`() {
+        val vocab = SpellCorrector(mapOf("hotel" to 4))
+        assertNull(vocab.correction("hlote"))
+        assertNull(vocab.correction("htoes"))
+    }
+
+    @Test
     fun `a word that is saved is never changed`() {
         assertNull(corrector.correction("passport"))
         assertNull(corrector.correction("renewal"))
