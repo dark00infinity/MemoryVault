@@ -100,29 +100,41 @@ class LlmService @Inject constructor(
         }
         ensureModelLoaded()
         if (isLoaded) {
+            // The whole answer is read before any of it is shown, so that the values in it can be
+            // checked against the text the model was given. Answers are short and most of the wait
+            // is the model reading the context, so the difference to streaming is small.
             val detector = NoAnswerDetector()
+            val answer = StringBuilder()
             engineMutex.withLock {
                 generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
                     if (stopRequested) return@collect
-                    val shown = detector.accept(token)
-                    if (shown.isNotEmpty()) emit(sanitizer.clean(shown))
+                    answer.append(detector.accept(token))
                 }
             }
-            val rest = detector.finish()
-            if (detector.matched) {
-                emit(notFoundMessage)
-            } else if (rest.isNotEmpty() && !stopRequested) {
-                emit(sanitizer.clean(rest))
+            answer.append(detector.finish())
+            when {
+                detector.matched -> emit(notFoundMessage)
+                stopRequested -> if (answer.isNotEmpty()) emit(sanitizer.clean(answer.toString()))
+                else -> {
+                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), request.prompt)
+                    if (unsupported.isEmpty()) {
+                        typed(answer.toString(), sanitizer)
+                    } else {
+                        // A value the saved text does not contain: do not show the answer, show what the text says.
+                        Log.w(TAG, "Answer rejected, values not in the context: $unsupported")
+                        typed(extractiveAnswer(request), sanitizer)
+                    }
+                }
             }
         } else {
-            val sentence = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
-            val answer = if (sentence == null) {
-                notFoundMessage
-            } else {
-                context.getString(R.string.answer_from_saved_items, sentence)
-            }
-            typed(answer, sanitizer)
+            typed(extractiveAnswer(request), sanitizer)
         }
+    }
+
+    /** The sentence of the retrieved text that best covers the question, or the not-found message. */
+    private fun extractiveAnswer(request: AnswerRequest): String {
+        val sentence = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
+        return if (sentence == null) notFoundMessage else context.getString(R.string.answer_from_saved_items, sentence)
     }
 
     /** Word by word, for a typing effect. */

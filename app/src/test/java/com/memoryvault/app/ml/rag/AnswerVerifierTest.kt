@@ -1,0 +1,102 @@
+package com.memoryvault.app.ml.rag
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AnswerVerifierTest {
+
+    private val context = """
+        Question: what is my insurance policy number
+        [1] (Source: insurance_policy.txt, saved 8 Sep 2026)
+        Health insurance policy HDFC-7788. Annual premium Rs 14,200 is due on 6 December 2026 (in 50 days). Covers Deepak and family.
+        [2] (Source: flight.txt, saved 11 Oct 2026)
+        Indigo flight 6E-512 Delhi to Mumbai, seat 14A, departs 07:15 on 2026-11-16. PNR XJ7K2P.
+        [3] (Source: electricity.txt)
+        Amount due Rs 1,284.50. Account number 4821 7733.
+    """.trimIndent()
+
+    private fun supported(answer: String) = AnswerVerifier.isSupported(answer, context)
+
+    @Test
+    fun `values copied from the text are supported`() {
+        assertTrue(supported("Your health insurance policy number is HDFC-7788."))
+        assertTrue(supported("The premium is Rs 14,200."))
+        assertTrue(supported("Your amount due is Rs 1,284.50."))
+        assertTrue(supported("You are on seat 14A of flight 6E-512, and your PNR is XJ7K2P."))
+        assertTrue(supported("Your account number is 4821 7733."))
+    }
+
+    @Test
+    fun `an invented or altered value is rejected`() {
+        assertEquals(listOf("HDFC-7787"), AnswerVerifier.unsupportedValues("Your policy number is HDFC-7787.", context))
+        assertFalse(supported("The premium is Rs 14,250."))
+        assertFalse("two digits swapped", supported("Your amount due is Rs 1,248.50."))
+        assertFalse(supported("Your PNR is XJ7K2Q9."))
+    }
+
+    @Test
+    fun `a sum or other value that was never saved is rejected`() {
+        assertFalse(supported("You pay Rs 15,484.50 in total."))
+    }
+
+    @Test
+    fun `a date written another way is accepted when its numbers are in the text`() {
+        assertTrue(supported("Your flight leaves at 7:15 on 16 November 2026."))
+        assertTrue(supported("The premium is due on 6 December 2026, in 50 days."))
+    }
+
+    @Test
+    fun `a wrong time is rejected even when its numbers appear elsewhere in the text`() {
+        assertFalse(supported("Your flight leaves at 08:15."))
+    }
+
+    @Test
+    fun `a single wrong number that appears somewhere else in the text is a known blind spot`() {
+        // 7 is in the text (as the hour of 07:15), so "7 December" passes. Catching it needs the
+        // value tied to its label, which is what extracted facts are for.
+        assertTrue(supported("The premium is due on 7 December 2026."))
+    }
+
+    @Test
+    fun `text with no values passes whatever it says`() {
+        assertTrue(supported("You have a flight from Delhi to Mumbai."))
+        assertTrue(supported(""))
+    }
+
+    @Test
+    fun `sentence punctuation around a value is not part of it`() {
+        assertTrue(supported("It is HDFC-7788."))
+        assertTrue(supported("(Rs 14,200)"))
+        assertTrue(supported("Policy: HDFC-7788, premium: Rs 14,200."))
+    }
+
+    @Test
+    fun `list numbering is not a value`() {
+        assertTrue(supported("1. Health insurance HDFC-7788\n2. Flight 6E-512\n3) Electricity bill"))
+    }
+
+    @Test
+    fun `values in other scripts are checked the same way`() {
+        val hindi = "बीमा पॉलिसी संख्या HDFC-7788 है। प्रीमियम ₹14,200 है।"
+        assertTrue(AnswerVerifier.isSupported("आपकी पॉलिसी HDFC-7788 है।", hindi))
+        assertFalse(AnswerVerifier.isSupported("आपकी पॉलिसी HDFC-7799 है।", hindi))
+    }
+
+    @Test
+    fun `an answer is judged against exactly what the model was given`() {
+        assertFalse(AnswerVerifier.isSupported("Your policy is HDFC-7788.", "Car insurance with ICICI Lombard, policy IL-55120."))
+    }
+
+    @Test
+    fun `leading zeros do not matter`() {
+        assertTrue(AnswerVerifier.isSupported("It starts at 7:05.", "Starts at 07:05."))
+    }
+
+    @Test
+    fun `digit groups are compared as whole numbers`() {
+        // "28" is not found just because "2" and "8" are.
+        assertFalse(AnswerVerifier.isSupported("Due in 28 days.", "Due in 2 days, on the 8th."))
+    }
+}
