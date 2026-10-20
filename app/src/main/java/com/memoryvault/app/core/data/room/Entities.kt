@@ -1,6 +1,7 @@
 package com.memoryvault.app.core.data.room
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -43,6 +44,26 @@ data class ChunkEntity(
 
 
 
+
+/**
+ * A calendar day written in a chunk's text ("due 28 October 2026"), as local midnight in milliseconds, so a question about
+ * a period ("which bills are due this week") can find the chunks whose own dates fall in it. A chunk that has been read and
+ * holds no date has one row with [NO_DATE]. Rows go with their chunk.
+ */
+@Entity(
+    tableName = "chunk_dates",
+    primaryKeys = ["chunkId", "day"],
+    foreignKeys = [ForeignKey(entity = ChunkEntity::class, parentColumns = ["id"], childColumns = ["chunkId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["day"])],
+)
+data class ChunkDateEntity(
+    val chunkId: String,
+    val day: Long,
+) {
+    companion object {
+        const val NO_DATE = -1L
+    }
+}
 
 @Entity(tableName = "models")
 data class ModelEntity(

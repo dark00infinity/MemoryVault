@@ -80,8 +80,8 @@ class DateResolver(
                 phrase.spec
             } else {
                 val count = numberOf(words[at + phrase.countSlot].text) ?: continue
-                val unit = (phrase.spec as RelativeSpec.Counted).unit
-                RelativeSpec.Offset(unit, -count)
+                val counted = phrase.spec as RelativeSpec.Counted
+                RelativeSpec.Offset(counted.unit, if (counted.future) count else -count)
             }
             bestLength = length
             best = Mention(rangeFor(spec, nowMillis), at, at + length - 1)
@@ -128,6 +128,10 @@ class DateResolver(
                 CalendarUnit.YEAR -> span(startOfYear(now).apply { add(Calendar.YEAR, spec.amount) }, Calendar.YEAR)
             }
             is RelativeSpec.Counted -> error("a counted phrase needs its number first")
+            is RelativeSpec.NextWeekday -> {
+                val daysAhead = ((spec.dayOfWeek - now.get(Calendar.DAY_OF_WEEK) + 6) % 7) + 1 // 1..7, never today
+                span(startOfDay(now).apply { add(Calendar.DAY_OF_YEAR, daysAhead) }, Calendar.DAY_OF_YEAR)
+            }
             is RelativeSpec.LastWeekday -> {
                 val daysAgo = ((now.get(Calendar.DAY_OF_WEEK) - spec.dayOfWeek + 6) % 7) + 1 // 1..7, never today
                 span(startOfDay(now).apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }, Calendar.DAY_OF_YEAR)

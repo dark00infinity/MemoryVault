@@ -34,6 +34,7 @@ import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.rag.LlmService
 import com.memoryvault.app.ml.rag.PromptBuilder
 import com.memoryvault.app.ml.rag.RetrievalPipeline
+import com.memoryvault.app.ml.storage.ChunkDateIndexer
 import com.memoryvault.app.ml.storage.FileProcessingService
 import com.memoryvault.app.ml.vector.VectorStore
 import kotlinx.coroutines.flow.Flow
@@ -79,6 +80,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val service = FileProcessingService(
             context, db, repository, storage, db.chunkDao(), ocr, PdfTextExtractor(context, ocr),
             Chunker(), embeddings, store,
+            ChunkDateIndexer(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), db.chunkDao()),
         )
 
         val dir = File(context.cacheDir, "quality").apply { deleteRecursively(); mkdirs() }
@@ -129,6 +131,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
             promptBuilder, resolver, llm,
             com.memoryvault.app.ml.rag.VocabularyIndex(db.chunkDao()),
         )
+        // -e top 5 measures the earlier five-chunk prompt.
+        InstrumentationRegistry.getArguments().getString("top")?.toIntOrNull()?.let { pipeline.topChunks = it }
+        // -e dates off measures the app without the dates written inside the items.
+        pipeline.datesInItems = InstrumentationRegistry.getArguments().getString("dates") != "off"
         return this
     }
 

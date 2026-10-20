@@ -38,10 +38,26 @@ class RetrievalPipeline @Inject constructor(
     private val vocabulary: VocabularyIndex,
 ) {
 
+    /** How many chunks go into the prompt for a question that names no date (set to five to measure the earlier behaviour). */
+    @Volatile
+    var topChunks: Int = FINAL_TOP_N
+
+    /** Whether a period in a question is also looked up in the items' own dates (on in the app; off only to measure what it adds). */
+    @Volatile
+    var datesInItems: Boolean = true
+
     suspend fun retrieve(asked: String): RetrievalResult = withContext(Dispatchers.Default) {
         val question = QueryNormalizer.normalize(asked)
         val now = System.currentTimeMillis()
-        val mention = dateResolver.resolve(question, now)
+        val resolved = dateResolver.resolve(question, now)
+        // With dates inside the items switched off (to measure the earlier behaviour) a future phrase is ignored, as it used to be.
+        val mention = resolved?.takeUnless { !datesInItems && reachOf(it.range, now) == Reach.FUTURE }
+        // A date in the past says when something was saved ("what did I add last week"); one in the future ("tomorrow",
+        // "next week") says when something falls due or happens, which is written in the items' own text. The present is
+        // both: "today" can mean saved today or due today.
+        val reach = mention?.let { reachOf(it.range, now) }
+        val savedSemantics = mention != null && reach != Reach.FUTURE
+        val contentSemantics = datesInItems && mention != null && reach != Reach.PAST
 
         // A word that is in none of the saved text and one typo away from a word that is gets
         // replaced by it ("passprt" becomes "passport"). The words that name the date are left alone.
@@ -77,12 +93,19 @@ class RetrievalPipeline @Inject constructor(
         val expandedDense = if (expansion.isEmpty()) emptyList() else vectorStore.search(expansion.joinToString(" "), topK = DENSE_CANDIDATES)
         val expandedKeyword = if (expansion.isEmpty()) emptyList() else keywordSearch.search(expansion).chunks
 
-        val inRangeMemories = mention?.let {
+        val inRangeMemories = mention?.takeIf { savedSemantics }?.let {
             memoryDao.getMemoriesCapturedBetween(it.range.first, it.range.last + 1, DATE_MEMORIES)
         }.orEmpty()
         val inRangeChunks = inRangeMemories
             .flatMap { chunkDao.getChunksForFile(it.id) }
             .associate { it.id to it.toDomain() }
+        // The chunks whose own text has a date in the period.
+        val contentIds = mention?.takeIf { contentSemantics }?.let {
+            chunkDao.getChunkIdsWithDateBetween(it.range.first, it.range.last, CONTENT_DATED_CHUNKS)
+        }.orEmpty()
+        val contentChunks = chunkDao.getChunksByIds(contentIds).associate { it.id to it.toDomain() }
+        // Everything the date points at, whichever way it points.
+        val dateFocus = inRangeChunks + contentChunks
 
         val fused = RankFusion.fuse(
             rankings = listOfNotNull(
@@ -93,8 +116,9 @@ class RetrievalPipeline @Inject constructor(
                 expandedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
                 // Lets items from the mentioned day surface even when nothing else matched them.
                 inRangeChunks.keys.toList().takeIf { it.isNotEmpty() },
+                contentIds.takeIf { it.isNotEmpty() },
             ),
-            boostedIds = inRangeChunks.keys,
+            boostedIds = dateFocus.keys,
         )
 
         // Prompt processing dominates answer latency, so cap both the chunk count and the
@@ -103,36 +127,46 @@ class RetrievalPipeline @Inject constructor(
         // a couple of the best matches from other days. More than that is filler, and a small
         // model reading filler can answer from it ("saved 12 Aug" is not "12 days ago").
         val inOrder = fused.map { it.first }
-        val rankedIds = if (inRangeChunks.isEmpty()) {
+        val rankedIds = if (dateFocus.isEmpty()) {
             inOrder
         } else {
-            val fromThatDay = inOrder.filter { it in inRangeChunks }
-            val elsewhere = inOrder.filter { it !in inRangeChunks }.take(MAX_OTHER_CHUNKS_WITH_DATE)
-            fromThatDay + inRangeChunks.keys.filter { it !in fromThatDay.toSet() } + elsewhere
+            val fromThatDay = inOrder.filter { it in dateFocus }
+            // Asked what falls in a coming period, items dated elsewhere would only invite a wrong answer.
+            val supportCount = if (reach == Reach.FUTURE && contentChunks.isNotEmpty()) 0 else MAX_OTHER_CHUNKS_WITH_DATE
+            val elsewhere = inOrder.filter { it !in dateFocus }.take(supportCount)
+            fromThatDay + dateFocus.keys.filter { it !in fromThatDay.toSet() } + elsewhere
         }
-        val others = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N * 2).filter { it !in inRangeChunks })
+        val others = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N_WITH_DATE * 2).filter { it !in dateFocus })
             .associate { it.id to it.toDomain() }
         val selected = ContextSelector.select(
             rankedIds = rankedIds,
-            candidates = others + inRangeChunks,
-            maxChunks = FINAL_TOP_N,
+            candidates = others + dateFocus,
+            maxChunks = if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
             charBudget = CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
             perFileCap = if (mention != null) 2 else null,
         )
 
+        val datedItems = contentChunks.values.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.filename }
         val dateNote = mention?.let {
-            if (inRangeMemories.isNotEmpty()) {
-                promptBuilder.savedItemsNote(inRangeMemories.map { memory -> memory.filename })
-            } else {
-                promptBuilder.nothingSavedNote(it.range)
-            }
+            listOfNotNull(
+                if (!savedSemantics) null
+                else if (inRangeMemories.isNotEmpty()) promptBuilder.savedItemsNote(inRangeMemories.map { memory -> memory.filename })
+                else promptBuilder.nothingSavedNote(it.range),
+                if (!contentSemantics) null
+                else if (datedItems.isNotEmpty()) promptBuilder.datedItemsNote(datedItems)
+                else promptBuilder.nothingDatedNote(it.range),
+            ).joinToString(" ")
         }
 
         // A pure date question with nothing saved then has no real sources: the nearest chunks
         // are only filler. They are left out of the prompt (the model would answer from them) and
         // out of the source list (it would suggest they hold the answer).
-        val noEvidence = mention != null && inRangeMemories.isEmpty() && keywordHits.isEmpty()
+        // A coming period in which no item has a date, asked about in general terms ("what is due next week"), has nothing to
+        // show. When the question names something specific ("my rent next month"), the item is still shown, since the
+        // period may not be about the item's own date.
+        val nothingInThatPeriod = reach == Reach.FUTURE && contentChunks.isEmpty() && !keywordResult.strong
+        val noEvidence = mention != null && inRangeMemories.isEmpty() && contentChunks.isEmpty() && (keywordHits.isEmpty() || nothingInThatPeriod)
         // A date and nothing else to look for ("what did I upload today") is a list the database
         // can give exactly; the support chunks from other days would only be noise.
         // A question about a specific thing that matches nothing saved ("which movie did I watch
@@ -166,6 +200,23 @@ class RetrievalPipeline @Inject constructor(
         )
     }
 
+    private enum class Reach { PAST, PRESENT, FUTURE }
+
+    /** Whether the period lies wholly before today, wholly after it, or includes it. */
+    private fun reachOf(range: LongRange, nowMillis: Long): Reach {
+        val today = java.util.Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val startOfToday = today.timeInMillis
+        val endOfToday = (today.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, 1) }.timeInMillis - 1
+        return when {
+            range.last < startOfToday -> Reach.PAST
+            range.first > endOfToday -> Reach.FUTURE
+            else -> Reach.PRESENT
+        }
+    }
+
     /** [question] with each corrected word swapped in at its position, the rest untouched. */
     private fun applyCorrections(question: String, words: List<com.memoryvault.app.core.common.text.Word>, fixed: List<String?>): String {
         val out = StringBuilder()
@@ -184,8 +235,11 @@ class RetrievalPipeline @Inject constructor(
 
     private companion object {
         const val DENSE_CANDIDATES = 20
+        // Three chunks scored better than five on the PC (+7 of 386) but worse on the phone (-5 of 386), so five stay.
         const val FINAL_TOP_N = 5
+        const val FINAL_TOP_N_WITH_DATE = 5
         const val DATE_MEMORIES = 10
+        const val CONTENT_DATED_CHUNKS = 12
         const val CONTEXT_CHAR_BUDGET = 4000
         const val MAX_OTHER_CHUNKS_WITH_DATE = 2
     }

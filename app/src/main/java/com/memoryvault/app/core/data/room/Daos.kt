@@ -69,6 +69,17 @@ interface ChunkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChunks(chunks: List<ChunkEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDates(rows: List<ChunkDateEntity>)
+
+    /** The chunks with a date from [from] to [to] (both included), the earliest date first. */
+    @Query("SELECT chunkId FROM chunk_dates WHERE day >= :from AND day <= :to GROUP BY chunkId ORDER BY MIN(day) LIMIT :limit")
+    suspend fun getChunkIdsWithDateBetween(from: Long, to: Long, limit: Int): List<String>
+
+    /** Chunks whose text has not been read for dates yet (saved before dates were indexed). */
+    @Query("SELECT * FROM chunks WHERE NOT EXISTS (SELECT 1 FROM chunk_dates WHERE chunk_dates.chunkId = chunks.id) LIMIT :limit")
+    suspend fun getChunksNeedingDates(limit: Int): List<ChunkEntity>
+
     @Query("DELETE FROM chunks WHERE fileId = :fileId")
     suspend fun deleteChunksForFile(fileId: String)
 

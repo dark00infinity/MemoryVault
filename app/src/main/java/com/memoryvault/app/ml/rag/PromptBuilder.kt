@@ -38,6 +38,17 @@ class PromptBuilder @Inject constructor(
         return if (first == last) "No items were saved on $first." else "No items were saved between $first and $last."
     }
 
+    /** Tells the model which items have a date of their own in the period the question names (a bill due then, an appointment). */
+    fun datedItemsNote(filenames: List<String>): String =
+        "Items that mention a date in the period you asked about: " + filenames.joinToString(", ") + ". If the question asks what falls in that period, name each of them."
+
+    /** Tells the model that no item mentions a date in the period the question names. */
+    fun nothingDatedNote(range: LongRange): String {
+        val first = formatDate(range.first)
+        val last = formatDate(range.last)
+        return if (first == last) "No saved item mentions the date $first." else "No saved item mentions a date between $first and $last."
+    }
+
     fun formatDate(millis: Long): String =
         SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
 

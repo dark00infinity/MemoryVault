@@ -16,14 +16,17 @@ enum class CalendarUnit { DAY, WEEK, MONTH, YEAR }
 
 /** What a relative phrase such as "yesterday" or "last friday" refers to. */
 sealed interface RelativeSpec {
-    /** The day, week, month or year [amount] units from now (negative is the past). */
+    /** The day, week, month or year [amount] units from now (negative is the past, positive the future). */
     data class Offset(val unit: CalendarUnit, val amount: Int) : RelativeSpec
 
     /** The most recent given weekday before today, a [Calendar] constant such as Calendar.FRIDAY. */
     data class LastWeekday(val dayOfWeek: Int) : RelativeSpec
 
-    /** "N units ago" with N taken from the question; only the unit is known up front. */
-    data class Counted(val unit: CalendarUnit) : RelativeSpec
+    /** The nearest given weekday after today ("next friday"), a [Calendar] constant such as Calendar.FRIDAY. */
+    data class NextWeekday(val dayOfWeek: Int) : RelativeSpec
+
+    /** "N units ago" ([future] false) or "in N units" ([future] true) with N taken from the question; only the unit is known up front. */
+    data class Counted(val unit: CalendarUnit, val future: Boolean = false) : RelativeSpec
 }
 
 /**
@@ -100,10 +103,14 @@ class IcuRelativeDates(
                 result.putIfAbsent(words to countSlot, spec)
             }
 
-            // Only the present and the past: the app searches what was saved, never the future.
+            // The past and present say when something was saved; the future ("tomorrow", "next week") says
+            // when something is due or happens, which is found in the items' own dates.
+            // Where one word means both yesterday and tomorrow (Hindi, Bengali), the past reading is kept.
             add(f.format(Direction.LAST_2, AbsoluteUnit.DAY), RelativeSpec.Offset(CalendarUnit.DAY, -2))
             add(f.format(Direction.LAST, AbsoluteUnit.DAY), RelativeSpec.Offset(CalendarUnit.DAY, -1))
             add(f.format(Direction.THIS, AbsoluteUnit.DAY), RelativeSpec.Offset(CalendarUnit.DAY, 0))
+            add(f.format(Direction.NEXT_2, AbsoluteUnit.DAY), RelativeSpec.Offset(CalendarUnit.DAY, 2))
+            add(f.format(Direction.NEXT, AbsoluteUnit.DAY), RelativeSpec.Offset(CalendarUnit.DAY, 1))
             for ((absolute, unit) in listOf(
                 AbsoluteUnit.WEEK to CalendarUnit.WEEK,
                 AbsoluteUnit.MONTH to CalendarUnit.MONTH,
@@ -111,9 +118,11 @@ class IcuRelativeDates(
             )) {
                 add(f.format(Direction.LAST, absolute), RelativeSpec.Offset(unit, -1))
                 add(f.format(Direction.THIS, absolute), RelativeSpec.Offset(unit, 0))
+                add(f.format(Direction.NEXT, absolute), RelativeSpec.Offset(unit, 1))
             }
             for ((absolute, dayOfWeek) in WEEKDAYS) {
                 add(f.format(Direction.LAST, absolute), RelativeSpec.LastWeekday(dayOfWeek))
+                add(f.format(Direction.NEXT, absolute), RelativeSpec.NextWeekday(dayOfWeek))
             }
             // "N units ago" for any N. Languages word the phrase differently for different counts
             // (one, two, few, many), so one example number per plural category of the language
@@ -123,14 +132,16 @@ class IcuRelativeDates(
                 for (keyword in categories.keywords) {
                     val example = categories.getSamples(keyword)
                         .firstOrNull { it >= 1.0 && it == Math.floor(it) && it < MAX_EXAMPLE } ?: continue
-                    val text = f.format(example, Direction.LAST, relative) ?: continue
-                    val slot = WordTokenizer.words(text, locale).indexOfFirst { word -> word.text.all(Character::isDigit) }
-                    if (slot >= 0) {
-                        add(text, RelativeSpec.Counted(unit), slot)
-                    } else {
-                        // Some languages spell the small counts out ("a day ago", "two days ago")
-                        // instead of writing digits, so those are fixed phrases for that count.
-                        add(text, RelativeSpec.Offset(unit, -example.toInt()))
+                    for (future in listOf(false, true)) {
+                        val text = f.format(example, if (future) Direction.NEXT else Direction.LAST, relative) ?: continue
+                        val slot = WordTokenizer.words(text, locale).indexOfFirst { word -> word.text.all(Character::isDigit) }
+                        if (slot >= 0) {
+                            add(text, RelativeSpec.Counted(unit, future), slot)
+                        } else {
+                            // Some languages spell the small counts out ("a day ago", "two days ago")
+                            // instead of writing digits, so those are fixed phrases for that count.
+                            add(text, RelativeSpec.Offset(unit, if (future) example.toInt() else -example.toInt()))
+                        }
                     }
                 }
             }

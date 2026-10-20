@@ -79,10 +79,51 @@ class IcuRelativeDatesTest {
     }
 
     @Test
-    fun `the vocabulary is only the present and the past`() {
+    fun `future phrases give the days ahead`() {
+        val r = resolver(Locale.ENGLISH)
+        assertEquals(Triple(2026, Calendar.OCTOBER, 12), dayOf(r.resolve("what is due tomorrow", now)!!.range))
+        assertEquals(Triple(2026, Calendar.OCTOBER, 14), dayOf(r.resolve("what is due in 3 days", now)!!.range))
+        assertEquals(Triple(2026, Calendar.OCTOBER, 16), dayOf(r.resolve("my appointment next friday", now)!!.range))
+    }
+
+    @Test
+    fun `next week and next month cover the whole period`() {
+        val r = resolver(Locale.ENGLISH)
+        val week = r.resolve("bills due next week", now)!!.range
+        val first = Calendar.getInstance().apply { timeInMillis = week.first }
+        val last = Calendar.getInstance().apply { timeInMillis = week.last }
+        assertTrue(first.get(Calendar.DAY_OF_YEAR) != last.get(Calendar.DAY_OF_YEAR))
+        assertTrue(week.first > now)
+        val month = r.resolve("what renews next month", now)!!.range
+        assertEquals(Triple(2026, Calendar.NOVEMBER, 1), dayOf(month))
+    }
+
+    @Test
+    fun `in a number of weeks counts forward`() {
+        val r = resolver(Locale.ENGLISH)
+        val range = r.resolve("what is due in 2 weeks", now)!!.range
+        assertTrue(range.first > now)
+        // the second week from this one: it starts 14 days after the start of this week
+        val days = (range.first - now) / (24 * 3600 * 1000)
+        assertTrue("starts $days days from now", days in 8..14)
+    }
+
+    @Test
+    fun `a question without a future phrase is not read as one`() {
+        val r = resolver(Locale.ENGLISH)
+        assertEquals(null, r.resolve("what is my next flight", now))
+        assertEquals(null, r.resolve("which bill is next", now))
+    }
+
+    @Test
+    fun `the vocabulary covers the past, the present and the future`() {
         val specs = IcuRelativeDates(listOf(Locale.ENGLISH)).phrases.map { it.spec }
-        assertTrue(specs.filterIsInstance<RelativeSpec.Offset>().all { it.amount <= 0 })
-        assertTrue(specs.isNotEmpty())
+        val offsets = specs.filterIsInstance<RelativeSpec.Offset>()
+        assertTrue(offsets.any { it.amount < 0 })
+        assertTrue(offsets.any { it.amount == 0 })
+        assertTrue(offsets.any { it.amount > 0 })
+        assertTrue(specs.filterIsInstance<RelativeSpec.NextWeekday>().isNotEmpty())
+        assertTrue(specs.filterIsInstance<RelativeSpec.Counted>().any { it.future })
     }
 
     @Test

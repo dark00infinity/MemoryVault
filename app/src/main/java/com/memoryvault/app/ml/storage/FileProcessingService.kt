@@ -47,6 +47,7 @@ class FileProcessingService @Inject constructor(
     private val chunker: Chunker,
     private val embeddingService: EmbeddingService,
     private val vectorStore: VectorStore,
+    private val chunkDates: ChunkDateIndexer,
 ) {
     suspend fun processFile(memoryId: String) = withContext(Dispatchers.IO) {
         val memory = memoryRepository.getMemoryById(memoryId) ?: return@withContext
@@ -124,7 +125,9 @@ class FileProcessingService @Inject constructor(
             database.withTransaction {
                 if (memoryRepository.getMemoryById(memoryId) == null) return@withTransaction
                 if (chunks.isNotEmpty()) {
-                    chunkDao.insertChunks(chunks.map { it.toEntity() })
+                    val entities = chunks.map { it.toEntity() }
+                    chunkDao.insertChunks(entities)
+                    chunkDates.index(entities)
                     chunks.zip(embeddings).forEach { (chunk, embedding) ->
                         vectorStore.insert(chunk.id, memoryId, chunk.text, embedding.vector, embedding.modelId)
                     }
@@ -165,6 +168,8 @@ class FileProcessingService @Inject constructor(
     suspend fun reindexIfNeeded() = withContext(Dispatchers.IO) {
         // Text left behind by an item deleted while it was being processed is not searchable content.
         if (chunkDao.deleteOrphanChunks() > 0) vectorStore.invalidate()
+        // Items saved before dates were indexed: read their text once.
+        chunkDates.backfill()
         val titles = HashMap<String, String>()
         // A chunk is tried once per run, so a vector that cannot be saved cannot loop this forever.
         val tried = HashSet<String>()

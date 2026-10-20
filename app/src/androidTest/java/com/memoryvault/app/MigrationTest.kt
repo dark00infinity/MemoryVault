@@ -101,6 +101,27 @@ class MigrationTest {
     }
 
     @Test
+    fun upgrading_to_the_dates_table_keeps_every_chunk_and_starts_the_dates_empty() {
+        helper.createDatabase(name, 11).use { db ->
+            db.execSQL(
+                "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','','','','','','READY','TEXT','','',1)",
+            )
+            db.execSQL("INSERT INTO chunks (id, text, fileId, chunkIndex, embeddingBlob, embeddingModel) VALUES ('c1','due 5 December 2026','m1',0, NULL, '')")
+        }
+        helper.runMigrationsAndValidate(name, 12, true, *DatabaseModule.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM chunks").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM chunk_dates").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+            db.execSQL("INSERT INTO chunk_dates (chunkId, day) VALUES ('c1', 1000)")
+            // dates go with their chunk
+            db.execSQL("PRAGMA foreign_keys = ON")
+            db.execSQL("DELETE FROM chunks WHERE id = 'c1'")
+            db.query("SELECT COUNT(*) FROM chunk_dates").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
+    }
+
+    @Test
     fun the_schema_for_the_current_version_has_been_exported() {
         // Fails if the version was raised without exporting (building the project) and committing the schema.
         helper.createDatabase(name, MemoryVaultDatabase.VERSION).close()

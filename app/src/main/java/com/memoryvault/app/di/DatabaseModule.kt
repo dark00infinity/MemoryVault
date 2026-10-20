@@ -143,7 +143,7 @@ object DatabaseModule {
     internal val MIGRATIONS: Array<Migration>
         get() = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
     )
 
     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
@@ -180,6 +180,18 @@ object DatabaseModule {
         if (onTestJvm) return KeepCorruptFilesFactory(context)
         DatabaseEncryption.load()
         return EncryptedOpenHelperFactory(context, DatabaseKey.forApp(context).passphrase())
+    }
+
+    // v11 -> v12: the dates written in each chunk's text, so "which bills are due this week" can find them. The table
+    // starts empty; the background re-index reads the text of items saved earlier and fills it in.
+    private val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `chunk_dates` (`chunkId` TEXT NOT NULL, `day` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`chunkId`, `day`), FOREIGN KEY(`chunkId`) REFERENCES `chunks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
+        }
     }
 
     @Provides

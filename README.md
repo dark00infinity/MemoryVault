@@ -166,6 +166,20 @@ More ideas measured on the Galaxy S24 (18 October 2026) and not kept. The answer
 - **A second, short search for long chatty questions:** no change on the typo and chatter tests, and the held-out retrieval fell from 75 to 72 of 79 in the top five.
 - **Rewording the answer prompt** so a name in the text is never "you": 369 correct against 371 over the three sets.
 
+### Dates written inside the items (20 October 2026)
+
+A date in a question used to mean only "when was this saved", and only in the past ("last week", "3 days ago"). Questions such as "which bills are due this week", "what is due tomorrow" or "what do I have next month" were not understood: the phrase was ignored or matched items saved in that period. Now the phrases for the future ("tomorrow", "in 3 days", "next week", "next friday", from the phone's locale data like the past ones) are read, the dates written in each item's text are recorded in a new table (database version 12, filled for existing items by the background re-index), and a question about a coming period finds the items whose own dates fall in it. A past period still means when the item was saved; today and this week mean both.
+
+Measured on the Galaxy S24 with 21 questions built from items of known dates (the right items for each period worked out from the calendar): with the feature on, all 33 of the dated items reached the model (16 of 16 questions had every one); with it off, 18 of 33 did (8 of 16). The answers named every right item for 8 of 21 questions, against 3 of 21 with it off: the model mostly names one item where several are due, and often names the nearest item when nothing falls in the period. The three question sets were unchanged (first set 78 of 83, held-out 79 of 89, locked 214 of 232, the same totals as before).
+
+More results from the same days:
+
+- **Prompt size:** three retrieved chunks instead of five scored +7 of 386 questions on the PC (16-bit model) and 5 fewer of 386 on the phone (4-bit model), so five stay. A gain measured on the PC did not carry over to the phone.
+- **Which small model:** Gemma 4 E2B answered 343 of 386 questions on the PC against 316 to 327 for Qwen3-1.7B, Qwen3.5-2B, SmolLM3-3B and granite-4.2-3b, on the same prompts.
+- **Fine-tuning for refusals** (LoRA on the PC, trained on machine-written records, adapter strength set after training): on kinds of record never seen in training, refusing the questions the record cannot answer rose from 35% to 54% on the 4-bit model with almost no loss on answerable ones (a significant gain). On the human-written question sets it made no consistent difference (changes of -3 to +3 questions per set), so it was not shipped.
+- **Zero-shot NER as a reader** (GLiNER, the question as the label): it found the right value for 42 to 56% of lookups and recovered at most 2 questions per set that the model got wrong. Not used.
+- **Open Knowledge Format:** a Markdown-and-metadata folder format for curated knowledge. It does not help accuracy; it could serve later as an export format.
+
 ### Design notes
 
 - No hand-written word lists or regular expressions decide meaning. Which words of a question matter is learned from your own stored text (rare words count more). Dates come from the phone's locale data: relative phrases ("yesterday", "last friday", "3 days ago") from ICU, month names and numeric date order from `java.time`, in every language set on the phone plus English. Dates, sizes and "x minutes ago" are formatted by the platform.

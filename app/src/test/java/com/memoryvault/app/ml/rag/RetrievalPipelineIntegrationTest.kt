@@ -16,6 +16,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,6 +49,7 @@ class RetrievalPipelineIntegrationTest {
 
     private val now = System.currentTimeMillis()
     private val day = 24L * 60 * 60 * 1000
+    private lateinit var indexer: com.memoryvault.app.ml.storage.ChunkDateIndexer
 
     @Before
     fun setUp() {
@@ -56,6 +59,7 @@ class RetrievalPipelineIntegrationTest {
         val locales = listOf(Locale.ENGLISH, Locale.FRENCH)
         val dates = IcuRelativeDates(locales)
         val resolver = DateResolver(dates, locales)
+        indexer = com.memoryvault.app.ml.storage.ChunkDateIndexer(resolver, db.chunkDao())
         pipeline = RetrievalPipeline(
             vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
             PromptBuilder(DateAnnotator(resolver, dates)), resolver, expander, VocabularyIndex(db.chunkDao()),
@@ -611,5 +615,73 @@ class RetrievalPipelineIntegrationTest {
         expansion = emptyList()
         val without = pipeline.retrieve("what is my blood group").chunks.map { it.id }
         assertEquals(without, withSuggestion)
+    }
+
+    // ---- dates inside the items: "due tomorrow", "next week" ----
+
+    private fun written(daysFromNow: Int): String {
+        val c = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, daysFromNow) }
+        return java.text.SimpleDateFormat("d MMMM yyyy", Locale.ENGLISH).format(c.time)
+    }
+
+    private suspend fun datedChunk(id: String, fileId: String, text: String) {
+        chunk(id, fileId, text)
+        indexer.index(db.chunkDao().getChunksByIds(listOf(id)))
+    }
+
+    @Test
+    fun `a question about tomorrow finds the item due tomorrow, not one saved tomorrow or due later`() = runTest {
+        memory("m1", "electricity.txt")
+        memory("m2", "insurance.txt")
+        datedChunk("c1", "m1", "Electricity bill. Amount due Rs 1,284. Due date ${written(1)}.")
+        datedChunk("c2", "m2", "Insurance premium Rs 14,200. Due date ${written(40)}.")
+        val result = pipeline.retrieve("what is due tomorrow")
+        assertEquals(listOf("c1"), result.chunks.map { it.id })
+        assertTrue(result.dateNote!!.contains("electricity.txt"))
+        assertNull(result.listing)
+    }
+
+    @Test
+    fun `a question about next week finds every item dated in that week`() = runTest {
+        val monday = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_WEEK, firstDayOfWeek)
+            add(java.util.Calendar.DAY_OF_YEAR, 7)
+        }
+        val inDays = { offset: Int -> ((monday.timeInMillis - System.currentTimeMillis()) / day).toInt() + offset }
+        memory("m1", "water.txt"); memory("m2", "gas.txt"); memory("m3", "rent.txt")
+        datedChunk("c1", "m1", "Water bill due ${written(inDays(1))}.")
+        datedChunk("c2", "m2", "Gas bill due ${written(inDays(3))}.")
+        datedChunk("c3", "m3", "Rent due ${written(inDays(20))}.")
+        val result = pipeline.retrieve("which bills are due next week")
+        val files = result.chunks.map { it.fileId }
+        assertTrue("water and gas are in next week: $files", "m1" in files && "m2" in files)
+        assertFalse("rent is not: $files", "m3" in files)
+    }
+
+    @Test
+    fun `nothing dated in the period gives no sources and says so`() = runTest {
+        memory("m1", "insurance.txt")
+        datedChunk("c1", "m1", "Insurance premium due ${written(60)}.")
+        val result = pipeline.retrieve("what is due tomorrow")
+        assertTrue(result.dateNote!!.contains("No saved item mentions"))
+        assertFalse(result.dateNote!!.contains("Items that mention a date"))
+        assertTrue("nothing is due, so nothing is shown", result.chunks.isEmpty())
+    }
+
+    @Test
+    fun `a question about today also finds the item due today`() = runTest {
+        memory("m1", "phone.txt", captured = now - 30 * day)
+        datedChunk("c1", "m1", "Phone bill Rs 799. Due date ${written(0)}.")
+        val result = pipeline.retrieve("is my phone bill due today")
+        assertTrue(result.chunks.map { it.id }.contains("c1"))
+    }
+
+    @Test
+    fun `a question about last week is still about when items were saved`() = runTest {
+        memory("old", "old.txt", captured = now - 8 * day)
+        datedChunk("c1", "old", "Dentist note due ${written(2)}.")
+        val result = pipeline.retrieve("what did I add last week")
+        assertNotNull(result.listing)
+        assertFalse(result.dateNote!!.contains("mention a date"))
     }
 }

@@ -58,7 +58,7 @@ class FileProcessingServiceTest {
         val context: Context = RuntimeEnvironment.getApplication()
         db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).allowMainThreadQueries().build()
         repo = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), vectors, storage)
-        service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors)
+        service = FileProcessingService(context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors, ChunkDateIndexer(com.memoryvault.app.core.common.date.DateResolver(com.memoryvault.app.core.common.date.IcuRelativeDates(listOf(java.util.Locale.ENGLISH)), listOf(java.util.Locale.ENGLISH)), db.chunkDao()))
         every { embeddings.modelId } returns "test-model"
         coEvery { embeddings.embedLabelled(any()) } coAnswers { firstArg<List<String>>().map { Embedded(FloatArray(100) { 0.1f }, "test-model") } }
         coEvery { ocr.recognizeText(any<ByteArray>()) } returns ""
