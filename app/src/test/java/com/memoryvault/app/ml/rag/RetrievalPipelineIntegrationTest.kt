@@ -38,6 +38,7 @@ class RetrievalPipelineIntegrationTest {
     private lateinit var pipeline: RetrievalPipeline
     private var expansion: List<String> = emptyList()
     private var onlyAsksForList = true
+    private var onlyAsksForSeveral = false
     private var listIntentAsked = 0
     private val expander = object : QueryExpander {
         override suspend fun expand(question: String): List<String> = expansion
@@ -45,6 +46,7 @@ class RetrievalPipelineIntegrationTest {
             listIntentAsked++
             return onlyAsksForList
         }
+        override suspend fun asksForSeveral(question: String): Boolean = onlyAsksForSeveral
     }
 
     private val now = System.currentTimeMillis()
@@ -683,5 +685,43 @@ class RetrievalPipelineIntegrationTest {
         val result = pipeline.retrieve("what did I add last week")
         assertNotNull(result.listing)
         assertFalse(result.dateNote!!.contains("mention a date"))
+    }
+
+    // ---- questions that ask for a list ----
+
+    @Test
+    fun `a question for a list of dated items gets one chunk per item`() = runTest {
+        onlyAsksForSeveral = true
+        for (i in 1..4) {
+            memory("m$i", "bill$i.txt")
+            datedChunk("c$i", "m$i", "Utility bill number $i due ${written(1)}.")
+            datedChunk("d$i", "m$i", "Second page of bill $i, also due ${written(1)}.")
+        }
+        val result = pipeline.retrieve("which bills are due tomorrow")
+        assertTrue("flagged as a list", result.several)
+        assertEquals(4, result.chunks.map { it.fileId }.distinct().size)
+        assertEquals("one chunk for each item", result.chunks.size, result.chunks.map { it.fileId }.distinct().size)
+        assertTrue(result.datesChecked)
+        assertTrue(result.itemNames.values.all { it.startsWith("bill") })
+    }
+
+    @Test
+    fun `a list question without dates is not asked about at all`() = runTest {
+        onlyAsksForSeveral = true
+        memory("filler", "filler.txt")
+        for (i in 1..40) chunk("f$i", "filler", "Holiday plans and shopping notes number $i for the family trip", i)
+        for (i in 1..6) { memory("m$i", "bill$i.txt"); chunk("c$i", "m$i", "Utility bill number $i amount due") }
+        val result = pipeline.retrieve("list my utility bills")
+        assertFalse(result.several)
+    }
+
+    @Test
+    fun `a question for one fact is not treated as a list`() = runTest {
+        for (i in 1..4) {
+            memory("m$i", "bill$i.txt")
+            chunk("c$i", "m$i", "Utility bill number $i amount due")
+        }
+        val result = pipeline.retrieve("what is my utility bill amount")
+        assertFalse(result.several)
     }
 }

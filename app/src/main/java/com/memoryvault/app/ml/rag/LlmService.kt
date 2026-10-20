@@ -77,6 +77,62 @@ class LlmService @Inject constructor(
         return !reply.trim().startsWith("OTHER", ignoreCase = true)
     }
 
+    /**
+     * Tells "which bills are due this week" (a list of items) from "what is my wifi password" (one fact). Asked once per
+     * question with a few examples and read from the first word of the reply.
+     */
+    override suspend fun asksForSeveral(question: String): Boolean {
+        if (!isLoaded) return false
+        val prompt = "Decide whether a question asks for one thing or for a list of several things.\n" +
+            "ONE: the answer is a single fact.\n" +
+            "MANY: the answer is a list of the items that match.\n" +
+            "Examples:\n" +
+            "\"what is my wifi password\" is ONE\n" +
+            "\"which bills are due this week\" is MANY\n" +
+            "\"when is my doctor appointment\" is ONE\n" +
+            "\"list my insurance policies\" is MANY\n" +
+            "\"how much is the rent\" is ONE\n" +
+            "\"what is due tomorrow\" is MANY\n" +
+            "\"who is my landlord\" is ONE\n" +
+            "\"what appointments do I have\" is MANY\n" +
+            "Question: \"${question.trim()}\" is"
+        val reply = complete(prompt, SEVERAL_INTENT_TOKENS) ?: return false
+        return reply.trim().startsWith("MANY", ignoreCase = true)
+    }
+
+    /**
+     * Whether one retrieved item is one of the things a question asks for. A failed call counts as a yes, so an item is
+     * never dropped because the model could not be asked.
+     */
+    private suspend fun isOneOfThem(question: String, itemText: String, datesChecked: Boolean): Boolean {
+        val prompt = "Decide whether an item is one of the things a question asks for.\n" +
+            (if (datesChecked) "The items were already checked to fall in the period the question names: judge only the kind of thing asked for.\n" else "") +
+            "Examples:\n" +
+            "Question: \"which bills are due this week\" Item: \"Water bill. Amount Rs 420. Due 28 October.\" Answer: YES\n" +
+            "Question: \"which bills are due this week\" Item: \"Doctor appointment on 28 October at 4 PM.\" Answer: NO\n" +
+            "Question: \"what do I have tomorrow\" Item: \"Dentist appointment tomorrow at 9 AM.\" Answer: YES\n" +
+            "Question: \"list my insurance policies\" Item: \"Gym membership expires in March.\" Answer: NO\n" +
+            "Question: \"${question.trim()}\" Item: \"${itemText.trim().replace('\n', ' ').take(SET_ITEM_CHARS)}\" Answer:"
+        val reply = complete(prompt, SET_VERDICT_TOKENS) ?: return true
+        return !reply.trim().startsWith("NO", ignoreCase = true)
+    }
+
+    /** The matching items as a list, built from the saved text itself; null when the question cannot be treated as a list. */
+    private suspend fun listOfMatches(request: AnswerRequest): String? {
+        val items = request.chunks.distinctBy { it.fileId }.take(MAX_SET_ITEMS)
+        if (items.size < 2) return null
+        val matching = items.filter { isOneOfThem(request.question, it.text, request.datesChecked) }
+        if (matching.isEmpty()) return notFoundMessage
+        val lines = matching.joinToString("\n") { chunk ->
+            context.getString(
+                R.string.answer_set_line,
+                request.itemNames[chunk.fileId] ?: chunk.fileId,
+                chunk.text.trim().replace('\n', ' ').take(SET_LINE_CHARS),
+            )
+        }
+        return context.getString(R.string.answer_set_header, matching.size) + "\n" + lines
+    }
+
     // The runtime follows the model file: ".litertlm" runs on LiteRT-LM (GPU or CPU), ".gguf" on llama.cpp.
     private val liteRt: LiteRtGenerator by lazy { LiteRtGenerator(context) }
     private val llama: LlamaCppGenerator by lazy { LlamaCppGenerator(context) }
@@ -99,6 +155,15 @@ class LlmService @Inject constructor(
             return@flow
         }
         ensureModelLoaded()
+        if (isLoaded && request.several) {
+            // A list: every retrieved item is judged on its own, and the answer is built from the items' text, so it
+            // names all of them and nothing that is not saved.
+            val list = listOfMatches(request)
+            if (list != null) {
+                typed(list, sanitizer)
+                return@flow
+            }
+        }
         if (isLoaded) {
             // The whole answer is read before any of it is shown, so that the values in it can be
             // checked against the text the model was given. Answers are short and most of the wait
@@ -276,6 +341,11 @@ class LlmService @Inject constructor(
         const val ANSWER_TOKENS = 1024
         const val EXPANSION_TOKENS = 48
         const val LIST_INTENT_TOKENS = 3
+        const val SEVERAL_INTENT_TOKENS = 3
+        const val SET_VERDICT_TOKENS = 3
+        const val MAX_SET_ITEMS = 12
+        const val SET_ITEM_CHARS = 300
+        const val SET_LINE_CHARS = 160
         const val SYSTEM_PROMPT =
             "You are MemoryVault, a private memory assistant."
     }

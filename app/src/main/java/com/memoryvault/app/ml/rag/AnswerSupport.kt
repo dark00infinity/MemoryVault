@@ -14,6 +14,12 @@ data class AnswerRequest(
     val chunks: List<Chunk> = emptyList(),
     /** When set, the answer is the list itself and the language model is not used. */
     val listing: SavedListing? = null,
+    /** True when the question asks for several items: each retrieved item is judged on its own and the matches are listed. */
+    val several: Boolean = false,
+    /** The name of each retrieved item by id, for listing them. */
+    val itemNames: Map<String, String> = emptyMap(),
+    /** True when the retrieved items were already picked for falling in the period the question names. */
+    val datesChecked: Boolean = false,
 )
 
 /**

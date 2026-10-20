@@ -136,15 +136,21 @@ class RetrievalPipeline @Inject constructor(
             val elsewhere = inOrder.filter { it !in dateFocus }.take(supportCount)
             fromThatDay + dateFocus.keys.filter { it !in fromThatDay.toSet() } + elsewhere
         }
-        val others = chunkDao.getChunksByIds(rankedIds.take(FINAL_TOP_N_WITH_DATE * 2).filter { it !in dateFocus })
+        // A question about a period that finds several dated items may be asking for the list of them ("which bills are due
+        // this week"): then every one is needed, one chunk each, not the few best. Asking the model whether any question wants
+        // a list was tried for all questions and made ordinary answers worse, so it is only asked here, where the dates have
+        // already picked the items.
+        val several = contentChunks.size >= 2 && expander.asksForSeveral(question)
+        val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 2
+        val others = chunkDao.getChunksByIds(rankedIds.take(loadCount).filter { it !in dateFocus })
             .associate { it.id to it.toDomain() }
         val selected = ContextSelector.select(
             rankedIds = rankedIds,
             candidates = others + dateFocus,
-            maxChunks = if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
+            maxChunks = if (several) MAX_LIST_ITEMS else if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
             charBudget = CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
-            perFileCap = if (mention != null) 2 else null,
+            perFileCap = if (several) 1 else if (mention != null) 2 else null,
         )
 
         val datedItems = contentChunks.values.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.filename }
@@ -180,6 +186,8 @@ class RetrievalPipeline @Inject constructor(
         val chunks = when {
             noEvidence -> emptyList()
             listing != null -> selected.filter { it.id in inRangeChunks }
+            // The items the period picked are the candidates; the others would only be judged and dropped.
+            several -> selected.filter { it.id in contentChunks }
             else -> selected
         }
 
@@ -197,6 +205,9 @@ class RetrievalPipeline @Inject constructor(
             listing = listing,
             highlightWords = highlightWords,
             dateNote = dateNote,
+            several = several && chunks.size >= 2,
+            itemNames = memories.associate { it.id to it.filename },
+            datesChecked = contentChunks.isNotEmpty(),
         )
     }
 
@@ -240,6 +251,7 @@ class RetrievalPipeline @Inject constructor(
         const val FINAL_TOP_N_WITH_DATE = 5
         const val DATE_MEMORIES = 10
         const val CONTENT_DATED_CHUNKS = 12
+        const val MAX_LIST_ITEMS = 12
         const val CONTEXT_CHAR_BUDGET = 4000
         const val MAX_OTHER_CHUNKS_WITH_DATE = 2
     }

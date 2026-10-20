@@ -104,6 +104,12 @@ data class RetrievalResult(
     val highlightWords: List<String> = emptyList(),
     /** A fact about the period the question names (which items were saved then, or that none were); null when there is no date. */
     val dateNote: String? = null,
+    /** True when the question asks for several items (a list) rather than one fact. */
+    val several: Boolean = false,
+    /** The name of each retrieved item by id. */
+    val itemNames: Map<String, String> = emptyMap(),
+    /** True when the items were picked for having a date in the period the question names. */
+    val datesChecked: Boolean = false,
 )
 
 data class SearchResult(

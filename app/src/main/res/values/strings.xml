@@ -152,6 +152,8 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_pdf_unreadable">This PDF could not be opened</string>
     <string name="error_processing_failed">Processing failed</string>
     <string name="error_upload_failed">The file could not be added. Please try again.</string>
+    <string name="answer_set_header">Found %1$d matching items:</string>
+    <string name="answer_set_line">• %1$s: %2$s</string>
     <string name="error_file_too_large">This file is too large to add (the limit is 25 MB).</string>
     <string name="error_answer_failed">The AI could not answer just now. Please try again.</string>
     <string name="error_download_failed">Download failed. Check your connection and try again.</string>

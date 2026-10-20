@@ -105,19 +105,30 @@ class TemporalQualityTest {
     @Test
     fun answersNameEveryDatedItemOfThePeriod() = runBlocking<Unit> {
         assumeTrue("model not downloaded on this device", harness.modelAvailable)
-        var right = 0
+        var exact = 0
         var total = 0
+        var tp = 0
+        var fp = 0
+        var fn = 0
         for (q in questions()) {
             val (_, answer) = harness.answer(q.text)
             val text = answer.lowercase()
             val said = text.contains("couldn't find") || answer.trim() == harness.llm.notFoundMessage
-            val nothing = said || listOf("nothing", "no items", "no saved", "not due", "nothing is", "none", "no ").any { text.contains(it) }
-            val ok = if (q.gold.isEmpty()) nothing else !said && q.gold.all { text.contains(it.word) }
+            // The items an answer names, by the word each item is known by.
+            val named = if (said) emptySet() else dated.filter { text.contains(it.word) }.map { it.file }.toSet()
+            val wanted = q.gold.map { it.file }.toSet()
+            val ok = named == wanted
             total++
-            if (ok) right++
-            say("${if (ok) "PASS" else "FAIL"} ${q.text} (wanted ${q.gold.map { it.word }})\n      -> ${answer.trim().replace('\n', ' ')}")
+            if (ok) exact++
+            tp += named.intersect(wanted).size
+            fp += (named - wanted).size
+            fn += (wanted - named).size
+            say("${if (ok) "PASS" else "FAIL"} ${q.text} (wanted ${wanted.map { it.substringBefore('_').substringBefore('.') }}, named ${named.map { it.substringBefore('_').substringBefore('.') }}) -> ${answer.trim().replace(Char(10), ' ')}")
         }
-        say("ANSWERS: $right of $total")
+        val precision = if (tp + fp == 0) 0.0 else tp.toDouble() / (tp + fp)
+        val recall = if (tp + fn == 0) 0.0 else tp.toDouble() / (tp + fn)
+        val f1 = if (precision + recall == 0.0) 0.0 else 2 * precision * recall / (precision + recall)
+        say("ANSWERS: exactly the right items for $exact of $total questions; items named: precision ${"%.2f".format(precision)}, recall ${"%.2f".format(recall)}, F1 ${"%.2f".format(f1)} (tp $tp, fp $fp, fn $fn)")
     }
 
     companion object {

@@ -16,6 +16,12 @@ interface QueryExpander {
      * last week"). Without a model there is no way to tell, and a list is the safe reading.
      */
     suspend fun asksOnlyForList(question: String): Boolean = true
+
+    /**
+     * Whether a question asks for several items ("which bills are due this week", "list my policies") rather than one fact
+     * ("what is my wifi password"). Without a model there is no way to tell, and one fact is the safe reading.
+     */
+    suspend fun asksForSeveral(question: String): Boolean = false
 }
 
 /** Used where no language model is available. */
