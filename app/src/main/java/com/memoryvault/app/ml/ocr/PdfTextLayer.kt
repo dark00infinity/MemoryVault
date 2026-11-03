@@ -35,8 +35,21 @@ object PdfPageText {
 class SandboxedTextLayer(private val context: Context) : PdfTextLayer {
 
     override suspend fun pages(file: File, pageCount: Int): List<String?> = try {
+        // A reader process that does not start must not hold the file's processing for ever.
+        kotlinx.coroutines.withTimeout(TIMEOUT_MILLIS) { readPages(file, pageCount) }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        Log.w(TAG, "The PDF text layer took longer than ${TIMEOUT_MILLIS / 1000} s; reading the pages as pictures")
+        emptyList()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "The PDF text layer could not be read; reading the pages as pictures", e)
+        emptyList()
+    }
+
+    private suspend fun readPages(file: File, pageCount: Int): List<String?> {
         val loader = SandboxedPdfLoader(context, Dispatchers.IO)
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             val params = RenderParams(RenderParams.RENDER_MODE_FOR_DISPLAY, RenderParams.FLAG_RENDER_NONE, RenderParams.RENDER_FORM_CONTENT_DISABLED)
             loader.openDocument(Uri.fromFile(file), descriptor, null, params).use { document ->
                 val count = minOf(pageCount, document.pageCount)
@@ -52,14 +65,12 @@ class SandboxedTextLayer(private val context: Context) : PdfTextLayer {
                 }
             }
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "The PDF text layer could not be read; reading the pages as pictures", e)
-        emptyList()
     }
 
     private companion object {
         const val TAG = "PdfTextLayer"
+
+        /** The reader normally answers within a second or two; a process that does not start is given up on after this. */
+        const val TIMEOUT_MILLIS = 20_000L
     }
 }

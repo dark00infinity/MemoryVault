@@ -166,7 +166,9 @@ dependencies {
     implementation(files("../libs/llama-android-release.aar"))
 
     // Security
-    implementation(libs.androidx.security.crypto)
+    implementation(libs.tink.android)
+    // Only the compatibility test uses the deprecated library, to write files the way earlier versions did.
+    androidTestImplementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
 
     // Coroutines

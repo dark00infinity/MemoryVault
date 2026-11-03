@@ -48,6 +48,11 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
     }
 
     override fun onCreate() {
+        // Android starts this Application class in every process of the app, including the isolated one in which
+        // androidx.pdf reads PDF files (an isolated process has no access to this app's files or to the Keystore). There
+        // the app must not start: building it would open the database and the Keystore, crash, and leave the PDF reader
+        // waiting for a process that never comes up.
+        if (android.os.Process.isIsolated()) return
         super.onCreate()
         installCrashLogger()
         val workManager = WorkManager.getInstance(this)
