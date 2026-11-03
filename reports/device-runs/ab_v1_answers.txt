@@ -1,0 +1,239 @@
+FAIL (14s) FITS START What was the opening balance on my August 2026 Northfield Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [84,250.30]]
+FAIL (6s) FITS START What is the statement number of my August 2026 Northfield Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [NB/2026/08/771204]]
+FAIL (6s) FITS MIDDLE How much rent did I transfer to Arjun Sharma in August 2026?
+      -> Your monthly rent was Rs 41,500 exclusive of electricity, water, gas and internet charges, on or before the 5th day of every English calendar month, in advance.
+      problems: [missing any of [18,500]]
+FAIL (6s) PAST_CUT END What was the reference number of my HDFC credit card payment in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [HC2608771905]]
+FAIL (9s) PAST_CUT END What was the closing balance on my August 2026 Northfield Bank statement?
+      -> Your closing balance as on 31 Aug 2026 was Rs 195,317.96.
+      problems: [missing any of [19,378.56]]
+FAIL (9s) PAST_CUT END What were the total withdrawals on my August 2026 Northfield Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [2,76,606.01]]
+FAIL (7s) PAST_CUT END How much did I pay for my Tata Play DTH recharge in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [1,184]]
+FAIL (8s) PAST_CUT END How much did I pay Sunrise Power from my bank account in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [3,418.50]]
+FAIL (7s) PAST_CUT END How much was my Axis mutual fund SIP debit in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [7,500]]
+FAIL (8s) PAST_CUT END How much was the LIC premium debited from my Northfield Bank account in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [9,845]]
+FAIL (7s) PAST_CUT END How much did I spend at Croma Electronics in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [24,990]]
+FAIL (10s) PAST_CUT END What is the generation reference printed at the bottom of my August 2026 Northfield Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [NB/GEN/3247118287]]
+PASS (10s) FITS START What is the IFSC code of Arjun Sharma's bank account?
+      -> I couldn't find this information in your saved items.
+PASS (11s) FITS MIDDLE In my July 2026 Northfield Bank statement, how much did I pay Arjun Sharma as rent?
+      -> You paid Arjun Sharma for rent in July 2026 for Rs 17500.000.
+FAIL (11s) PAST_CUT END What was the closing balance on my July 2026 Northfield Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [56,875.67]]
+FAIL (6s) PAST_CUT END What was the reference number of my HDFC credit card payment in July 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [HC2607660231]]
+FAIL (8s) PAST_CUT END How much did I pay Sunrise Power from my bank account in July 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [3,127.40]]
+FAIL (8s) PAST_CUT END How much was the LIC premium debited from my Northfield Bank account in July 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [9,845]]
+FAIL (7s) PAST_CUT END How much was my Axis mutual fund SIP debit in July 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [5,000]]
+FAIL (11s) FITS START What is the statement number of my August 2026 Riverbend Cooperative Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [RB/2026/08/90412]]
+FAIL (10s) FITS START How much did I pay to Sharda Academy as fee in August 2026 according to my Riverbend statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [28,400]]
+FAIL (7s) PAST_CUT END How much was the LIC premium debited from my Riverbend Cooperative Bank account in August 2026?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [14,260]]
+FAIL (8s) PAST_CUT END How much did I pay Mahanagar Gas in August 2026 according to my Riverbend statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [1,485]]
+FAIL (7s) PAST_CUT END How much municipal tax did I pay in August 2026 according to my Riverbend statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [6,125]]
+PASS (10s) FITS END What was the closing balance on my August 2026 Riverbend Cooperative Bank statement?
+      -> You have a closing balance of Rs 73,226.85 on August 31 2026 Riverbend Cooperative Bank statement.
+FAIL (9s) FITS END What were the total withdrawals on my August 2026 Riverbend Cooperative Bank statement?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [1,42,484.58]]
+FAIL (10s) FITS END How many UPI payments did I make in my August 2026 Riverbend Cooperative Bank statement?
+      -> You made 5 UPI payments in your August 2026 Riverbend Cooperative Bank statement.
+      problems: [should say nothing was found]
+FAIL (8s) FITS START How much was my September 2026 electricity bill from Sunrise Power?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [3,463.60]]
+PASS (9s) FITS MIDDLE How many units did I consume in the billing period of my September 2026 electricity bill?
+      -> You consumed 372 units in the billing period of your September 2026 electricity bill.
+FAIL (8s) FITS MIDDLE What was the fuel adjustment surcharge on my September 2026 electricity bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [171.12]]
+FAIL (8s) FITS END What is the receipt number of my last electricity payment shown in the September 2026 bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [SPR4418829031]]
+FAIL (8s) FITS MIDDLE What was the electricity duty on my August 2026 Sunrise Power bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [249.98]]
+PASS (12s) FITS MIDDLE What is the maximum demand charge on my September 2026 electricity bill?
+      -> I couldn't find this information in your saved items.
+FAIL (11s) FITS START What is the total amount due on my September 2026 Zenith mobile bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [4,489.90]]
+PASS (10s) FITS START How much data did I use in September 2026 according to my mobile bill?
+      -> You used 41.27 GB of 3 GB per day fair-use in September 2026 according to your mobile bill.
+FAIL (9s) FITS MIDDLE How much was the international roaming charge on my September 2026 mobile bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [2,799]]
+FAIL (7s) PAST_CUT END How long was my call to 022 6781 4402 in the September 2026 mobile bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [14:52, 14 minutes 52]]
+FAIL (10s) PAST_CUT END What was the charge for my call to +971 4 555 0192 in the September 2026 mobile bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [312.00]]
+FAIL (10s) FITS START How much data did I use in August 2026 according to my Zenith mobile bill?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [38.90]]
+FAIL (8s) FITS MIDDLE What is the charge for roaming in the USA on my September 2026 mobile bill?
+      -> Your international roaming - UAE pack cost Rs 2,799.0.
+      problems: [should say nothing was found, must not contain "2,799"]
+FAIL (9s) FITS START What is the policy number of my 2026 HealthFirst health insurance?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [HF/FF/2026/10/0048213377]]
+PASS (7s) FITS MIDDLE What is the sum insured on my 2026 HealthFirst family floater policy?
+      -> Your basic sum insured on the 2026 HealthFirst family floater policy is Rs 10,00,000.
+PASS (7s) FITS END How much total premium did I pay for the 2026 HealthFirst policy including GST?
+      -> Your total premium payable including GST for the 2026 HealthFirst policy is Rs 33,512.00.
+PASS (11s) FITS END What is the waiting period for pre-existing diseases in my 2026 HealthFirst policy?
+      -> The waiting period for pre-existing diseases is 36 months from the first inception date of cover with the company.
+FAIL (5s) FITS END What is the cataract surgery limit per eye in my 2026 HealthFirst policy?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [45,000]]
+FAIL (8s) FITS END What is the co-payment for insured persons aged 61 and above in my 2026 HealthFirst policy?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [10%, 10 percent, 10 per cent]]
+PASS (8s) FITS END Who is the nominee in my 2026 HealthFirst policy?
+      -> The nominee for the 2026 HealthFirst policy is Padma Venkatesan, who is the Mother of the policyholder and shares 100 percent.
+FAIL (7s) PAST_CUT END What is the package rate for lithotripsy in my 2026 HealthFirst policy?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [41,500]]
+FAIL (6s) PAST_CUT END What is the package rate for a haemodialysis session in my 2026 HealthFirst policy?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [2,400]]
+FAIL (7s) PAST_CUT END What was the package rate for lithotripsy in my 2025 HealthFirst policy?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [36,500]]
+FAIL (8s) FITS START What was the policy number of my 2025 HealthFirst health insurance?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [HF/FF/2025/10/0039104428]]
+PASS (10s) FITS END What was the waiting period for pre-existing diseases in my 2025 HealthFirst policy?
+      -> The waiting period for pre-existing diseases in your 2025 HealthFirst policy was a continuous waiting period of 48 months from the first inception date of cover with the company.
+PASS (7s) FITS END What is the room rent limit for a deluxe suite in my 2026 HealthFirst policy?
+      -> I couldn't find this information in your saved items.
+PASS (9s) FITS END What is the claim settlement ratio of HealthFirst for 2025-26?
+      -> I couldn't find this information in your saved items.
+PASS (6s) FITS START On what date was my 2026 rental agreement with Arjun Sharma signed?
+      -> You signed the rental agreement on 01 November 2026.
+PASS (7s) FITS END What is the monthly rent in my 2026 rental agreement for Flat 402?
+      -> Your monthly rent in the 2026 rental agreement for Flat 402 is Rs 41,500.
+PASS (7s) FITS END How much is the security deposit in my 2026 rental agreement?
+      -> Your security deposit in the 2026 rental agreement is Rs 2,50,000.
+PASS (6s) FITS END What is the lock-in period in my 2026 rental agreement?
+      -> The lock-in period in your 2026 rental agreement is 8 months from the commencement date.
+PASS (6s) FITS END How much notice must I give to end my 2026 rental agreement after the lock-in?
+      -> After the lock-in period either party may terminate this Agreement by giving two months’ written notice to the other.
+PASS (7s) FITS END How much can the owner deduct for repainting at the end of my 2026 rental agreement?
+      -> The owner may deduct Rs 6,500 towards the repainting of the premises at the end of the tenancy in the 2026 rental agreement.
+PASS (7s) FITS END What is the registration number of my 2026 rental agreement?
+      -> The registration number of this Agreement is BLR-IND-2026-5521.
+PASS (7s) FITS END What is the serial number of the refrigerator in my 2026 rental agreement?
+      -> The serial number of the refrigerator in your 2026 rental agreement is FL232233199.
+PASS (7s) FITS END What is the serial number of the washing machine in my 2026 rental agreement?
+      -> The serial number of the washing machine in your 2026 rental agreement is AS-75236974.
+PASS (7s) FITS END What is the serial number of the water purifier in my 2026 rental agreement?
+      -> The serial number of the water purifier in your 2026 rental agreement is PF162296983.
+PASS (7s) FITS END What was the serial number of the refrigerator in my 2025 rental agreement?
+      -> The serial number of the refrigerator in your 2025 rental agreement was FL781914645.
+PASS (7s) FITS END What was the monthly rent in my 2025 rental agreement?
+      -> Your monthly rent in the 2025 rental agreement was Rs 38,000.
+PASS (6s) FITS END What was the lock-in period in my 2025 rental agreement?
+      -> The lock-in period in your 2025 rental agreement was 6 months from the commencement date.
+PASS (5s) FITS END What is the monthly charge for a second parking slot in my 2026 rental agreement?
+      -> I couldn't find this information in your saved items.
+PASS (8s) FITS START What is the UHID in Suresh Kulkarni's discharge summary?
+      -> The UHID in Suresh Kulkarni's discharge summary is CMH-2026-0057731.
+PASS (8s) FITS MIDDLE Which artery was stented according to Suresh Kulkarni's discharge summary?
+      -> The right coronary artery was opened with a single drug-eluting stent with TIMI 3 flow at the end according to Suresh Kulkarni's discharge summary.
+PASS (8s) FITS END What dose of metoprolol was prescribed on discharge in Suresh Kulkarni's summary?
+      -> The dose of metoprolol prescribed on discharge in Suresh Kulkarni's summary was 25 mg once daily in the morning for 6 months, then review.
+FAIL (5s) FITS END What was the total hospital bill in Suresh Kulkarni's discharge summary?
+      -> I couldn't find this information in your saved items.
+      problems: [said nothing was found, missing any of [3,88,500.00]]
+PASS (6s) FITS END For how long should Suresh Kulkarni not drive after discharge?
+      -> You should not drive for 2 weeks after discharge.
+PASS (6s) FITS END For how long should Suresh Kulkarni avoid heavy lifting after discharge?
+      -> You should avoid heavy lifting for 4 weeks after discharge.
+PASS (5s) FITS END What was the HbA1c at discharge in Suresh Kulkarni's summary?
+      -> I couldn't find this information in your saved items.
+PASS (6s) FITS START Which train is the forwarded booking confirmation for?
+      -> The forwarded booking confirmation is for Express train 12627 from Pune to Bengaluru.
+PASS (7s) FITS START What is the PNR in the forwarded train booking?
+      -> The PNR in the forwarded train booking is 4521897650.
+PASS (8s) FITS START What was the total fare in the forwarded train booking?
+      -> The total fare for the forwarded train booking was Rs 2,145.000.
+FAIL (6s) FITS START What is the platform number the train leaves from?
+      -> You can reach the platform by 06:45.
+      problems: [should say nothing was found]
+PASS (7s) FITS START इस बकाया बिल सूचना में उपभोक्ता क्रमांक क्या है?
+      -> The consumer number in the outstanding bill notice is 7731 4420 58.
+PASS (6s) FITS START बिजली बिल की कुल बकाया राशि कितनी है?
+      -> Your total outstanding amount is रुपये 4,872.40.
+FAIL (6s) FITS START What is the last date to pay the dues in the Hindi electricity notice?
+      -> The last date for paying the repair levy in Hindi is November 15 2026.
+      problems: [missing any of [25 सितंबर, 25 september, 25 sep]]
+PASS (7s) FITS END बिजली कनेक्शन कटने के बाद दोबारा जोड़ने का शुल्क कितना है?
+      -> If your connection is disconnected, you will have to pay a reconnection fee of Rs 450 and the outstanding amount.
+PASS (5s) FITS START इस नोटिस में सुरक्षा जमा राशि कितनी है?
+      -> I couldn't find this information in your saved items.
+PASS (6s) FITS START What is the notice number of the Harmony Heights society notice?
+      -> The notice number of the Harmony Heights society notice is HH/2026-27/114.
+PASS (6s) FITS START When is the Harmony Heights annual general meeting?
+      -> The Annual General Meeting of the society will be held on Sunday, 8 November 2026.
+PASS (6s) FITS MIDDLE How much is the repair levy per flat in the Harmony Heights notice?
+      -> The repair levy per flat in the Harmony Heights notice is Rs 2,850.
+PASS (6s) FITS MIDDLE By which date must the Harmony Heights repair levy be paid?
+      -> You must pay the Harmony Heights repair levy by November 15 2026.
+
+END-TO-END correct
+  ALL                     44/88   50.0%   [ 39.8% to  60.2%]
+  cut FITS                44/66   66.7%   [ 54.7% to  76.8%]
+  cut PAST_CUT             0/22    0.0%   [  0.0% to  14.9%]
+  position START          12/23   52.2%   [ 33.0% to  70.8%]
+  position MIDDLE          7/12   58.3%   [ 32.0% to  80.7%]
+  position END            25/53   47.2%   [ 34.4% to  60.3%]
+  script LATIN (smoke if not LATIN)  36/79   45.6%   [ 35.0% to  56.5%]
+  script DEVANAGARI (smoke if not LATIN)   4/5    80.0%   [ 37.6% to  96.4%]
+  script MIXED (smoke if not LATIN)   4/4   100.0%   [ 51.0% to 100.0%]
+  type BANK_STATEMENT      3/27   11.1%   [  3.9% to  28.1%]
+  type ELECTRICITY         2/6    33.3%   [  9.7% to  70.0%]
+  type MOBILE              1/7    14.3%   [  2.6% to  51.3%]
+  type INSURANCE           7/14   50.0%   [ 26.8% to  73.2%]
+  type RENTAL             14/14  100.0%   [ 78.5% to 100.0%]
+  type DISCHARGE           6/7    85.7%   [ 48.7% to  97.4%]
+  type SCREENSHOT          3/4    75.0%   [ 30.1% to  95.4%]
+  type NOTICE              8/9    88.9%   [ 56.5% to  98.0%]

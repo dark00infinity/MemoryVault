@@ -152,10 +152,13 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             prompt,
             callback = object : MessageCallback {
                 override fun onMessage(message: Message) {
-                    trySend(message.toString())
+                    val text = message.toString()
+                    val sent = trySend(text).isSuccess
+                    trace?.invoke("onMessage sent=$sent length=${text.length}")
                 }
 
                 override fun onDone() {
+                    trace?.invoke("onDone")
                     if (benchmark) logBenchmark(chat)
                     close()
                 }
@@ -200,6 +203,9 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
         /** Speculative decoding (a small draft model guesses ahead); null leaves the library's default. Some GPUs get slower with it. */
         @Volatile var speculativeDecoding: Boolean? = null
+
+        /** For finding lost text: told when the library delivers a piece (and whether it was passed on) and when it is done. Null in the app. */
+        @Volatile var trace: ((String) -> Unit)? = null
 
         /** Logs time to first token and tokens per second after every reply (tag LiteRtBench). */
         @Volatile var benchmark: Boolean = false

@@ -126,6 +126,34 @@ class LongDocQualityTest {
         saveReport("quality_longdoc_map.txt")
     }
 
+    /**
+     * Shows what the model is given for questions and what it says, for finding why a retrieved answer is not used:
+     * -e explain "part of a question|part of another". Needs the answer model.
+     */
+    @Test
+    fun explainOne() = runBlocking {
+        val wanted = args.getString("explain")?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        assumeTrue("pass -e explain \"words of a question\"", !wanted.isNullOrEmpty())
+        assumeTrue("model not downloaded on this device", harness.modelAvailable)
+        harness.llm.ensureModelLoaded()
+        for (part in wanted!!) {
+            val t = tagged.firstOrNull { it.q.question.contains(part, ignoreCase = true) } ?: run { say("NO QUESTION CONTAINS: $part"); null } ?: continue
+            val q = t.q
+            val retrieval = harness.pipeline.retrieve(q.question)
+            val pattern = LongDocTags.pattern(q.anchor)
+            say("QUESTION: ${q.question}   (${t.located.position}, ${t.located.cut})")
+            say("EXPECTED: ${q.any}   ANCHOR: ${q.anchor}")
+            retrieval.chunks.forEachIndexed { i, c ->
+                say("CHUNK ${i + 1}: ${c.fileId} ${c.text.length} characters, holds the answer: ${pattern.containsMatchIn(c.text)}, starts: ${c.text.take(70).replace('\n', '/')}")
+            }
+            say("PROMPT (${retrieval.augmentedPrompt.length} characters):")
+            say(retrieval.augmentedPrompt)
+            say("RAW REPLY: " + harness.llm.complete(retrieval.augmentedPrompt, 200).orEmpty())
+            say("")
+        }
+        saveReport("quality_longdoc_explain.txt")
+    }
+
     private fun chunkSummary() {
         runBlocking {
             val census = harness.db.chunkDao().modelCensus()

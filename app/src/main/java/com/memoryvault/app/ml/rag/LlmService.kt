@@ -52,6 +52,13 @@ class LlmService @Inject constructor(
     @Volatile
     private var stopRequested = false
 
+    /**
+     * For finding where text is lost on its way to the screen: called with a stage ("raw", "filtered", "model", "detector",
+     * "answer", "verifier", "typed") and the text at that stage. Null in the app; the quality harness sets it with -e trace on.
+     */
+    @Volatile
+    var streamTrace: ((String, String) -> Unit)? = null
+
     // Serialises native calls: the Search quick-answer and the chat flow share one engine.
     // stopGeneration() deliberately does NOT take this lock so it can interrupt a running call.
     private val engineMutex = Mutex()
@@ -270,7 +277,10 @@ class LlmService @Inject constructor(
                 engineMutex.withLock {
                     generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
                         if (stopRequested) return@collect
-                        answer.append(detector.accept(token))
+                        streamTrace?.invoke("model", token)
+                        val released = detector.accept(token)
+                        streamTrace?.invoke("detector", released)
+                        answer.append(released)
                     }
                 }
             } catch (e: GenerationStalledException) {
@@ -280,6 +290,7 @@ class LlmService @Inject constructor(
                 return@flow
             }
             answer.append(detector.finish())
+            streamTrace?.invoke("answer", answer.toString())
             when {
                 detector.matched -> emit(notFoundMessage)
                 stopRequested -> if (answer.isNotEmpty()) emit(sanitizer.clean(answer.toString()))
@@ -287,6 +298,7 @@ class LlmService @Inject constructor(
                     // Checked against the saved text only: the instructions' worked examples and today's date are not evidence.
                     val evidence = if (verifyEvidenceOnly) request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) } else request.prompt
                     val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), evidence)
+                    streamTrace?.invoke("verifier", if (unsupported.isEmpty()) "accepted" else "rejected, values not in the evidence: $unsupported")
                     if (unsupported.isEmpty()) {
                         typed(answer.toString(), sanitizer)
                     } else {
@@ -326,7 +338,9 @@ class LlmService @Inject constructor(
     private suspend fun kotlinx.coroutines.flow.FlowCollector<String>.typed(text: String, sanitizer: ResponseSanitizer) {
         for ((index, word) in text.split(' ').withIndex()) {
             if (stopRequested) break
-            emit(sanitizer.clean(if (index == 0) word else " $word"))
+            val shown = sanitizer.clean(if (index == 0) word else " $word")
+            streamTrace?.invoke("typed", shown)
+            emit(shown)
         }
     }
 
@@ -452,7 +466,9 @@ class LlmService @Inject constructor(
             generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy, constraint)
                 .withWatchdog(limitsFor(generator)) { generator.stop() }
                 .collect { raw ->
+                    streamTrace?.invoke("raw", raw)
                     val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
+                    streamTrace?.invoke("filtered", txt)
                     if (txt.isNotEmpty()) emit(txt)
                 }
         } catch (e: CancellationException) {

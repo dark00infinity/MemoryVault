@@ -145,6 +145,11 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.answerLevels = InstrumentationRegistry.getArguments().getString("levels") == "on"
         llm.greedyJudgements = InstrumentationRegistry.getArguments().getString("greedy") != "off"
         llm.verifyEvidenceOnly = InstrumentationRegistry.getArguments().getString("evidence") != "prompt"
+        // -e trace on: every stage of the answer text goes to the log (tag STREAM), to find where letters are lost.
+        if (InstrumentationRegistry.getArguments().getString("trace") == "on") {
+            llm.streamTrace = { stage, text -> android.util.Log.i("STREAM", "$stage|" + text.replace("\n", "\\n")) }
+            com.memoryvault.app.ml.llm.LiteRtGenerator.trace = { event -> android.util.Log.i("STREAM", "library|$event") }
+        }
         promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))
         // -e notice off: the instructions without the sentence that says the saved text is data (task P3.1).
         promptBuilder.dataNotice = InstrumentationRegistry.getArguments().getString("notice") != "off"
