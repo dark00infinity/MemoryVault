@@ -90,6 +90,11 @@ fun HomeScreen(navController: NavController) {
         }
     }
 
+    val scanDocument = com.memoryvault.app.feature_upload.rememberDocumentScanner { pdf ->
+        val stamp = java.text.SimpleDateFormat("d MMM yyyy HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
+        uploadViewModel.uploadFile(pdf, "Scan $stamp.pdf", "application/pdf")
+    }
+
     fun takePhoto() {
         val photoFile = TempFiles.newCameraFile(context)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
@@ -303,6 +308,10 @@ fun HomeScreen(navController: NavController) {
                 UploadOption(stringResource(R.string.add_take_photo), Icons.Filled.CameraAlt) {
                     showUploadMenu = false
                     takePhoto()
+                }
+                UploadOption(stringResource(R.string.add_scan_document), Icons.Filled.CameraAlt) {
+                    showUploadMenu = false
+                    scanDocument()
                 }
                 UploadOption(stringResource(R.string.add_choose_file), Icons.Filled.AttachFile) {
                     showUploadMenu = false

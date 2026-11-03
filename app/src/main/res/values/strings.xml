@@ -39,6 +39,8 @@
     <string name="uploading">Uploading…</string>
     <string name="upload_failed_title">Upload Failed</string>
     <string name="add_take_photo">Take a photo</string>
+    <string name="add_scan_document">Scan a document</string>
+    <string name="scan_not_available">The document scanner is not available on this phone</string>
     <string name="add_choose_file">Choose a photo or file</string>
     <string name="cd_upload">Upload</string>
     <string name="ai_banner_title">Get smart answers</string>

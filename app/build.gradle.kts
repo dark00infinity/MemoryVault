@@ -148,6 +148,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.pdf.document.service)
     implementation(libs.mlkit.text.recognition.devanagari)
+    implementation(libs.mlkit.document.scanner)
 
     // Coil
     implementation(libs.coil.compose)
