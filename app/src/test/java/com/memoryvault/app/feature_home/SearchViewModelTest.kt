@@ -270,11 +270,19 @@ class SearchViewModelTest {
 
     @Test
     fun `the model is warmed up once however many queries are typed`() {
+        every { llm.keepsModelWarm() } returns true
         vm.onQueryChange("ho")
         vm.onQueryChange("hot")
         vm.onQueryChange("hote")
         vm.onQueryChange("hotel")
         coVerify(exactly = 1) { llm.ensureModelLoaded() }
+    }
+
+    @Test
+    fun `a phone that does not keep the model warm does not load it while typing`() {
+        every { llm.keepsModelWarm() } returns false
+        vm.onQueryChange("hotel")
+        coVerify(exactly = 0) { llm.ensureModelLoaded() }
     }
 
     @Test

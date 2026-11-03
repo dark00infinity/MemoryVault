@@ -61,4 +61,33 @@ class DeviceSupportTest {
         assertEquals(UserMessage.DEVICE_LOW_MEMORY, DeviceSupport.errorFor(DeviceSupport.Result.TOO_LITTLE_MEMORY))
         assertEquals(UserMessage.DEVICE_UNSUPPORTED_CPU, DeviceSupport.errorFor(DeviceSupport.Result.UNSUPPORTED_CPU))
     }
+
+    // ---- how the model is used ----
+
+    @Test
+    fun `a 4 GB phone only searches`() {
+        assertEquals(DeviceSupport.Tier.SEARCH_ONLY, DeviceSupport.tier(fourGbPhone, arrayOf("arm64-v8a")))
+    }
+
+    @Test
+    fun `a 6 GB phone loads the model when a question is asked`() {
+        assertEquals(DeviceSupport.Tier.ON_DEMAND, DeviceSupport.tier(sixGbPhone, arrayOf("arm64-v8a")))
+    }
+
+    @Test
+    fun `an 8 GB phone keeps the model warm`() {
+        assertEquals(DeviceSupport.Tier.WARM, DeviceSupport.tier(7_400_000_000L, arrayOf("arm64-v8a")))
+    }
+
+    @Test
+    fun `a 32 bit phone only searches whatever its memory`() {
+        assertEquals(DeviceSupport.Tier.SEARCH_ONLY, DeviceSupport.tier(12_000_000_000L, arrayOf("armeabi-v7a")))
+    }
+
+    @Test
+    fun `the tier boundaries are where the phones' reported memory falls`() {
+        assertEquals(DeviceSupport.Tier.ON_DEMAND, DeviceSupport.tier(DeviceSupport.MIN_RAM_BYTES, arrayOf("arm64-v8a")))
+        assertEquals(DeviceSupport.Tier.ON_DEMAND, DeviceSupport.tier(DeviceSupport.WARM_RAM_BYTES - 1, arrayOf("arm64-v8a")))
+        assertEquals(DeviceSupport.Tier.WARM, DeviceSupport.tier(DeviceSupport.WARM_RAM_BYTES, arrayOf("arm64-v8a")))
+    }
 }

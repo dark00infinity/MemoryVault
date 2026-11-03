@@ -14,6 +14,7 @@ import com.memoryvault.app.ml.llm.TextGenerator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
@@ -151,6 +152,38 @@ class LlmService @Inject constructor(
 
     @Volatile
     private var active: TextGenerator? = null
+
+    /** The phone's memory class; replaced in tests. */
+    @androidx.annotation.VisibleForTesting
+    internal var ramTier: () -> com.memoryvault.app.ml.model.DeviceSupport.Tier = { com.memoryvault.app.ml.model.DeviceSupport.tier(context) }
+
+    /** True when the model is worth loading while the person is still typing: only on phones with plenty of memory. */
+    fun keepsModelWarm(): Boolean = ramTier() == com.memoryvault.app.ml.model.DeviceSupport.Tier.WARM
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    private var idleUnload: kotlinx.coroutines.Job? = null
+
+    /** How long the model stays loaded after its last use on a phone that does not keep it warm. */
+    @androidx.annotation.VisibleForTesting
+    internal var idleUnloadMillis: Long = IDLE_UNLOAD_MILLIS
+
+    /** Restarts the idle timer. On phones that keep the model warm nothing is scheduled. */
+    private fun touch() {
+        idleUnload?.cancel()
+        if (ramTier() == com.memoryvault.app.ml.model.DeviceSupport.Tier.WARM) return
+        idleUnload = scope.launch {
+            kotlinx.coroutines.delay(idleUnloadMillis)
+            unloadModel()
+        }
+    }
+
+    /**
+     * The system is running short of memory: free the model (it loads again at the next question). Waits for an answer that
+     * is being written, because freeing the model under it would end the answer.
+     */
+    suspend fun onMemoryPressure() {
+        if (active != null) unloadModel()
+    }
 
     /** Replaces the real runtimes, for tests with a fake model. */
     @androidx.annotation.VisibleForTesting
@@ -372,6 +405,8 @@ class LlmService @Inject constructor(
      */
     private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false, constraint: OutputConstraint? = null): Flow<String> = flow {
         val generator = active ?: return@flow
+        // The idle timer runs from the end of the last use.
+        idleUnload?.cancel()
         try {
             generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy, constraint)
                 .withWatchdog(limitsFor(generator)) { generator.stop() }
@@ -390,11 +425,14 @@ class LlmService @Inject constructor(
             active = null
             isLoaded = false
             emit("\n" + context.getString(R.string.error_answer_failed))
+        } finally {
+            touch()
         }
     }
 
     private companion object {
         const val TAG = "LlmService"
+        const val IDLE_UNLOAD_MILLIS = 3 * 60 * 1000L
         const val ANSWER_TOKENS = 1024
         const val EXPANSION_TOKENS = 48
         const val LIST_INTENT_TOKENS = 3

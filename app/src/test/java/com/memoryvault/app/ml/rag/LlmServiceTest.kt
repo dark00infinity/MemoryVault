@@ -175,6 +175,48 @@ class LlmServiceTest {
     }
 
     @Test
+    fun `on a phone that does not keep the model warm it is freed after a while`() = runTest {
+        service.ramTier = { com.memoryvault.app.ml.model.DeviceSupport.Tier.ON_DEMAND }
+        service.idleUnloadMillis = 150
+        ready(FakeModel(listOf("Your rent is Rs 18,500.")))
+        assertEquals("Your rent is Rs 18,500.", answer(request()))
+        assertTrue("still loaded right after the answer", service.isModelLoaded())
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(700) }
+        assertFalse("freed after the idle time", service.isModelLoaded())
+    }
+
+    @Test
+    fun `on a phone with plenty of memory the model stays loaded`() = runTest {
+        service.ramTier = { com.memoryvault.app.ml.model.DeviceSupport.Tier.WARM }
+        service.idleUnloadMillis = 100
+        ready(FakeModel(listOf("Your rent is Rs 18,500.")))
+        answer(request())
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(500) }
+        assertTrue(service.isModelLoaded())
+        assertTrue(service.keepsModelWarm())
+    }
+
+    @Test
+    fun `only phones with plenty of memory load the model while the person types`() {
+        service.ramTier = { com.memoryvault.app.ml.model.DeviceSupport.Tier.ON_DEMAND }
+        assertFalse(service.keepsModelWarm())
+        service.ramTier = { com.memoryvault.app.ml.model.DeviceSupport.Tier.SEARCH_ONLY }
+        assertFalse(service.keepsModelWarm())
+    }
+
+    @Test
+    fun `the model is freed when the system runs short of memory and loads again for the next question`() = runTest {
+        service.ramTier = { com.memoryvault.app.ml.model.DeviceSupport.Tier.WARM }
+        val model = FakeModel(listOf("Your rent is Rs 18,500."))
+        ready(model)
+        service.onMemoryPressure()
+        assertFalse(service.isModelLoaded())
+        // The next question loads it again (the fake loads on request).
+        assertTrue(service.loadModel("fake.litertlm"))
+        assertEquals("Your rent is Rs 18,500.", answer(request()))
+    }
+
+    @Test
     fun `a listing is answered without the model`() = runTest {
         val model = FakeModel(listOf("should not be used"))
         ready(model)

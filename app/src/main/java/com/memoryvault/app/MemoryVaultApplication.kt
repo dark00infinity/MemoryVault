@@ -31,12 +31,21 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var vectorStore: VectorStore
 
+    @Inject
+    lateinit var llmService: com.memoryvault.app.ml.rag.LlmService
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
+
+    /** The answer model is the largest thing in memory: let go of it when the system asks for memory back. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) appScope.launch { runCatching { llmService.onMemoryPressure() } }
+    }
 
     override fun onCreate() {
         super.onCreate()

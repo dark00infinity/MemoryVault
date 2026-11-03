@@ -73,7 +73,7 @@ class SearchViewModel @Inject constructor(
         if (query.length >= 2) {
             // Start loading the language model while the user is still typing, so the
             // first answer does not also pay the model load time.
-            if (!warmedUp) {
+            if (!warmedUp && llmService.keepsModelWarm()) {
                 warmedUp = true
                 viewModelScope.launch { llmService.ensureModelLoaded() }
             }
