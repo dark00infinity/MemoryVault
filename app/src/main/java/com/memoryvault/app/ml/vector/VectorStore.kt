@@ -1,5 +1,7 @@
 package com.memoryvault.app.ml.vector
 
+import android.util.Log
+import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.ml.rag.EmbeddingService
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +135,19 @@ class VectorStore @Inject constructor(
         }
         built.recomputeCentre()
         index = built
+        if (BuildConfig.DEBUG) logCensus(built.size)
         return built
+    }
+
+    /**
+     * Debug builds only: which models the saved vectors come from. Chunks left under the hash stand-in or an older
+     * model are not in the index, which would otherwise be invisible (see EmbedderTruncationTest).
+     */
+    private suspend fun logCensus(indexed: Int) {
+        runCatching {
+            val census = chunkDao.modelCensus().joinToString { "${it.model.ifEmpty { "none" }}=${it.chunks}" }
+            Log.i("VectorStore", "index built with $indexed vectors; chunks by embedding model: $census")
+        }
     }
 
     private fun floatArrayToBytes(arr: FloatArray): ByteArray {

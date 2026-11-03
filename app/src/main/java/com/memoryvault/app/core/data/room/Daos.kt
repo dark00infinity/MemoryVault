@@ -111,6 +111,10 @@ interface ChunkDao {
     @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
     suspend fun getTexts(limit: Int, offset: Int): List<String>
 
+    /** How many chunks were embedded by each model ('' for none), for a debug log line when the index is built. */
+    @Query("SELECT embeddingModel AS model, COUNT(*) AS chunks FROM chunks GROUP BY embeddingModel")
+    suspend fun modelCensus(): List<ModelCount>
+
     /** The highest row id of any chunk (0 when there are none); with the count it tells whether the saved text has changed. */
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM chunks")
     suspend fun maxRowId(): Long
@@ -195,6 +199,9 @@ interface IndexedFolderDao {
     @Query("UPDATE indexed_folders SET lastScanDate = :timestamp WHERE uri = :uri")
     suspend fun updateLastScanDate(uri: String, timestamp: Long)
 }
+
+/** How many chunks one embedding model made. */
+data class ModelCount(val model: String, val chunks: Int)
 
 /** The text of one chunk and its row id. */
 data class ChunkText(val rowId: Long, val text: String)
