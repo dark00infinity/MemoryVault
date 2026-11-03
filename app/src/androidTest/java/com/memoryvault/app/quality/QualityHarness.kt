@@ -53,6 +53,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
     lateinit var store: VectorStore
     lateinit var keywordSearch: ChunkKeywordSearch
     lateinit var promptBuilder: PromptBuilder
+    private lateinit var repository: MemoryRepositoryImpl
+    private lateinit var service: FileProcessingService
 
     /** -e runtime llama uses the llama.cpp model; anything else uses the LiteRT-LM one the app downloads. */
     val modelFile: File get() {
@@ -75,9 +77,9 @@ class QualityHarness private constructor(val context: Context, private val docs:
             override suspend fun getStorageUsed() = 0L
             override fun getFilesDir() = context.filesDir.absolutePath
         }
-        val repository = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), store, storage)
+        repository = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), store, storage)
         val ocr = OcrService(context)
-        val service = FileProcessingService(
+        service = FileProcessingService(
             context, db, repository, storage, db.chunkDao(), ocr, PdfTextExtractor(context, ocr),
             Chunker(), embeddings, store,
             ChunkDateIndexer(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), db.chunkDao()),
@@ -138,13 +140,26 @@ class QualityHarness private constructor(val context: Context, private val docs:
         return this
     }
 
+    /** Saves a real image file as an item, saved at [savedMillis], and reads it as the app does. */
+    suspend fun addImage(file: File, savedMillis: Long) {
+        repository.insertMemory(
+            MemoryItem(
+                id = file.name, filename = file.name, title = file.name.substringBeforeLast('.'),
+                uploadDate = savedMillis, modifiedDate = savedMillis, mimeType = "image/jpeg", size = file.length(),
+                userNote = "", localPath = file.absolutePath, status = MemoryStatus.PROCESSING,
+                type = MemoryType.IMAGE, capturedDate = savedMillis,
+            ),
+        )
+        service.processFile(file.name)
+    }
+
     /** What the user would see for [question]: the retrieval result and the model's streamed answer. */
     suspend fun answer(question: String): Pair<com.memoryvault.app.core.domain.model.RetrievalResult, String> {
         val trimmed = question.trim()
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked)
+        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords)
         // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
         // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
         val mode = InstrumentationRegistry.getArguments().getString("mode")

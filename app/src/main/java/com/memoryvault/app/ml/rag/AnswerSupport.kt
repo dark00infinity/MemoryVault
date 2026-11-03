@@ -20,6 +20,8 @@ data class AnswerRequest(
     val itemNames: Map<String, String> = emptyMap(),
     /** True when the retrieved items were already picked for falling in the period the question names. */
     val datesChecked: Boolean = false,
+    /** The question's informative words (picked from the saved text), used to find the passage that answers it without a model. */
+    val focusWords: List<String> = emptyList(),
 )
 
 /**
@@ -85,6 +87,43 @@ object ExtractiveAnswerer {
 
     /** Share of the question's importance a sentence must cover to be offered as an answer. */
     const val MIN_COVERAGE = 0.4
+
+    /** Words of a passage shown to the user when no model can write an answer. */
+    const val PASSAGE_WORDS = 45
+
+    /**
+     * The stretch of retrieved text that holds the most of the question's informative words, for phones where the model
+     * is not installed. Text read from screenshots has no sentences (a price sits several lines away from the name of the
+     * thing), so this looks at a window of words instead. At least two of the words must be in the window when the
+     * question has two or more, so a question about something that is not saved still finds nothing.
+     */
+    fun bestPassage(focusWords: List<String>, chunks: List<Chunk>): String? {
+        val focus = focusWords.map { it.lowercase(Locale.ROOT) }.distinct()
+        if (focus.isEmpty()) return null
+        val needed = minOf(2, focus.size)
+        val tokenised = chunks.map { WordTokenizer.words(it.text) }
+        // A word found in few of the retrieved chunks says more about where the answer is than one found in all of them.
+        val weight = focus.associateWith { word -> 1.0 / tokenised.count { words -> words.any { it.text == word } }.coerceAtLeast(1) }
+        var best: String? = null
+        var bestScore = 0.0
+        var bestCount = 0
+        for ((index, chunk) in chunks.withIndex()) {
+            val words = tokenised[index]
+            for (from in words.indices) {
+                val to = minOf(words.size, from + PASSAGE_WORDS)
+                val matched = (from until to).map { words[it].text }.filter { it in focus }.toSet()
+                // Most of the asked words first; among equals, the window with the rarer ones.
+                val score = matched.size + matched.sumOf { weight.getValue(it) } / (focus.size + 1)
+                if (score > bestScore + 1e-9) {
+                    bestScore = score
+                    bestCount = matched.size
+                    val text = chunk.text.substring(words[from].start, words[to - 1].end).replace(Regex("\\s+"), " ")
+                    best = (if (from > 0) "… " else "") + text + (if (to < words.size) " …" else "")
+                }
+            }
+        }
+        return best.takeIf { bestCount >= needed }
+    }
 
     fun bestSentence(question: String, chunks: List<Chunk>): String? {
         val questionWords = WordTokenizer.words(question).map { it.text }.distinct()

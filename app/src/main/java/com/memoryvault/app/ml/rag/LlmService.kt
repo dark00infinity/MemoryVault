@@ -198,6 +198,12 @@ class LlmService @Inject constructor(
 
     /** The sentence of the retrieved text that best covers the question, or the not-found message. */
     private fun extractiveAnswer(request: AnswerRequest): String {
+        if (!isLoaded) {
+            // No model to write an answer: show the passage that holds the question's words, and say why it is not a sentence.
+            ExtractiveAnswerer.bestPassage(request.focusWords, request.chunks)?.let {
+                return context.getString(R.string.answer_closest_text, it)
+            }
+        }
         val sentence = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
         return if (sentence == null) notFoundMessage else context.getString(R.string.answer_from_saved_items, sentence)
     }

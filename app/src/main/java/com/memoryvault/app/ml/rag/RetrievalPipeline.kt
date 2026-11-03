@@ -193,15 +193,20 @@ class RetrievalPipeline @Inject constructor(
 
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
+        // Of several items of the same kind (a bill saved every month) the newest is the one to answer from. A question that
+        // names a period has already picked its items by date, so their order is left alone.
+        val ordered = if (mention != null) chunks else {
+            RecencyOrder.newestFirst(chunks, memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate })
+        }
 
         // The question's own informative words (chosen from the saved text, so no list), for
         // marking them on screen.
         val highlightWords = keywordResult.keywords.map { it.word }
 
         RetrievalResult(
-            chunks = chunks,
-            sources = if (noEvidence) emptyList() else promptBuilder.buildSources(chunks, memories, highlightWords),
-            augmentedPrompt = promptBuilder.buildPrompt(question, chunks, memories, dateNote),
+            chunks = ordered,
+            sources = if (noEvidence) emptyList() else promptBuilder.buildSources(ordered, memories, highlightWords),
+            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote),
             listing = listing,
             highlightWords = highlightWords,
             dateNote = dateNote,
