@@ -90,7 +90,7 @@
     <string name="watched_folders_hint">Automatically add screenshots, downloads and more</string>
     <string name="settings_privacy_section">Privacy</string>
     <string name="app_lock">App lock</string>
-    <string name="app_lock_hint">Ask for a fingerprint, face or the phone's PIN to open, and again after 30 seconds away. This keeps other people out of the app; your items are encrypted with a key kept in the phone's secure hardware, not with your fingerprint</string>
+    <string name="app_lock_hint">Ask for a fingerprint, face or the phone\'s PIN to open, and again after 30 seconds away. This keeps other people out of the app; your items are encrypted with a key kept in the phone\'s secure hardware, not with your fingerprint</string>
     <string name="ocr_devanagari">Read Hindi and other Devanagari text</string>
     <string name="ocr_devanagari_hint">Also read text written in Devanagari in photos and scanned PDFs. Applies to items you add from now on.</string>
     <string name="hide_screen">Hide screen contents</string>
