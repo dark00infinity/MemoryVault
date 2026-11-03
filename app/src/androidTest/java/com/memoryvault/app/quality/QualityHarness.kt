@@ -130,6 +130,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // -e constrain on makes the one-word judgements answer under an enforced format (regex), to measure it.
         llm.constrainedJudgements = InstrumentationRegistry.getArguments().getString("constrain") == "on"
         // -e greedy off: judgements sampled as before patch 05. -e evidence prompt: values checked against the whole prompt as before patch 01.
+        // -e levels on: labels answers found / possibly right (task P5.2), to measure what the slot check catches.
+        llm.answerLevels = InstrumentationRegistry.getArguments().getString("levels") == "on"
         llm.greedyJudgements = InstrumentationRegistry.getArguments().getString("greedy") != "off"
         llm.verifyEvidenceOnly = InstrumentationRegistry.getArguments().getString("evidence") != "prompt"
         promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))

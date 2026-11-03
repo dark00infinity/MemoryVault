@@ -51,6 +51,17 @@ class RetrievalPipeline @Inject constructor(
 
     private val hubness = Hubness()
 
+    /**
+     * How far to stand behind [answer], given the kind of value the question asked for (see [SlotCheck]): found, possibly
+     * right (check the source), or not found. [refused] is true when the model had no answer.
+     */
+    fun answerLevel(slot: Slot, answer: String, evidence: String, refused: Boolean): AnswerLevel =
+        SlotCheck.level(
+            refused = refused,
+            valuesInEvidence = AnswerVerifier.unsupportedValues(answer, evidence).isEmpty(),
+            slotSupported = SlotCheck.supported(slot, answer, evidence, dateResolver),
+        )
+
     /** Whether a period in a question is also looked up in the items' own dates (on in the app; off only to measure what it adds). */
     @Volatile
     var datesInItems: Boolean = true

@@ -37,7 +37,7 @@ object AnswerVerifier {
     private val GROUP_SEPARATOR = Regex("""(?<=\d),(?=\d)""")
 
     /** [text] with the commas that group digits removed. */
-    private fun ungrouped(text: String): String = GROUP_SEPARATOR.replace(text, "")
+    internal fun ungrouped(text: String): String = GROUP_SEPARATOR.replace(text, "")
 
     /**
      * The part of a prompt built by PromptBuilder that holds the saved text: from the first context or notes block, or

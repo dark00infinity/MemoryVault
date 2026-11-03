@@ -462,6 +462,13 @@ private fun QuickAnswerCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        when (uiState.answerLevel) {
+                            com.memoryvault.app.ml.rag.AnswerLevel.FOUND ->
+                                Text(stringResource(R.string.answer_level_found), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            com.memoryvault.app.ml.rag.AnswerLevel.CHECK ->
+                                Text(stringResource(R.string.answer_level_check), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            else -> Unit
+                        }
                         if (uiState.quickAnswer.isNotBlank() && !uiState.isAnswering) {
                             TextButton(onClick = { reporting = true }) { Text(stringResource(R.string.report_answer)) }
                         }

@@ -151,6 +151,39 @@ class LlmService @Inject constructor(
     @Volatile
     var verifyEvidenceOnly: Boolean = true
 
+    /**
+     * Whether an answer is labelled "found" or "possibly, please check" (see [SlotCheck]). Off until a quality run shows that
+     * it catches wrong answers without turning right ones into "check"; on only to measure it (`-e levels on`).
+     */
+    @Volatile
+    var answerLevels: Boolean = false
+
+    /**
+     * The kind of value [question] asks for, from one short greedy call. [Slot.OTHER] when no model is loaded or the call
+     * fails, which the check treats as "not checked".
+     */
+    suspend fun askedSlot(question: String): Slot {
+        if (!isLoaded) return Slot.OTHER
+        val prompt = "Decide what kind of value a question asks for.\n" +
+            "AMOUNT: a price, a payment or another sum of money.\n" +
+            "DATE: a day, a date or a deadline.\n" +
+            "NUMBER: a quantity or a count that is not money.\n" +
+            "ID: a reference, account, policy, phone or serial number.\n" +
+            "PERSON: a name of a person.\n" +
+            "PLACE: a name of a place or an address.\n" +
+            "OTHER: anything else.\n" +
+            "Examples:\n" +
+            "\"how much is the rent\" is AMOUNT\n" +
+            "\"when is my passport valid till\" is DATE\n" +
+            "\"what is my policy number\" is ID\n" +
+            "\"who is my landlord\" is PERSON\n" +
+            "\"where is the party\" is PLACE\n" +
+            "\"how many kids are invited\" is NUMBER\n" +
+            "\"what is the wifi network called\" is OTHER\n" +
+            "Question: \"${question.trim()}\" is"
+        return SlotCheck.parse(complete(prompt, SLOT_TOKENS, greedy = greedyJudgements, constraint = constraint("(AMOUNT|DATE|NUMBER|ID|PERSON|PLACE|OTHER)")))
+    }
+
     private fun constraint(pattern: String): OutputConstraint? =
         if (constrainedJudgements) OutputConstraint.Regex(pattern) else null
 
@@ -446,6 +479,7 @@ class LlmService @Inject constructor(
         const val LIST_INTENT_TOKENS = 3
         const val SEVERAL_INTENT_TOKENS = 3
         const val SET_VERDICT_TOKENS = 3
+        const val SLOT_TOKENS = 4
         const val MAX_SET_ITEMS = 12
         const val SET_ITEM_CHARS = 300
         const val SET_LINE_CHARS = 160

@@ -54,6 +54,8 @@
     <string name="answer_saved_many">On %1$s you saved %2$d items: %3$s.</string>
     <string name="answer_saved_unmatched_one">I couldn\'t find what you asked about in your saved items. This is the only item you saved on %1$s: %2$s.</string>
     <string name="answer_saved_unmatched_many">I couldn\'t find what you asked about in your saved items. These are the %2$d items you saved on %1$s, in case one is what you mean: %3$s.</string>
+    <string name="answer_level_found">Found in your saved items</string>
+    <string name="answer_level_check">This may not be what you asked for. Please check the source below.</string>
     <string name="report_answer">Report this answer</string>
     <string name="report_title">Report this answer</string>
     <string name="report_reason_wrong">It is wrong</string>

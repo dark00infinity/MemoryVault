@@ -29,6 +29,8 @@ data class SearchUiState(
     val answerSources: List<Source> = emptyList(),
     val highlightWords: List<String> = emptyList(),
     val answerError: UserMessage? = null,
+    /** How far the app stands behind the answer; null unless the levels are switched on. */
+    val answerLevel: com.memoryvault.app.ml.rag.AnswerLevel? = null,
 )
 
 @HiltViewModel
@@ -111,6 +113,7 @@ class SearchViewModel @Inject constructor(
                 quickAnswer = "",
                 answerSources = emptyList(),
                 answerError = null,
+                answerLevel = null,
             )
             try {
                 llmService.ensureModelLoaded()
@@ -131,10 +134,17 @@ class SearchViewModel @Inject constructor(
                 // The sources were only the closest matches; listing them under a
                 // "not found" reply would suggest they contain the answer.
                 val notFound = _uiState.value.quickAnswer == llmService.notFoundMessage
+                val level = if (llmService.answerLevels && retrievalResult.listing == null && !retrievalResult.several && !notFound) {
+                    val slot = llmService.askedSlot(question)
+                    retrievalPipeline.answerLevel(slot, _uiState.value.quickAnswer, retrievalResult.evidence, refused = false)
+                } else {
+                    null
+                }
                 _uiState.value = _uiState.value.copy(
                     isAnswering = false,
                     isRetrievingAnswer = false,
                     answerSources = if (notFound) emptyList() else _uiState.value.answerSources,
+                    answerLevel = level,
                 )
             } catch (e: CancellationException) {
                 throw e
