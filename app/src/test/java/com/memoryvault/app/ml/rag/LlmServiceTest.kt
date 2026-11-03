@@ -6,10 +6,12 @@ import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.TextGenerator
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -51,7 +53,10 @@ class LlmServiceTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        service = LlmService(context, mockk<ModelRepository>(relaxed = true), SettingsDataStore(context))
+        // A mock, not the real store: its DataStore is one per process and would tie other Robolectric tests to this one's folder.
+        val settings = mockk<SettingsDataStore>(relaxed = true)
+        every { settings.activeModelId } returns flowOf(null)
+        service = LlmService(context, mockk<ModelRepository>(relaxed = true), settings)
         service.limitsFor = { WatchdogLimits(firstTokenMillis = 500, betweenTokensMillis = 200) }
     }
 

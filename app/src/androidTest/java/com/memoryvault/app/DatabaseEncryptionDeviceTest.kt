@@ -84,7 +84,7 @@ class DatabaseEncryptionDeviceTest {
         plain.close()
         assertTrue(DatabaseEncryption.isPlaintext(file))
 
-        val passphrase = DatabaseKey.forApp(context).passphrase()
+        val passphrase = DatabaseKey.appPassphrase(context)
         DatabaseEncryption.encryptIfPlaintext(context, name, passphrase)
 
         assertFalse(DatabaseEncryption.isPlaintext(file))

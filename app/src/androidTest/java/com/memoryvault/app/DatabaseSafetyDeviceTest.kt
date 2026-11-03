@@ -81,7 +81,7 @@ class DatabaseSafetyDeviceTest {
         )
         first.close()
         val file = context.getDatabasePath(name)
-        val passphrase = DatabaseKey.forApp(context).passphrase()
+        val passphrase = DatabaseKey.appPassphrase(context)
         SQLiteDatabase.openDatabase(file.path, passphrase, null, SQLiteDatabase.OPEN_READWRITE, null, null).use { it.version = MemoryVaultDatabase.VERSION - 1 }
 
         // The upgrade to the current version is made to fail half way.

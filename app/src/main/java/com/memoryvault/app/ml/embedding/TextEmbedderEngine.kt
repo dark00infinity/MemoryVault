@@ -65,13 +65,46 @@ class TextEmbedderEngine @Inject constructor(
         return embedder
     }
 
+    /**
+     * When the model rejects a text for being over its 512 tokens, embed the beginning of it instead of nothing. Without
+     * this a chunk that long got no vector (about 1,500 characters of prose or 1,100-1,250 of a bill, measured on a
+     * Galaxy S24), was kept out of the index and was only found by keyword. The saved quality sets have no chunk that
+     * long, so they cannot show a difference; it is a switch only so that the old behaviour can be measured. The proper
+     * fix is chunks sized to the limit (task P4.1). The reset after a failed run (below) does not depend on this.
+     */
+    @Volatile
+    var truncateLongText: Boolean = true
+
     @Synchronized
     fun embed(text: String, role: EmbedRole = EmbedRole.DOCUMENT): FloatArray? {
-        val engine = ensureEmbedder() ?: return null
-        return runCatching {
-            val result = if (modelFile != null) engine.embed(text, formatFor(role)) else engine.embed(text)
-            result.embeddingResult().embeddings().firstOrNull()?.floatEmbedding()
-        }.onFailure { Log.e(TAG, "Embedding failed", it) }.getOrNull()
+        var attempt = text
+        repeat(MAX_ATTEMPTS) {
+            val engine = ensureEmbedder() ?: return null
+            try {
+                val result = if (modelFile != null) engine.embed(attempt, formatFor(role)) else engine.embed(attempt)
+                return result.embeddingResult().embeddings().firstOrNull()?.floatEmbedding()
+            } catch (e: Exception) {
+                Log.e(TAG, "Embedding failed", e)
+                // A run that failed leaves MediaPipe's graph unusable: every later text, however short, fails as well until
+                // the process restarts (seen on a Galaxy S24 after one 1,300-token chunk). A new embedder is made for the next call.
+                resetEmbedder()
+                val tokens = EmbedderLimits.rejectedTokens(e.message ?: e.cause?.message)
+                if (!truncateLongText || tokens == null) return null
+                val keep = EmbedderLimits.charsToKeep(attempt, tokens)
+                if (keep >= attempt.length) return null
+                Log.w(TAG, "Text of $tokens tokens is over the limit; trying the first $keep of ${attempt.length} characters")
+                attempt = attempt.take(keep)
+            }
+        }
+        return null
+    }
+
+    /** Throws the embedder away so that the next call builds a new one (the model file is read again). */
+    @Synchronized
+    private fun resetEmbedder() {
+        runCatching { embedder?.close() }
+        embedder = null
+        created = false
     }
 
     private fun formatFor(role: EmbedRole): TextEmbedder.TextFormatContext = when (role) {
@@ -87,6 +120,7 @@ class TextEmbedderEngine @Inject constructor(
 
     companion object {
         private const val TAG = "TextEmbedderEngine"
+        private const val MAX_ATTEMPTS = 3
         private const val MODEL_ASSET = "universal_sentence_encoder.tflite"
         const val BUNDLED_ID = "use-100-v1"
         const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-int4-p1"

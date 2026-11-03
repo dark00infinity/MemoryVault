@@ -47,36 +47,96 @@ class EmbedderTruncationTest {
         for (sample in samples()) {
             val full = engine.embed(sample.text)
             if (full == null) {
-                csv.append("${sample.id},${sample.group},${sample.text.length},0,NULL\n")
-                continue
+                csv.append("${sample.id},${sample.group},${sample.text.length},${sample.text.length},NULL\n")
             }
+            // The cosine to the whole text when it has a vector; otherwise only whether each prefix has one (OK / NULL).
             for (prefix in PREFIXES) {
                 val shown = if (prefix >= sample.text.length) sample.text else sample.text.take(prefix)
                 val vector = engine.embed(shown)
-                csv.append("${sample.id},${sample.group},${sample.text.length},${shown.length},${vector?.let { cosine(full, it) } ?: "NULL"}\n")
+                val value = when {
+                    vector == null -> "NULL"
+                    full == null -> "OK"
+                    else -> cosine(full, vector).toString()
+                }
+                csv.append("${sample.id},${sample.group},${sample.text.length},${shown.length},$value\n")
             }
         }
 
-        // The error case: what the engine does with far more text than any chunk holds.
-        val huge = samples().filter { it.group == "prose" }.joinToString("\n") { it.text }.repeat(10).take(10_000)
-        val hugeVector = engine.embed(huge)
-        csv.append("huge-10000,error-case,${huge.length},${huge.length},${if (hugeVector == null) "NULL" else "OK"}\n")
-        Log.i(TAG, "10,000 characters -> ${if (hugeVector == null) "NO VECTOR (long chunks would be stored with the hash stand-in)" else "a vector of ${hugeVector.size}"}")
+        // The error case: what the engine does with far more text than any chunk holds. Probed at several lengths of
+        // ordinary prose and of digit-heavy text to find where it stops returning a vector.
+        val pool = samples().filter { it.group == "prose" }.joinToString("\n") { it.text }.let { base -> generateSequence(base) { it }.take(40).joinToString("\n") }
+        val numericPool = samples().filter { it.group == "numeric" }.joinToString("\n") { it.text }.let { base -> generateSequence(base) { it }.take(80).joinToString("\n") }
+        for ((label, source) in listOf("prose" to pool, "numeric" to numericPool)) {
+            for (length in listOf(1_500, 2_000, 2_500, 3_000, 4_000, 5_000, 6_000, 8_000, 10_000)) {
+                val text = source.take(length)
+                val vector = engine.embed(text)
+                csv.append("limit-$label-$length,limit-$label,${text.length},${text.length},${if (vector == null) "NULL" else "OK"}\n")
+                Log.i(TAG, "$label $length characters -> ${if (vector == null) "NO VECTOR (a chunk this long would be stored with the hash stand-in)" else "a vector of ${vector.size}"}")
+            }
+        }
 
         out.writeText(csv.toString())
         Log.i(TAG, "wrote ${out.path}")
     }
 
+    /**
+     * The engine rejects a text of more than 512 tokens ("Input text is too long"). Does one rejection leave it unable
+     * to embed the short texts that follow?
+     */
+    @Test
+    fun anOverlongTextDoesNotBreakTheEmbedder() {
+        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.FILE_NAME}")
+        Assume.assumeTrue("the search model is not downloaded (${model.path})", model.exists())
+        val engine = TextEmbedderEngine(context).apply { useModel(model) }
+        val short = "Electricity bill Rs 1,284.50 due 5 December"
+        val long = "Electricity bill Rs 1,284.50 due 5 December. ".repeat(80)
+        val before = engine.embed(short) != null
+        val rejected = engine.embed(long) == null
+        val after = engine.embed(short) != null
+        val afterAgain = engine.embed(short) != null
+        Log.i(TAG, "short before=$before, long rejected=$rejected, short after=$after, short after again=$afterAgain")
+        org.junit.Assert.assertTrue("the short text must embed before", before)
+        org.junit.Assert.assertTrue("the long text is rejected (512 token limit)", rejected)
+        org.junit.Assert.assertTrue("after a rejection the embedder must still work", after && afterAgain)
+    }
+
+    /** With the option on, a text over the limit is embedded from its beginning instead of getting no vector. */
+    @Test
+    fun aLongTextCanBeEmbeddedFromItsBeginning() {
+        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.FILE_NAME}")
+        Assume.assumeTrue("the search model is not downloaded (${model.path})", model.exists())
+        val engine = TextEmbedderEngine(context).apply { useModel(model); truncateLongText = true }
+        val sentence = "The electricity bill for the Pune flat is Rs 1,284.50 and it is due on 5 December. "
+        val long = sentence.repeat(60) // about 5,000 characters, far over 512 tokens
+        val started = System.currentTimeMillis()
+        val vector = engine.embed(long)
+        Log.i(TAG, "long text embedded=${vector != null} in ${System.currentTimeMillis() - started} ms")
+        org.junit.Assert.assertNotNull("the long text should get a vector from its beginning", vector)
+        // It is about the same as the vector of a short piece of the same text.
+        val head = engine.embed(sentence.repeat(8))!!
+        val similarity = cosine(vector!!, head)
+        Log.i(TAG, "similarity to the first 8 sentences: $similarity")
+        org.junit.Assert.assertTrue("similarity $similarity", similarity > 0.9)
+        // And the engine still works for the next short text.
+        org.junit.Assert.assertNotNull(engine.embed("Passport renewal appointment"))
+    }
+
     private fun samples(): List<Sample> {
-        val docs = Locked.facts + HeldOut.facts
+        val docs = Locked.facts + HeldOut.facts + Locked.distractors(60) + HeldOut.distractors(60)
         val texts = docs.map { it.name to docText(it) }.filter { it.second.length >= 120 }
         val grouped = texts.groupBy { group(it.second) }
         val single = grouped.flatMap { (group, items) -> items.take(18).map { Sample(it.first, group, it.second) } }.take(50)
-        // Items are short; stack several of one group to get texts as long as the largest chunks.
+        // Items are short; stack items of one group (going round again if there are too few) to get texts as long as
+        // the largest chunks, starting at a different place for each of the six variants.
         val stacked = grouped.flatMap { (group, items) ->
-            (0 until 4).map { i ->
-                val picked = items.drop(i * 3).take(14).ifEmpty { items }
-                Sample("stack-$group-$i", group, picked.joinToString("\n") { it.second }.take(4_200))
+            (0 until 6).map { i ->
+                val text = StringBuilder()
+                var at = i * 5
+                while (text.length < 4_200) {
+                    text.append(items[at % items.size].second).append('\n')
+                    at++
+                }
+                Sample("stack-$group-$i", group, text.toString().take(4_200))
             }
         }
         return single + stacked
@@ -106,6 +166,6 @@ class EmbedderTruncationTest {
 
     private companion object {
         const val TAG = "TRUNCATION"
-        val PREFIXES = listOf(250, 500, 750, 1_000, 1_500, 2_000, 3_000, 4_000)
+        val PREFIXES = listOf(250, 500, 750, 1_000, 1_100, 1_200, 1_250, 1_300, 1_350, 1_400, 1_450, 1_500, 2_000, 3_000, 4_000)
     }
 }
