@@ -46,6 +46,17 @@ class RetrievalPipeline @Inject constructor(
     @Volatile
     var datesInItems: Boolean = true
 
+    /**
+     * Whether a question with no rare word in common with the saved text is rewritten by the model into the words an
+     * answering document would use (on in the app; off only to measure whether the rewriting makes near misses worse).
+     */
+    @Volatile
+    var useExpansion: Boolean = true
+
+    /** Whether a spell-corrected question also gets its own semantic search (on in the app; off only to measure it). */
+    @Volatile
+    var useCorrectedDense: Boolean = true
+
     suspend fun retrieve(asked: String): RetrievalResult = withContext(Dispatchers.Default) {
         val question = QueryNormalizer.normalize(asked)
         val now = System.currentTimeMillis()
@@ -79,7 +90,7 @@ class RetrievalPipeline @Inject constructor(
         // saved text is often a fine word the user chose ("plane"), not a typo. The corrected
         // question is searched as well and the two rankings are fused.
         val dense = vectorStore.search(question, topK = DENSE_CANDIDATES)
-        val correctedDense = if (searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = DENSE_CANDIDATES)
+        val correctedDense = if (!useCorrectedDense || searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = DENSE_CANDIDATES)
         // Identifiers the text recognition may have misread ("AI-101" saved as "Al-1O1") are searched
         // for under their saved spellings too.
         val misreads = contentWords.flatMap { vocab.confusables.variants(it) }
@@ -89,7 +100,7 @@ class RetrievalPipeline @Inject constructor(
         // No rare word in common with anything saved (only words like "my" or "where"): ask the
         // model what an answering document would say, and search for those words too. Skipped for
         // day questions and when the plain keyword search found real evidence.
-        val expansion = if (!keywordResult.strong && mention == null) expander.expand(question) else emptyList()
+        val expansion = if (useExpansion && !keywordResult.strong && mention == null) expander.expand(question) else emptyList()
         val expandedDense = if (expansion.isEmpty()) emptyList() else vectorStore.search(expansion.joinToString(" "), topK = DENSE_CANDIDATES)
         val expandedKeyword = if (expansion.isEmpty()) emptyList() else keywordSearch.search(expansion).chunks
 

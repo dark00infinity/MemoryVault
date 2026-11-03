@@ -572,6 +572,29 @@ class RetrievalPipelineIntegrationTest {
     }
 
     @Test
+    fun `with rewriting switched off the suggested words are not used`() = runTest {
+        memory("flight", "flight_ticket.pdf")
+        chunk("f1", "flight", "Indigo flight 6E-512 Delhi to Mumbai, boarding at 07:15")
+        memory("other", "car_keys.txt")
+        chunk("k1", "other", "My car keys are inside the blue drawer")
+        expansion = listOf("flight", "ticket", "boarding")
+        pipeline.useExpansion = false
+        val result = pipeline.retrieve("where am I flying to")
+        // Nothing in the question matches the item, and the model's words are not consulted.
+        assertTrue(result.chunks.none { it.id == "f1" })
+    }
+
+    @Test
+    fun `with the second semantic search switched off only the question as typed is searched`() = runTest {
+        memory("m1", "passport.txt")
+        chunk("c1", "m1", "Passport renewal appointment")
+        pipeline.useCorrectedDense = false
+        pipeline.retrieve("where is my passprt")
+        io.mockk.coVerify { vectors.search("where is my passprt", any()) }
+        io.mockk.coVerify(exactly = 0) { vectors.search("where is my passport", any()) }
+    }
+
+    @Test
     fun `suggestions are not asked for when the plain search already found something`() = runTest {
         memory("m", "a.txt")
         chunk("c1", "m", "insurance premium")

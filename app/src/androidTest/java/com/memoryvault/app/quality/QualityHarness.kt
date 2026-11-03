@@ -137,6 +137,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
         InstrumentationRegistry.getArguments().getString("top")?.toIntOrNull()?.let { pipeline.topChunks = it }
         // -e dates off measures the app without the dates written inside the items.
         pipeline.datesInItems = InstrumentationRegistry.getArguments().getString("dates") != "off"
+        // -e expansion off stops the model from rewriting questions that share no rare word with the saved text;
+        // -e correctedDense off drops the second semantic search on the spell-corrected question (both for the near-miss ablation).
+        pipeline.useExpansion = InstrumentationRegistry.getArguments().getString("expansion") != "off"
+        pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
         return this
     }
 
