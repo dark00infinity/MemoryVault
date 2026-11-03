@@ -75,7 +75,7 @@ class LlmService @Inject constructor(
             "\"which restaurant did I visit last month\" is OTHER\n" +
             "\"how much was the receipt I saved on Friday\" is OTHER\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = true, constraint = constraint("(LIST|OTHER)")) ?: return true
+        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = greedyJudgements, constraint = constraint("(LIST|OTHER)")) ?: return true
         return !reply.trim().startsWith("OTHER", ignoreCase = true)
     }
 
@@ -98,7 +98,7 @@ class LlmService @Inject constructor(
             "\"who is my landlord\" is ONE\n" +
             "\"what appointments do I have\" is MANY\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = true, constraint = constraint("(ONE|MANY)")) ?: return false
+        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = greedyJudgements, constraint = constraint("(ONE|MANY)")) ?: return false
         return reply.trim().startsWith("MANY", ignoreCase = true)
     }
 
@@ -115,7 +115,7 @@ class LlmService @Inject constructor(
             "Question: \"what do I have tomorrow\" Item: \"Dentist appointment tomorrow at 9 AM.\" Answer: YES\n" +
             "Question: \"list my insurance policies\" Item: \"Gym membership expires in March.\" Answer: NO\n" +
             "Question: \"${question.trim()}\" Item: \"${itemText.trim().replace('\n', ' ').take(SET_ITEM_CHARS)}\" Answer:"
-        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = true, constraint = constraint("(YES|NO)")) ?: return true
+        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = greedyJudgements, constraint = constraint("(YES|NO)")) ?: return true
         return !reply.trim().startsWith("NO", ignoreCase = true)
     }
 
@@ -142,6 +142,14 @@ class LlmService @Inject constructor(
      */
     @Volatile
     var constrainedJudgements: Boolean = false
+
+    /** Whether the one-word judgements take the most likely token (patch 05 / M6). Off only to measure what it changed (`-e greedy off`). */
+    @Volatile
+    var greedyJudgements: Boolean = true
+
+    /** Whether an answer's values are checked against the saved text only (patch 01 / H1), not the whole prompt. Off only to measure (`-e evidence prompt`). */
+    @Volatile
+    var verifyEvidenceOnly: Boolean = true
 
     private fun constraint(pattern: String): OutputConstraint? =
         if (constrainedJudgements) OutputConstraint.Regex(pattern) else null
@@ -244,7 +252,7 @@ class LlmService @Inject constructor(
                 stopRequested -> if (answer.isNotEmpty()) emit(sanitizer.clean(answer.toString()))
                 else -> {
                     // Checked against the saved text only: the instructions' worked examples and today's date are not evidence.
-                    val evidence = request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) }
+                    val evidence = if (verifyEvidenceOnly) request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) } else request.prompt
                     val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), evidence)
                     if (unsupported.isEmpty()) {
                         typed(answer.toString(), sanitizer)
