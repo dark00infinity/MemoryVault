@@ -65,6 +65,16 @@ class EmbeddingModelManager @Inject constructor(
     private val partFile get() = File(modelsDir, EmbeddingModelCatalog.FILE_NAME + ".part")
     private val lock = Mutex()
     private val downloader = ModelDownloader()
+    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+
+    private fun checksumFailures(): Int = prefs.getInt(KEY_CHECKSUM_FAILURES, 0)
+
+    /**
+     * Whether the background download should still try. After [MAX_CHECKSUM_FAILURES] downloads that did not match the
+     * pinned checksum (the file on the server was replaced) it stops, search stays on the bundled model, and the
+     * person can still start a download by hand.
+     */
+    fun autoDownloadAllowed(): Boolean = checksumFailures() < MAX_CHECKSUM_FAILURES
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -140,8 +150,12 @@ class EmbeddingModelManager @Inject constructor(
                 val actual = DownloadPolicy.sha256Hex(partFile)
                 if (!actual.equals(EmbeddingModelCatalog.SHA256, ignoreCase = true)) {
                     downloader.discard(partFile)
+                    // The address names the "latest" file while the checksum is pinned, so a new upload by Google fails
+                    // here every time. Counted, so the automatic download stops fetching 184 MB again and again.
+                    prefs.edit().putInt(KEY_CHECKSUM_FAILURES, checksumFailures() + 1).apply()
                     throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
                 }
+                prefs.edit().remove(KEY_CHECKSUM_FAILURES).apply()
                 finalFile.delete()
                 if (!partFile.renameTo(finalFile)) throw UserFacingException(UserMessage.MODEL_SAVE_FAILED)
                 downloader.discard(partFile)
@@ -174,5 +188,11 @@ class EmbeddingModelManager @Inject constructor(
     private fun initialProgress(): Int {
         val existing = if (partFile.exists()) partFile.length() else 0L
         return ((existing * 100) / EmbeddingModelCatalog.SIZE_BYTES).toInt().coerceIn(0, 99)
+    }
+
+    private companion object {
+        const val PREFS = "embedding_model"
+        const val KEY_CHECKSUM_FAILURES = "checksum_failures"
+        const val MAX_CHECKSUM_FAILURES = 3
     }
 }

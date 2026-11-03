@@ -27,7 +27,9 @@ class EmbeddingModelWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        if (!manager.download()) return Result.retry()
+        // The file on the server no longer matches the pinned checksum: stop downloading it in the background.
+        if (!manager.autoDownloadAllowed()) return Result.success()
+        if (!manager.download()) return if (manager.autoDownloadAllowed()) Result.retry() else Result.success()
         // Replace, not keep: a re-index that is already running may have just missed the cleared vectors.
         ReindexWorker.enqueue(WorkManager.getInstance(applicationContext), replace = true)
         return Result.success()
