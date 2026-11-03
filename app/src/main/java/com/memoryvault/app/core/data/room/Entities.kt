@@ -2,6 +2,8 @@ package com.memoryvault.app.core.data.room
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Fts4
+import androidx.room.FtsOptions
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -44,6 +46,28 @@ data class ChunkEntity(
 
 
 
+
+/**
+ * Full-text index of the chunks' text (external content: the text itself stays in `chunks`, and Room keeps the index in
+ * step with triggers). Keyword search uses it instead of `LIKE '%word%'`, which read every chunk for every word.
+ */
+@Fts4(contentEntity = ChunkEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity(tableName = "chunks_fts")
+data class ChunkFtsEntity(
+    val text: String,
+)
+
+/** Full-text index of what is searchable about an item: its names, tags, note and text. */
+@Fts4(contentEntity = MemoryEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
+@Entity(tableName = "memories_fts")
+data class MemoryFtsEntity(
+    val filename: String,
+    val title: String,
+    val tags: String,
+    val userNote: String,
+    val ocrText: String,
+    val extractedText: String,
+)
 
 /**
  * A calendar day written in a chunk's text ("due 28 October 2026"), as local midnight in milliseconds, so a question about

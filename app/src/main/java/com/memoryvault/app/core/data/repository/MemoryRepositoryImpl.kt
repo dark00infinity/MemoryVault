@@ -3,7 +3,7 @@ package com.memoryvault.app.core.data.repository
 import androidx.room.withTransaction
 import com.memoryvault.app.core.common.text.KeywordWeighting
 import com.memoryvault.app.core.common.text.WordTokenizer
-import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.FtsQuery
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.MemoryDao
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
@@ -114,12 +114,12 @@ class MemoryRepositoryImpl @Inject constructor(
      * words are informative comes from the stored data (see [KeywordWeighting]), not a word list.
      */
     private suspend fun keywordMatches(query: String): List<MemoryItem> {
-        val words = WordTokenizer.words(query).map { it.text }.distinct().take(MAX_QUERY_WORDS)
+        val words = WordTokenizer.words(query).map { it.text }.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUERY_WORDS)
         val total = memoryDao.countMemories()
         val byId = HashMap<String, MemoryItem>()
         val matchesByWord = LinkedHashMap<String, List<String>>()
         for (word in words) {
-            val entities = memoryDao.searchMemories(LikePattern.contains(word))
+            val entities = memoryDao.searchMemories(FtsQuery.term(word)!!)
             entities.forEach { byId.putIfAbsent(it.id, it.toDomain()) }
             matchesByWord[word] = entities.map { it.id }
         }
@@ -130,9 +130,10 @@ class MemoryRepositoryImpl @Inject constructor(
             for (id in matchesByWord.getValue(keyword.word)) scores.merge(id, keyword.weight) { a, b -> a + b }
         }
         // The query exactly as typed counts too, so a phrase beats scattered single words.
-        if (words.size > 1) {
+        val phrase = FtsQuery.phrase(query)
+        if (words.size > 1 && phrase != null) {
             val phraseBonus = keywords.maxOfOrNull { it.weight } ?: 1.0
-            for (entity in memoryDao.searchMemories(LikePattern.contains(query))) {
+            for (entity in memoryDao.searchMemories(phrase)) {
                 byId.putIfAbsent(entity.id, entity.toDomain())
                 scores.merge(entity.id, phraseBonus) { a, b -> a + b }
             }

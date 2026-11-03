@@ -2,6 +2,7 @@ package com.memoryvault.app.ml.rag
 
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.ChunkEntity
+import com.memoryvault.app.core.data.room.FtsQuery
 import com.memoryvault.app.core.data.room.LikePattern
 import com.memoryvault.app.core.data.room.MemoryDao
 import com.memoryvault.app.core.data.room.MemoryEntity
@@ -24,8 +25,8 @@ class ChunkKeywordSearchTest {
     private fun stub(total: Int, vararg words: Pair<String, List<ChunkEntity>>) {
         coEvery { dao.getChunkCount() } returns total
         for ((word, hits) in words) {
-            coEvery { dao.countMatching(LikePattern.contains(word)) } returns hits.size
-            coEvery { dao.findMatching(LikePattern.contains(word), any()) } returns hits
+            coEvery { dao.countMatching(FtsQuery.term(word)!!) } returns hits.size
+            coEvery { dao.findMatching(FtsQuery.term(word)!!, any()) } returns hits
         }
     }
 
@@ -81,11 +82,14 @@ class ChunkKeywordSearchTest {
     }
 
     @Test
-    fun `user typed wildcards are escaped`() = runTest {
+    fun `user typed operators and wildcards cannot act as query syntax`() = runTest {
         coEvery { dao.getChunkCount() } returns 10
         coEvery { dao.countMatching(any()) } returns 0
-        search.search(listOf("50%_off"))
-        coVerify { dao.countMatching("%50\\%\\_off%") }
+        search.search(listOf("50%_off", "\"quoted\" OR*", "%%%"))
+        // Each word is one quoted phrase, so nothing typed can act as full-text syntax; punctuation alone is not searched.
+        coVerify { dao.countMatching("\"50%_off*\"") }
+        coVerify { dao.countMatching("\"quoted OR*\"") }
+        coVerify(exactly = 2) { dao.countMatching(any()) }
     }
 
     @Test
@@ -111,7 +115,7 @@ class ChunkKeywordSearchTest {
         coEvery { dao.getChunkCount() } returns 20
         coEvery { dao.countMatching(any()) } returns 0 // the word appears in no text at all
         coEvery { memories.countMemories() } returns 10
-        coEvery { memories.searchLabels(LikePattern.contains("doctor")) } returns listOf(memory("doctor_appointment"))
+        coEvery { memories.searchLabels(FtsQuery.term("doctor")!!) } returns listOf(memory("doctor_appointment"))
         coEvery { dao.getChunksForFile("doctor_appointment") } returns listOf(chunk("appt1"))
         val result = search.search(listOf("which", "doctor"))
         assertEquals(listOf("appt1"), result.chunks.map { it.id })
@@ -122,8 +126,8 @@ class ChunkKeywordSearchTest {
         coEvery { dao.getChunkCount() } returns 50
         coEvery { dao.countMatching(any()) } returns 0
         coEvery { memories.countMemories() } returns 10
-        coEvery { memories.searchLabels(LikePattern.contains("bill")) } returns listOf(memory("a"), memory("b"), memory("c"))
-        coEvery { memories.searchLabels(LikePattern.contains("passport")) } returns listOf(memory("p"))
+        coEvery { memories.searchLabels(FtsQuery.term("bill")!!) } returns listOf(memory("a"), memory("b"), memory("c"))
+        coEvery { memories.searchLabels(FtsQuery.term("passport")!!) } returns listOf(memory("p"))
         coEvery { dao.getChunksForFile("a") } returns listOf(chunk("ca"))
         coEvery { dao.getChunksForFile("b") } returns listOf(chunk("cb"))
         coEvery { dao.getChunksForFile("c") } returns listOf(chunk("cc"))

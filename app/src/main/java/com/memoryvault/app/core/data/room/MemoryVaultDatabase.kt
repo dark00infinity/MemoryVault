@@ -8,6 +8,8 @@ import androidx.room.RoomDatabase
         MemoryEntity::class,
         ChunkEntity::class,
         ChunkDateEntity::class,
+        ChunkFtsEntity::class,
+        MemoryFtsEntity::class,
         ModelEntity::class,
         IndexedFolderEntity::class,
     ],
@@ -22,7 +24,7 @@ abstract class MemoryVaultDatabase : RoomDatabase() {
 
     companion object {
         /** The layout version of the database. Raise it with every schema change and add a migration and a test. */
-        const val VERSION = 12
+        const val VERSION = 13
 
         const val DATABASE_NAME = "memoryvault.db"
 

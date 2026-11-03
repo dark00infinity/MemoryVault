@@ -4,7 +4,7 @@ import com.memoryvault.app.core.common.text.KeywordWeighting
 import com.memoryvault.app.core.common.text.WeightedWord
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.ChunkEntity
-import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.FtsQuery
 import com.memoryvault.app.core.data.room.MemoryDao
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,18 +23,19 @@ class ChunkKeywordSearch @Inject constructor(
     data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>, val strong: Boolean = false)
 
     suspend fun search(words: List<String>): Result {
-        val candidates = words.distinct().take(MAX_QUESTION_WORDS)
+        // A word with nothing searchable in it (only punctuation) is dropped before it costs a query.
+        val candidates = words.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUESTION_WORDS)
         val total = chunkDao.getChunkCount()
         if (candidates.isEmpty() || total == 0) return Result(emptyList(), emptyList())
 
         val frequencies = LinkedHashMap<String, Int>()
-        for (word in candidates) frequencies[word] = chunkDao.countMatching(LikePattern.contains(word))
+        for (word in candidates) frequencies[word] = chunkDao.countMatching(FtsQuery.term(word)!!)
         val keywords = KeywordWeighting.select(frequencies, total)
 
         val scores = LinkedHashMap<String, Double>()
         val byId = HashMap<String, ChunkEntity>()
         for (keyword in keywords) {
-            for (chunk in chunkDao.findMatching(LikePattern.contains(keyword.word), ROWS_PER_WORD)) {
+            for (chunk in chunkDao.findMatching(FtsQuery.term(keyword.word)!!, ROWS_PER_WORD)) {
                 scores.merge(chunk.id, keyword.weight) { a, b -> a + b }
                 byId[chunk.id] = chunk
             }
@@ -62,7 +63,7 @@ class ChunkKeywordSearch @Inject constructor(
         if (items == 0) return
         val matches = LinkedHashMap<String, List<String>>()
         for (word in candidates) {
-            matches[word] = memoryDao.searchLabels(LikePattern.contains(word)).map { it.id }
+            matches[word] = memoryDao.searchLabels(FtsQuery.term(word)!!).map { it.id }
         }
         for (label in KeywordWeighting.select(matches.mapValues { it.value.size }, items)) {
             for (memoryId in matches.getValue(label.word)) {

@@ -6,7 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
 import com.memoryvault.app.core.data.room.ChunkEntity
-import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.FtsQuery
 import com.memoryvault.app.core.data.room.MemoryEntity
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
@@ -175,11 +175,31 @@ class DatabaseIntegrationTest {
     }
 
     @Test
-    fun `chunk text search is case insensitive and finds substrings`() = runTest {
+    fun `chunk text search is case insensitive and matches whole words and word beginnings`() = runTest {
         val dao = db.chunkDao()
-        dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking")))
-        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("insurance"), 50).map { it.id })
-        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("surance pol"), 50).map { it.id })
+        dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking"), chunk("c3", "f", "my parents")))
+        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.term("insurance")!!, 50).map { it.id })
+        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.term("insur")!!, 50).map { it.id })
+        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.phrase("insurance pol")!!, 50).map { it.id })
+        assertEquals(1, dao.countMatching(FtsQuery.term("hotel")!!))
+        // Not inside a word: "rent" used to match "parents".
+        assertTrue(dao.findMatching(FtsQuery.term("rent")!!, 50).isEmpty())
+        assertTrue(dao.findMatching(FtsQuery.term("surance")!!, 50).isEmpty())
+    }
+
+    @Test
+    fun `the full-text index follows inserts, updates and deletes`() = runTest {
+        val dao = db.chunkDao()
+        dao.insertChunks(listOf(chunk("c1", "gone", "passport renewal"), chunk("c2", "kept", "passport copy")))
+        assertEquals(2, dao.countMatching(FtsQuery.term("passport")!!))
+        dao.deleteChunksForFile("gone")
+        assertEquals(listOf("c2"), dao.findMatching(FtsQuery.term("passport")!!, 50).map { it.id })
+        // A vector being saved rewrites the row; the text must still be found exactly once.
+        dao.updateEmbedding("c2", ByteArray(8), "m")
+        assertEquals(1, dao.countMatching(FtsQuery.term("passport")!!))
+        db.memoryDao().insertMemory(memory("doctor_appointment.txt", id = "d", note = "Dr Rao"))
+        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("doctor")!!).map { it.id })
+        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("rao")!!).map { it.id })
     }
 
     @Test

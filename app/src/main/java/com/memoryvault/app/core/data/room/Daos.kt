@@ -43,16 +43,25 @@ interface MemoryDao {
     @Query("DELETE FROM memories")
     suspend fun deleteAllMemories()
 
-    /** Memories whose title, note, text, file name or tags match a [LikePattern]. */
-    @Query("SELECT * FROM memories WHERE title LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\' OR ocrText LIKE :pattern ESCAPE '\\' OR extractedText LIKE :pattern ESCAPE '\\' OR filename LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' ORDER BY uploadDate DESC")
-    suspend fun searchMemories(pattern: String): List<MemoryEntity>
+    /** Memories whose title, note, text, file name or tags match a full-text expression from [FtsQuery], newest first. */
+    @Query("SELECT * FROM memories WHERE rowid IN (SELECT docid FROM memories_fts WHERE memories_fts MATCH :match) ORDER BY uploadDate DESC")
+    suspend fun searchMemories(match: String): List<MemoryEntity>
 
     @Query("SELECT COUNT(*) FROM memories")
     suspend fun countMemories(): Int
 
-    /** Memories whose file name, title, tags or note match a [LikePattern]: what the user called the item. */
-    @Query("SELECT * FROM memories WHERE filename LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\'")
-    suspend fun searchLabels(pattern: String): List<MemoryEntity>
+    /**
+     * Memories whose file name, title, tags or note match a full-text expression from [FtsQuery]: what the user called the
+     * item. One MATCH per column, joined with UNION, because FTS4 cannot combine several MATCH terms with OR.
+     */
+    @Query(
+        "SELECT * FROM memories WHERE rowid IN (" +
+            "SELECT docid FROM memories_fts WHERE filename MATCH :match " +
+            "UNION SELECT docid FROM memories_fts WHERE title MATCH :match " +
+            "UNION SELECT docid FROM memories_fts WHERE tags MATCH :match " +
+            "UNION SELECT docid FROM memories_fts WHERE userNote MATCH :match)",
+    )
+    suspend fun searchLabels(match: String): List<MemoryEntity>
 }
 
 @Dao
@@ -90,12 +99,13 @@ interface ChunkDao {
     @Query("DELETE FROM chunks WHERE fileId NOT IN (SELECT id FROM memories)")
     suspend fun deleteOrphanChunks(): Int
 
-    /** Number of chunks whose text matches a [LikePattern]. */
-    @Query("SELECT COUNT(*) FROM chunks WHERE text LIKE :pattern ESCAPE '\\'")
-    suspend fun countMatching(pattern: String): Int
+    /** Number of chunks whose text matches a full-text expression from [FtsQuery]. */
+    @Query("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH :match")
+    suspend fun countMatching(match: String): Int
 
-    @Query("SELECT * FROM chunks WHERE text LIKE :pattern ESCAPE '\\' LIMIT :limit")
-    suspend fun findMatching(pattern: String, limit: Int): List<ChunkEntity>
+    /** Up to [limit] chunks whose text matches a full-text expression from [FtsQuery]. */
+    @Query("SELECT * FROM chunks WHERE rowid IN (SELECT docid FROM chunks_fts WHERE chunks_fts MATCH :match LIMIT :limit)")
+    suspend fun findMatching(match: String, limit: Int): List<ChunkEntity>
 
     /** The text of [limit] chunks starting at [offset], for building the word list of the saved text. */
     @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")

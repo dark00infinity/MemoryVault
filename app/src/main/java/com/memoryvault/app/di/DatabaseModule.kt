@@ -144,7 +144,7 @@ object DatabaseModule {
     internal val MIGRATIONS: Array<Migration>
         get() = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
     )
 
     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
@@ -156,6 +156,13 @@ object DatabaseModule {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
                     db.execSQL(SOURCE_URI_TRIGGER_SQL)
+                }
+
+                override fun onOpen(db: SupportSQLiteDatabase) {
+                    super.onOpen(db)
+                    // A REPLACE insert deletes the row it replaces without firing delete triggers unless this is on, which would
+                    // leave the full-text index pointing at text that is gone.
+                    db.execSQL("PRAGMA recursive_triggers = ON")
                 }
             })
             .build()
@@ -193,6 +200,38 @@ object DatabaseModule {
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
         }
+    }
+
+    // v12 -> v13: full-text indexes for keyword search (see ChunkFtsEntity, MemoryFtsEntity), with the same tables and
+    // content-sync triggers Room makes for a new database, filled from the rows already there.
+    internal val MIGRATION_12_13 = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `chunks_fts` USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`chunks`)")
+            ftsSyncTriggers("chunks_fts", "chunks", listOf("text")).forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO `chunks_fts`(`chunks_fts`) VALUES ('rebuild')")
+            db.execSQL(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS `memories_fts` USING FTS4(`filename` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                    "`tags` TEXT NOT NULL, `userNote` TEXT NOT NULL, `ocrText` TEXT NOT NULL, `extractedText` TEXT NOT NULL, " +
+                    "tokenize=unicode61, content=`memories`)",
+            )
+            ftsSyncTriggers("memories_fts", "memories", listOf("filename", "title", "tags", "userNote", "ocrText", "extractedText"))
+                .forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO `memories_fts`(`memories_fts`) VALUES ('rebuild')")
+        }
+    }
+
+    /** The four triggers Room creates to keep an external-content FTS table in step with its content table. */
+    internal fun ftsSyncTriggers(fts: String, content: String, columns: List<String>): List<String> {
+        val names = columns.joinToString(", ") { "`$it`" }
+        val values = columns.joinToString(", ") { "NEW.`$it`" }
+        val delete = "DELETE FROM `$fts` WHERE `docid`=OLD.`rowid`;"
+        val insert = "INSERT INTO `$fts`(`docid`, $names) VALUES (NEW.`rowid`, $values);"
+        return listOf(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_BEFORE_UPDATE BEFORE UPDATE ON `$content` BEGIN $delete END",
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_BEFORE_DELETE BEFORE DELETE ON `$content` BEGIN $delete END",
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_AFTER_UPDATE AFTER UPDATE ON `$content` BEGIN $insert END",
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_AFTER_INSERT AFTER INSERT ON `$content` BEGIN $insert END",
+        )
     }
 
     @Provides
