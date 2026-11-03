@@ -179,8 +179,8 @@ class MigrationTest {
         helper.createDatabase(name, 14).use { db ->
             db.execSQL(
                 "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
-                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
-                    "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','keep me','','','','','READY','TEXT','','',1)",
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate, origin, chunkerVersion) " +
+                    "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','keep me','','','','','READY','TEXT','','',1,'CAPTURED',1)",
             )
         }
         helper.runMigrationsAndValidate(name, 15, true, *DatabaseModule.MIGRATIONS).use { db ->
