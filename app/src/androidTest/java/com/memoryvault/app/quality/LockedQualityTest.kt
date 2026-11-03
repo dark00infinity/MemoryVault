@@ -98,7 +98,7 @@ class LockedQualityTest {
             val rest = dense.drop(4).take(10).map { it.score }
             val gap = d1 - (rest.average().takeIf { !it.isNaN() } ?: 0.0).toFloat()
             val frequencies = LinkedHashMap<String, Int>()
-            for (word in words) frequencies[word] = chunkDao.countMatching(com.memoryvault.app.core.data.room.LikePattern.contains(word))
+            for (word in words) frequencies[word] = com.memoryvault.app.core.data.room.FtsQuery.term(word)?.let { chunkDao.countMatching(it) } ?: 0
             val keywords = com.memoryvault.app.core.common.text.KeywordWeighting.select(frequencies, total)
             val maxWeight = com.memoryvault.app.core.common.text.KeywordWeighting.weight(0, total)
             val unmatched = frequencies.filter { it.value == 0 && it.key.length > 1 }.keys

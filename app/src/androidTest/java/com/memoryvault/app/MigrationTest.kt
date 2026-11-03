@@ -122,6 +122,39 @@ class MigrationTest {
     }
 
     @Test
+    fun upgrading_to_full_text_search_indexes_the_existing_text_and_keeps_it_in_step() {
+        helper.createDatabase(name, 12).use { db ->
+            db.execSQL(
+                "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('m1','policy.txt','Insurance','1','1','text/plain',1,'','call Rao','','','','','READY','TEXT','','',1)",
+            )
+            db.execSQL("INSERT INTO chunks (id, text, fileId, chunkIndex, embeddingBlob, embeddingModel) VALUES ('c1','Health insurance premium due','m1',0, NULL, '')")
+        }
+        helper.runMigrationsAndValidate(name, 13, true, *DatabaseModule.MIGRATIONS).use { db ->
+            fun count(sql: String) = db.query(sql).use { it.moveToFirst(); it.getInt(0) }
+            // What was saved before the upgrade is searchable straight away.
+            assertEquals(1, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"insurance\"'"))
+            assertEquals(1, count("SELECT COUNT(*) FROM memories_fts WHERE memories_fts MATCH '\"rao\"'"))
+            // Prefix matching works, and a word never matches inside another word.
+            assertEquals(1, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"premi*\"'"))
+            assertEquals(0, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"sura\"'"))
+
+            // The tables follow the data: insert, update and delete are mirrored by the triggers.
+            db.execSQL("INSERT INTO chunks (id, text, fileId, chunkIndex, embeddingBlob, embeddingModel) VALUES ('c2','passport renewal','m1',1, NULL, '')")
+            assertEquals(1, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"passport\"'"))
+            db.execSQL("UPDATE chunks SET text = 'visa application' WHERE id = 'c2'")
+            assertEquals(0, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"passport\"'"))
+            assertEquals(1, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"visa\"'"))
+            db.execSQL("DELETE FROM chunks WHERE id = 'c1'")
+            assertEquals(0, count("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH '\"insurance\"'"))
+            db.execSQL("UPDATE memories SET userNote = 'call Sharma' WHERE id = 'm1'")
+            assertEquals(0, count("SELECT COUNT(*) FROM memories_fts WHERE memories_fts MATCH '\"rao\"'"))
+            assertEquals(1, count("SELECT COUNT(*) FROM memories_fts WHERE memories_fts MATCH '\"sharma\"'"))
+        }
+    }
+
+    @Test
     fun the_schema_for_the_current_version_has_been_exported() {
         // Fails if the version was raised without exporting (building the project) and committing the schema.
         helper.createDatabase(name, MemoryVaultDatabase.VERSION).close()
