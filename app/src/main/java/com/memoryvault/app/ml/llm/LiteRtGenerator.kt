@@ -8,6 +8,7 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.ResponseFormat
@@ -31,6 +32,7 @@ import java.io.File
  * after it; if the marker is still there at the next start, the GPU crashed the app and is never
  * tried again on this phone.
  */
+@OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
 class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     private val deviceCanRun: Boolean by lazy { DeviceSupport.evaluate(context) == DeviceSupport.Result.OK }
@@ -95,9 +97,12 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             val config = EngineConfig(
                 modelPath = path,
                 backend = backend,
-                maxNumTokens = MAX_CONTEXT_TOKENS,
+                maxNumTokens = maxContextTokens,
                 cacheDir = context.cacheDir.path,
             )
+            // Read when the engine starts, so they are set first. The benchmark is only on in debug builds and for measuring.
+            ExperimentalFlags.enableBenchmark = benchmark
+            speculativeDecoding?.let { ExperimentalFlags.enableSpeculativeDecoding = it }
             val started = System.currentTimeMillis()
             Engine(config).also {
                 it.initialize()
@@ -128,9 +133,9 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                 systemInstruction = Contents.of(system),
                 // A judgement (a one-word verdict) takes the most likely token every time; only answers are sampled.
                 samplerConfig = if (greedy) {
-                    SamplerConfig(topK = 1, topP = 1.0, temperature = TEMPERATURE, seed = 0)
+                    SamplerConfig(topK = 1, topP = 1.0, temperature = temperature, seed = 0)
                 } else {
-                    SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0)
+                    SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = temperature, seed = 0)
                 },
                 maxOutputToken = maxTokens,
                 // The library only sets up its constrained decoding when asked to, which costs a little at start.
@@ -151,6 +156,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                 }
 
                 override fun onDone() {
+                    if (benchmark) logBenchmark(chat)
                     close()
                 }
 
@@ -171,7 +177,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         runCatching { conversation?.cancelProcess() }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "LiteRtGenerator"
         const val PREFS = "litert_runtime"
         const val KEY_GPU_CRASHED = "gpu_start_in_progress"
@@ -186,6 +192,28 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         const val TOP_K = 40
         const val TOP_P = 0.9
         const val TEMPERATURE = 0.3
+
+        // Knobs for measuring (harness arguments -e temperature, -e maxTokens, -e speculative, -e bench). The app's own
+        // values are the defaults; none of these is changed by the app itself.
+        @Volatile var temperature: Double = TEMPERATURE
+        @Volatile var maxContextTokens: Int = MAX_CONTEXT_TOKENS
+
+        /** Speculative decoding (a small draft model guesses ahead); null leaves the library's default. Some GPUs get slower with it. */
+        @Volatile var speculativeDecoding: Boolean? = null
+
+        /** Logs time to first token and tokens per second after every reply (tag LiteRtBench). */
+        @Volatile var benchmark: Boolean = false
+    }
+
+    private fun logBenchmark(chat: com.google.ai.edge.litertlm.Conversation) {
+        runCatching {
+            val info = chat.getBenchmarkInfo()
+            Log.i(
+                "LiteRtBench",
+                "backend=$backendInUse ttft=${"%.2f".format(info.timeToFirstTokenInSecond)}s prefill=${info.lastPrefillTokenCount} tokens " +
+                    "at ${"%.0f".format(info.lastPrefillTokensPerSecond)}/s decode=${info.lastDecodeTokenCount} tokens at ${"%.1f".format(info.lastDecodeTokensPerSecond)}/s",
+            )
+        }
     }
 }
 
