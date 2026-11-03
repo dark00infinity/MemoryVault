@@ -1,0 +1,49 @@
+# Progress log
+
+Branch: `review-fixes` (never `main`). One commit per task.
+
+Build environment: JDK 17 (`C:\Users\pc\.jdks\jbr-17.0.14`). Android Studio's JDK 25 breaks Robolectric
+("Unsupported class file major version 69"). Set `JAVA_HOME` to JDK 17 before running Gradle.
+
+Check command after every task:
+
+```
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+## Baseline (before any patch)
+
+Measured at commit `7139b3d` (wrapper committed, nothing else changed since the WIP commit `d1c3b13`).
+
+| Check | Result |
+|---|---|
+| `:app:testDebugUnitTest` | 670 tests, 0 failures, 0 errors, 0 skipped |
+| `:app:lintDebug` | 0 errors, 66 warnings |
+| `:app:assembleDebug` | passes |
+| `:app:assembleDebugAndroidTest` | passes |
+
+## Tasks
+
+| Task | Status | Notes |
+|---|---|---|
+| P0.1 Branch, WIP commit, wrapper | done | `d1c3b13` WIP commit (RecencyOrder, ScreenshotTest, no-model passage fallback, guide, reports, research notes, review docs); `7139b3d` wrapper 9.4.1 + CI uses `./gradlew`. `gradlew` is committed as executable; `.gitattributes` keeps `gradlew` on LF. |
+| P0.2 Patch 01 | not started | |
+| P0.3 Patch 02 | not started | |
+| P0.4 Patch 03 | not started | |
+| P0.5 Patch 04 | not started | |
+| P0.6 Patch 05 | not started | |
+| P0.7 Patch 06 | not started | |
+| P0.8 Patch 07 | not started | |
+
+## Device steps owed (🔧)
+
+None yet. After P0.8: `MigrationTest` (all cases) and `DatabaseEncryptionDeviceTest`, with
+`adb shell am instrument -w -e class <class> com.memoryvault.app.test/androidx.test.runner.AndroidJUnitRunner`
+(never `connectedAndroidTest`, which uninstalls the app and deletes the downloaded model).
+
+## Notes
+
+- The WIP commit includes the user's own work from before the review: `RecencyOrder` (newest item first for
+  same-kind documents), the no-model "closest text" fallback, and `ScreenshotTest`.
+- The patch files in `docs/review-fixes/patches/` are stored with LF endings. If `git apply` reports whitespace
+  or line-ending failures on Windows, retry with `--ignore-whitespace`.
