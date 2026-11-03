@@ -21,6 +21,7 @@ import com.memoryvault.app.core.data.repository.FileStorageRepositoryImpl
 import com.memoryvault.app.core.data.repository.IndexedFolderRepositoryImpl
 import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
 import com.memoryvault.app.core.data.repository.ModelRepositoryImpl
+import com.memoryvault.app.core.data.room.AnswerReportDao
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.IndexedFolderDao
 import com.memoryvault.app.core.data.room.MemoryDao
@@ -144,7 +145,7 @@ object DatabaseModule {
     internal val MIGRATIONS: Array<Migration>
         get() = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
     )
 
     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
@@ -199,6 +200,17 @@ object DatabaseModule {
                     "PRIMARY KEY(`chunkId`, `day`), FOREIGN KEY(`chunkId`) REFERENCES `chunks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
+        }
+    }
+
+    // v14 -> v15: reports of wrong answers, kept until the person sends them (see AnswerReports).
+    internal val MIGRATION_14_15 = object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `answer_reports` (`id` TEXT NOT NULL, `question` TEXT NOT NULL, `answer` TEXT NOT NULL, " +
+                    "`sourceIds` TEXT NOT NULL, `reason` TEXT NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                    "`appVersion` TEXT NOT NULL, PRIMARY KEY(`id`))",
+            )
         }
     }
 
@@ -342,6 +354,9 @@ object DatabaseModule {
 
     @Provides
     fun provideIndexedFolderDao(db: MemoryVaultDatabase): IndexedFolderDao = db.indexedFolderDao()
+
+    @Provides
+    fun provideAnswerReportDao(db: MemoryVaultDatabase): AnswerReportDao = db.answerReportDao()
 
     @Provides
     @Singleton

@@ -183,6 +183,21 @@ interface ModelDao {
 }
 
 @Dao
+interface AnswerReportDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(report: AnswerReportEntity)
+
+    @Query("SELECT * FROM answer_reports ORDER BY createdAt DESC")
+    suspend fun all(): List<AnswerReportEntity>
+
+    @Query("SELECT COUNT(*) FROM answer_reports")
+    fun count(): Flow<Int>
+
+    @Query("DELETE FROM answer_reports")
+    suspend fun clear()
+}
+
+@Dao
 interface IndexedFolderDao {
     @Query("SELECT * FROM indexed_folders ORDER BY addedDate DESC")
     fun getAllFolders(): Flow<List<IndexedFolderEntity>>

@@ -31,6 +31,19 @@ data class MemoryEntity(
     val chunkerVersion: Int = 1,
 )
 
+/** A report of a wrong, missing or harmful answer, kept on the phone until the person sends it (see AnswerReports). */
+@Entity(tableName = "answer_reports")
+data class AnswerReportEntity(
+    @PrimaryKey val id: String,
+    val question: String,
+    val answer: String,
+    val sourceIds: String,
+    val reason: String,
+    val note: String,
+    val createdAt: Long,
+    val appVersion: String,
+)
+
 @Entity(tableName = "chunks")
 data class ChunkEntity(
     @PrimaryKey val id: String,

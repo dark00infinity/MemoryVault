@@ -49,7 +49,7 @@ class SearchViewModelTest {
         coEvery { search.invoke(any()) } returns emptyList()
         coEvery { llm.ensureModelLoaded() } returns true
         every { llm.notFoundMessage } returns NOT_FOUND
-        vm = SearchViewModel(search, pipeline, llm).also { it.searchDelayMs = 0 } // typing pauses are tested in SearchDebounceTest
+        vm = SearchViewModel(search, pipeline, llm, io.mockk.mockk(relaxed = true)).also { it.searchDelayMs = 0 } // typing pauses are tested in SearchDebounceTest
     }
 
     @After

@@ -212,6 +212,7 @@ fun HomeScreen(navController: NavController) {
                     QuickAnswerCard(
                         uiState = searchUiState,
                         navController = navController,
+                        onReport = searchViewModel::reportAnswer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -375,8 +376,13 @@ private fun AiModelBanner(
 private fun QuickAnswerCard(
     uiState: SearchUiState,
     navController: NavController,
+    onReport: (com.memoryvault.app.core.data.ReportReason, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var reporting by remember { mutableStateOf(false) }
+    if (reporting) {
+        ReportAnswerDialog(onDismiss = { reporting = false }, onSend = { reason, note -> reporting = false; onReport(reason, note) })
+    }
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
@@ -455,6 +461,9 @@ private fun QuickAnswerCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        if (uiState.quickAnswer.isNotBlank() && !uiState.isAnswering) {
+                            TextButton(onClick = { reporting = true }) { Text(stringResource(R.string.report_answer)) }
                         }
                     }
                 }

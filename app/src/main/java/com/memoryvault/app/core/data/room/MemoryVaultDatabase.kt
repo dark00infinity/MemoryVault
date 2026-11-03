@@ -12,6 +12,7 @@ import androidx.room.RoomDatabase
         MemoryFtsEntity::class,
         ModelEntity::class,
         IndexedFolderEntity::class,
+        AnswerReportEntity::class,
     ],
     version = MemoryVaultDatabase.VERSION,
     exportSchema = true,
@@ -21,10 +22,11 @@ abstract class MemoryVaultDatabase : RoomDatabase() {
     abstract fun chunkDao(): ChunkDao
     abstract fun modelDao(): ModelDao
     abstract fun indexedFolderDao(): IndexedFolderDao
+    abstract fun answerReportDao(): AnswerReportDao
 
     companion object {
         /** The layout version of the database. Raise it with every schema change and add a migration and a test. */
-        const val VERSION = 14
+        const val VERSION = 15
 
         const val DATABASE_NAME = "memoryvault.db"
 

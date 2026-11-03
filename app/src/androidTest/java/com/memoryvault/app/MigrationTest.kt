@@ -175,6 +175,23 @@ class MigrationTest {
     }
 
     @Test
+    fun upgrading_to_answer_reports_adds_an_empty_table_and_keeps_the_items() {
+        helper.createDatabase(name, 14).use { db ->
+            db.execSQL(
+                "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','keep me','','','','','READY','TEXT','','',1)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 15, true, *DatabaseModule.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM memories").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM answer_reports").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+            db.execSQL("INSERT INTO answer_reports VALUES ('r1','q','a','','WRONG','',1,'1.0')")
+            db.query("SELECT COUNT(*) FROM answer_reports").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        }
+    }
+
+    @Test
     fun the_schema_for_the_current_version_has_been_exported() {
         // Fails if the version was raised without exporting (building the project) and committing the schema.
         helper.createDatabase(name, MemoryVaultDatabase.VERSION).close()

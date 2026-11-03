@@ -33,7 +33,7 @@ class SearchDebounceTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher(scheduler))
         coEvery { search.invoke(any()) } returns emptyList()
-        vm = SearchViewModel(search, pipeline, llm).also { it.searchDelayMs = 300 }
+        vm = SearchViewModel(search, pipeline, llm, io.mockk.mockk(relaxed = true)).also { it.searchDelayMs = 300 }
     }
 
     @After

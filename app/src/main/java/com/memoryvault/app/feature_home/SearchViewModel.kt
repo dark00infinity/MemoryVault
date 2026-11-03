@@ -36,7 +36,17 @@ class SearchViewModel @Inject constructor(
     private val searchMemoriesUseCase: SearchMemoriesUseCase,
     private val retrievalPipeline: RetrievalPipeline,
     private val llmService: LlmService,
+    private val answerReports: com.memoryvault.app.core.data.AnswerReports,
 ) : ViewModel() {
+
+    /** Keeps the question, the answer shown and which items stood behind it, so the person can report it. */
+    fun reportAnswer(reason: com.memoryvault.app.core.data.ReportReason, note: String) {
+        val state = _uiState.value
+        if (state.quickAnswer.isBlank()) return
+        viewModelScope.launch {
+            answerReports.save(state.query, state.quickAnswer, state.answerSources.map { it.fileId }, reason, note)
+        }
+    }
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()

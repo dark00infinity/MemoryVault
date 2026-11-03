@@ -159,6 +159,25 @@ class QualityHarness private constructor(val context: Context, private val docs:
         service.processFile(file.name)
     }
 
+    /**
+     * Saves [bytes] as an item of the given kind and runs the real processing on it; returns the item as it ended up
+     * (READY, or ERROR with its message). For files that are not what their name says.
+     */
+    suspend fun addRaw(name: String, bytes: ByteArray, mime: String, type: MemoryType): MemoryItem {
+        val dir = File(context.cacheDir, "quality").apply { mkdirs() }
+        val file = File(dir, name).apply { writeBytes(bytes) }
+        val now = System.currentTimeMillis()
+        repository.insertMemory(
+            MemoryItem(
+                id = name, filename = name, title = name.substringBeforeLast('.'),
+                uploadDate = now, modifiedDate = now, mimeType = mime, size = bytes.size.toLong(),
+                localPath = file.absolutePath, status = MemoryStatus.PROCESSING, type = type, capturedDate = now,
+            ),
+        )
+        service.processFile(name)
+        return repository.getMemoryById(name)!!
+    }
+
     /** What the user would see for [question]: the retrieval result and the model's streamed answer. */
     suspend fun answer(question: String): Pair<com.memoryvault.app.core.domain.model.RetrievalResult, String> {
         val trimmed = question.trim()

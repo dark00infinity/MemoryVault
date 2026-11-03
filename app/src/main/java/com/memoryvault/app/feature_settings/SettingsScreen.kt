@@ -1,5 +1,6 @@
 package com.memoryvault.app.feature_settings
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,9 @@ fun SettingsScreen(navController: NavController) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val readsDevanagari by viewModel.readsDevanagari.collectAsStateWithLifecycle()
+    val reportCount by viewModel.reportCount.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val hideScreen by viewModel.hideScreen.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchModelState.collectAsStateWithLifecycle()
@@ -124,6 +128,25 @@ fun SettingsScreen(navController: NavController) {
             item { ThemeChips(current = themeMode, onSelected = viewModel::setThemeMode) }
 
             item { SectionHeader(stringResource(R.string.settings_more_section)) }
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.Info,
+                    title = stringResource(R.string.reports_send),
+                    subtitle = stringResource(R.string.reports_send_hint, reportCount),
+                    onClick = {
+                        scope.launch {
+                            val text = viewModel.reportSummary() ?: return@launch
+                            // A draft the person reads and sends (or not) in their mail app; the app sends nothing.
+                            val mail = android.content.Intent(android.content.Intent.ACTION_SENDTO).apply {
+                                data = android.net.Uri.parse("mailto:")
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "MemoryVault answer reports")
+                                putExtra(android.content.Intent.EXTRA_TEXT, text)
+                            }
+                            runCatching { context.startActivity(mail) }
+                        }
+                    },
+                )
+            }
             item {
                 SettingsRow(
                     icon = Icons.Filled.Info,

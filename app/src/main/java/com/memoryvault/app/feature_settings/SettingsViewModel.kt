@@ -24,7 +24,18 @@ class SettingsViewModel @Inject constructor(
     private val embeddingModelManager: EmbeddingModelManager,
     private val llmService: LlmService,
     private val ocrService: com.memoryvault.app.ml.ocr.OcrService,
+    private val answerReports: com.memoryvault.app.core.data.AnswerReports,
 ) : ViewModel() {
+
+    /** How many answer reports are waiting on the phone. */
+    val reportCount: StateFlow<Int> = answerReports.count.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /** The reports as text for the person to read before they send it; null when there are none. */
+    suspend fun reportSummary(): String? = answerReports.summary()
+
+    fun clearReports() {
+        viewModelScope.launch { answerReports.clear() }
+    }
 
     private val _readsDevanagari = kotlinx.coroutines.flow.MutableStateFlow(ocrService.readsDevanagari())
 
