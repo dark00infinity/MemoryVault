@@ -54,6 +54,7 @@ class DatabaseRawKeyDeviceTest {
 
     @Before
     fun clean() {
+        RealVaultGuard.require()
         DatabaseEncryption.load()
         deleteFiles()
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit().clear().commit()
@@ -61,6 +62,7 @@ class DatabaseRawKeyDeviceTest {
 
     @After
     fun tearDown() {
+        if (!RealVaultGuard.allowed()) return
         deleteFiles()
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit().clear().commit()
     }

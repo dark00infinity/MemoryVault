@@ -23,7 +23,8 @@ class OutcomeLog(private val file: File, private val set: String) {
         file.delete()
     }
 
-    fun record(case: Case, correct: Boolean, answer: String, sources: List<String>, flags: List<String> = emptyList()) {
+    /** [tags] are extra labels of the question (position, document type, script ...) that research/longdoc_report.py groups by. */
+    fun record(case: Case, correct: Boolean, answer: String, sources: List<String>, flags: List<String> = emptyList(), tags: Map<String, String> = emptyMap()) {
         val id = id(set, case.question)
         results[id] = correct to case.question.trim()
         file.appendText(
@@ -36,6 +37,7 @@ class OutcomeLog(private val file: File, private val set: String) {
                 .put("answer", answer.trim())
                 .put("sources", JSONArray(sources))
                 .put("flags", JSONArray(flags))
+                .put("tags", JSONObject(tags))
                 .toString() + "\n",
         )
     }

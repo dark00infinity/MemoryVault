@@ -44,6 +44,26 @@ Before any device test that touches the real vault on the phone (migrations, re-
 the person runs **Settings -> Export vault** first and confirms in chat. Nothing of that kind is run until they have.
 Tests that use their own temporary databases (the instrumented quality, migration and key tests) do not touch it.
 
+## Which database each device test uses (checked 2026-11-04)
+
+The instrumented tests run inside the app's own process and user, so they share its `filesDir`, `cacheDir` and
+`databases` folder with the real vault. The real vault is `databases/memoryvault.db` (plus `memoryvault-recovery.db`
+and the safety copies in `databases/pre-migration` and `databases/pre-rekey`).
+
+| Tests | Database | Touches the real vault? |
+|---|---|---|
+| Quality tests (`QualityHarness`: Locked, HeldOut, English, NearMiss, LongDoc, Invariance, VectorScale) | `Room.inMemoryDatabaseBuilder`: exists only in memory, no file | No. They write only `files/outcomes_*.jsonl`, `files/quality_*.txt` and `cache/quality`. `LongDocQualityTest` also switches the "read Hindi from photos" setting on for the run and restores it afterwards. |
+| `DeviceMlTest` | in-memory | No |
+| `MigrationTest` | `migration-test.db` | No (deletes only that name) |
+| `DatabaseEncryptionDeviceTest`, `DatabaseSafetyDeviceTest`, `DatabaseRawKeyDeviceTest` | their own file names (`device-encryption-test.db`, `device-safety-test.db`, `raw-key-test.db`) | **Their set-up and clean-up delete `memoryvault-recovery.db*`, `pre-migration/`, `pre-rekey/` in the real databases folder** and clear the recovery flag. |
+| `HealthCheckTest`, `scripts/chaos.sh` | **opens `memoryvault.db`** through the app's own open path (which may run the key upgrade and migrations) | Yes |
+
+The last two rows are now **skipped unless the run says `-e vaultExported yes`** (`RealVaultGuard`; `chaos.sh` needs
+`VAULT_EXPORTED=yes`). Pass it only after Settings -> Export vault has been done and confirmed in chat. Runs of those tests
+before this guard existed (this session: the raw-key, safety, encryption and health checks) could have removed a leftover
+`pre-migration` or `pre-rekey` safety copy of the real vault; the vault itself opened afterwards (health check passes), and
+whether such a copy existed cannot be reconstructed.
+
 ## Baseline (before any patch)
 
 Measured at commit `7139b3d` (wrapper committed, nothing else changed since the WIP commit `d1c3b13`).
@@ -113,6 +133,7 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 | P7.4 Wi-Fi default for the model download | done (device drill owed) | AI model download now requires an unmetered network unless Settings > Download over mobile data is on (DownloadNetwork). Notification permission was already asked only when a download starts. 910 unit tests, lint 0 errors. P7.3 (user-initiated data-transfer job, API 34) NOT done: needs device drills and a Play declaration decision; patch 03 foreground worker stays. |
 | Quality bands on the final build (HEAD 0236144 code) | all three inside band | locked 213/232 (band >=212); held-out 79/89 = 88.8% (band ~79-81); first set 79/83 = 95.2% (band 78-82). Held-out reasoning 1/4 unchanged from before. Files: reports/device-runs/diag_full.jsonl, final_heldout.jsonl, final_english.jsonl. |
 | R2.0 Commit guard | done | scripts/verify/pre-commit/commit-msg/install-hooks (.sh + .ps1). Pre-commit refuses unless verify passed the 4 gradle tasks on the staged code (fingerprint in .git/verified-tree); commit-msg refuses Co-Authored-By. *.sh pinned to LF in .gitattributes. Real-vault rule (export first, wait for confirmation) documented. |
+| R2.1 Long-document question set (build) | built; V1 baseline measured | 15 items (12k-char insurance, 11k rental, 9k statements, scanned PDF, OCR screenshot, Hindi image, mixed text), 88 questions (78 answerable: 70 Latin, 4 Hindi, 4 mixed smoke; 10 near-miss). Tags computed: position START 20/MIDDLE 10/END 48; cut (old chunker, 470 tokens at 3.4 or 2.2 chars/token) FITS 56 / PAST_CUT 22. Over the 40-60 asked: extra Latin PAST_CUT questions on request. V1 (chars chunker, truncateLongText on, EmbeddingGemma): dense recall@5 FITS 94.5% vs PAST_CUT 50.0% (11/22); fused PAST_CUT 31.8%. 0 of 57 chunks fallback-tagged. Harness DB is in-memory (see section above); RealVaultGuard added for tests that touch the vault folder. |
 
 ## Device steps owed (🔧)
 

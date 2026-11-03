@@ -1,0 +1,50 @@
+MAP bank_statement_2026_08.pdf: 117 lines, 53 past the cut-off
+   lines 17-23: 03 Aug | UPI/CAFE COFFEE DAY/3379709438 | 477990500494 | 3,792.60 | - 
+   lines 36-47: 09 Aug | UPI/MYNTRA/3936700847/Shopping | 294820376671 | 3,122.57 | - 
+   lines 60-71: 16 Aug | UPI/MYNTRA/5780452316/Shopping | 718208204450 | 4,161.56 | - 
+   lines 83-95: 23 Aug | POS/MEGAMART/0819449687 | 139847365146 | 600.29 | - | 1,22,73
+   lines 108-116: 31 Aug | UPI/NETFLIX/5777772900 | 823793736198 | 2,829.89 | - | 1,14,3
+MAP bank_statement_2026_07.pdf: 117 lines, 53 past the cut-off
+   lines 17-23: 03 Jul | UPI/MYNTRA/7510883935/Shopping | 783858018209 | 2,706.31 | - 
+   lines 36-47: 09 Jul | UPI/DUNZO/6153052045 | 213415355412 | 2,790.22 | - | 1,31,239
+   lines 59-71: 16 Jul | POS/RELIANCE FRESH/4241811830 | 286931738733 | - | 20,753.24 
+   lines 84-95: 23 Jul | UPI/BOOKMYSHOW/7343301304 | 452328597905 | 569.00 | - | 1,12,
+   lines 108-116: 31 Jul | POS/BIGBASKET/7650245007 | 747007019507 | 1,868.38 | - | 1,33
+MAP bank_statement_scan_2026_08.pdf: 74 lines, 26 past the cut-off
+   lines 23-31: 07 Aug POS/MEDPLUS/7258             2,200.11 Dr 1,24,856.63
+   lines 48-64: 21 Aug UPI/IRCTC/2097               2,884.82 Dr   89,618.24
+MAP electricity_bill_2026_09.pdf: 60 lines, 5 past the cut-off
+   lines 55-59: If the bill is not paid within 30 days of the due date a disconnection
+MAP electricity_bill_2026_08.pdf: 60 lines, 5 past the cut-off
+   lines 55-59: If the bill is not paid within 30 days of the due date a disconnection
+MAP mobile_bill_2026_09.pdf: 81 lines, 31 past the cut-off
+   lines 43-73: 10 Sep | 21:44 | 96476 82190 | 00:06:02 | 8.62
+MAP mobile_bill_2026_08.pdf: 81 lines, 31 past the cut-off
+   lines 43-73: 10 Aug | 22:06 | 98759 28395 | 00:01:43 | 4.48
+MAP insurance_schedule_2026.pdf: 218 lines, 45 past the cut-off
+   lines 82-90: credit for waiting periods is limited to the sum insured of this polic
+   lines 147-148: Aster CMI Hospital | Hebbal | 080 4342 0100
+   lines 172-205: DC-1212 | Dialysis session variant 2 | 76,000.00 | 6
+MAP insurance_schedule_2025.pdf: 217 lines, 45 past the cut-off
+   lines 82-90: credit for waiting periods is limited to the sum insured of this polic
+   lines 147-148: Aster CMI Hospital | Hebbal | 080 4342 0100
+   lines 172-205: DC-1212 | Dialysis session variant 2 | 49,000.00 | 10
+MAP rental_agreement_2026.pdf: 238 lines, 30 past the cut-off
+   lines 57-59: The premises shall be used only for residential purposes by the Tenant
+   lines 95-99: between 10 am and 6 pm on giving twenty-four (24) hours' notice, and a
+   lines 135-139: reference, and shall cooperate with the tenant verification by the loc
+   lines 177-180: Split air-conditioner 1.5 ton, second bedroom | 1 | Good
+   lines 212-224: Second bedroom: walls clean; ceiling fan regulator replaced on 01 Nove
+MAP rental_agreement_2025.pdf: 238 lines, 30 past the cut-off
+   lines 57-59: The premises shall be used only for residential purposes by the Tenant
+   lines 95-99: between 10 am and 6 pm on giving twenty-four (24) hours' notice, and a
+   lines 135-139: reference, and shall cooperate with the tenant verification by the loc
+   lines 177-180: Split air-conditioner 1.5 ton, second bedroom | 1 | Good
+   lines 212-224: Second bedroom: walls clean; ceiling fan regulator replaced on 01 Nove
+MAP discharge_summary.pdf: 75 lines, 10 past the cut-off
+   lines 55-64: emergency department at once for chest pain, breathlessness, fainting 
+MAP forwarded_screenshot.png: 56 lines, 0 past the cut-off
+MAP bijli_notice_hi.png: 68 lines, 9 past the cut-off
+   lines 59-67: किसी भी शिकायत के लिए कार्यालय
+MAP notice_mixed_hi_en.txt: 26 lines, 2 past the cut-off
+   lines 18-19: 5. The overhead water tanks of all wings will be cleaned on Saturday, 

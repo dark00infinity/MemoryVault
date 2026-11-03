@@ -84,3 +84,22 @@ class FilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LongDocReportTest(unittest.TestCase):
+    def rows(self, flags):
+        return [
+            {"id": f"q{i}", "set": "longdoc", "group": "x", "correct": ok, "question": f"q{i}", "tags": {"cut": "PAST_CUT" if i < 4 else "FITS"}}
+            for i, ok in enumerate(flags)
+        ]
+
+    def test_compare_pairs_on_id_and_groups_by_tag(self):
+        import longdoc_report as report
+        a = write_jsonl(self.rows([False, False, False, True, True, True]))
+        b = write_jsonl(self.rows([True, True, False, True, True, True]))
+        pairs = report._paired(report.read(a), report.read(b))
+        self.assertEqual(len(pairs), 6)
+        past = [(x, y) for x, y in pairs if x["tags"]["cut"] == "PAST_CUT"]
+        self.assertEqual(sum(x["correct"] for x, _ in past), 1)
+        self.assertEqual(sum(y["correct"] for _, y in past), 3)
+        self.assertEqual({"PAST_CUT", "FITS"}, set(report.groups(report.read(a), "cut")))

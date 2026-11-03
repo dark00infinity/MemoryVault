@@ -51,6 +51,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     lateinit var pipeline: RetrievalPipeline
     lateinit var llm: LlmService
     lateinit var store: VectorStore
+    lateinit var engine: TextEmbedderEngine
     lateinit var keywordSearch: ChunkKeywordSearch
     lateinit var promptBuilder: PromptBuilder
     private lateinit var repository: MemoryRepositoryImpl
@@ -65,7 +66,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
 
     private suspend fun build(): QualityHarness {
         db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
-        val engine = TextEmbedderEngine(context)
+        engine = TextEmbedderEngine(context)
         // -e embedder <file name in the app's files folder> tries another embedding model.
         InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
         val embeddings = EmbeddingService(engine)
@@ -91,7 +92,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
             val (bytes, mime, type) = when (doc.kind) {
                 Kind.TEXT -> Triple(doc.lines.joinToString("\n").toByteArray(), "text/plain", MemoryType.TEXT)
                 Kind.IMAGE -> Triple(png(doc.lines), "image/png", MemoryType.IMAGE)
-                Kind.PDF -> Triple(PdfFixtures.simple(*doc.pdfPages.toTypedArray()), "application/pdf", MemoryType.PDF)
+                Kind.PDF -> Triple(if (doc.fontSize > 0) PdfFixtures.compact(doc.pdfPages, doc.fontSize, doc.leading) else PdfFixtures.simple(*doc.pdfPages.toTypedArray()), "application/pdf", MemoryType.PDF)
+                Kind.SCAN_PDF -> Triple(PdfFixtures.scanned(doc.pdfPages), "application/pdf", MemoryType.PDF)
             }
             val file = File(dir, doc.name).apply { writeBytes(bytes) }
             val saved = Calendar.getInstance().apply {

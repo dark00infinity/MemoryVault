@@ -13,10 +13,12 @@ RUNNER=$PKG.test/androidx.test.runner.AndroidJUnitRunner
 export MSYS_NO_PATHCONV=1
 
 adb get-state >/dev/null 2>&1 || { echo "no phone connected"; exit 1; }
+# These drills run on the real vault. Export it first (Settings -> Export vault) and say so:  VAULT_EXPORTED=yes scripts/chaos.sh
+[ "${VAULT_EXPORTED:-}" = yes ] || { echo "export the vault first (Settings -> Export vault), then run: VAULT_EXPORTED=yes scripts/chaos.sh"; exit 1; }
 
 health() {
   adb logcat -c
-  out=$(adb shell am instrument -w -e class $PKG.HealthCheckTest $RUNNER 2>&1)
+  out=$(adb shell am instrument -w -e vaultExported yes -e class $PKG.HealthCheckTest $RUNNER 2>&1)
   adb logcat -d -s HEALTH | tail -1 | cut -c34-
   echo "$out" | grep -q "^OK" && echo "  HEALTH: ok" || { echo "  HEALTH: FAILED"; echo "$out" | tail -8; }
 }

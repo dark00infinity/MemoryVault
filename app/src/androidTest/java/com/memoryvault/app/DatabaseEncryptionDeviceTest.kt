@@ -30,11 +30,13 @@ class DatabaseEncryptionDeviceTest {
     @Before
     fun setUp() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
+        RealVaultGuard.require()
         cleanUp()
     }
 
     @After
     fun cleanUp() {
+        if (!RealVaultGuard.allowed()) return
         val folder = context.getDatabasePath("x").parentFile!!
         folder.listFiles { f -> f.name.startsWith(name) || f.name.startsWith(MemoryVaultDatabase.RECOVERY_DATABASE_NAME) }?.forEach { it.delete() }
         File(folder, "pre-migration").deleteRecursively()

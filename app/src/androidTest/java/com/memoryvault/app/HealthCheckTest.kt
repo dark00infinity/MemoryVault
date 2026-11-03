@@ -23,6 +23,7 @@ class HealthCheckTest {
 
     @Test
     fun theSavedItemsAreSound() {
+        RealVaultGuard.require()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = DatabaseModule.openSafely(context, MemoryVaultDatabase.DATABASE_NAME)
         try {
