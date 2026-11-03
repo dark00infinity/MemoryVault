@@ -159,6 +159,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // -e correctedDense off drops the second semantic search on the spell-corrected question (both for the near-miss ablation).
         pipeline.useExpansion = InstrumentationRegistry.getArguments().getString("expansion") != "off"
         pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
+        // -e perFile off | N: how many chunks of one file may reach the answer (default 2, task P6.2).
+        InstrumentationRegistry.getArguments().getString("perFile")?.let { pipeline.perFileLimit = it.toIntOrNull() }
         return this
     }
 
