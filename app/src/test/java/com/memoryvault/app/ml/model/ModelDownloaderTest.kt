@@ -126,4 +126,87 @@ class ModelDownloaderTest {
         assertFalse(part.exists())
         assertFalse(validator.exists())
     }
+
+    // ---- retry after a bad moment ----
+
+    private val waits = ArrayList<Long>()
+    private val noWait: suspend (Long) -> Unit = { waits.add(it) }
+
+    @Test
+    fun `a server error is retried after a wait and the download then completes`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setResponseCode(429))
+        server.enqueue(MockResponse().setBody(body(content)))
+        downloader.fetchWithRetry(url(), part, content.size.toLong(), pause = noWait)
+        assertArrayEquals(content, part.readBytes())
+        assertEquals("waits of 2 and 4 seconds", listOf(2L, 4L), waits)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `a missing file is not retried`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404))
+        try {
+            downloader.fetchWithRetry(url(), part, content.size.toLong(), pause = noWait)
+            fail("a 404 is final")
+        } catch (e: UserFacingException) {
+            assertEquals(UserMessage.DOWNLOAD_HTTP_ERROR, e.kind)
+            assertEquals("404", e.detail)
+        }
+        assertTrue(waits.isEmpty())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `it gives up after five retries`() = runBlocking {
+        repeat(10) { server.enqueue(MockResponse().setResponseCode(500)) }
+        try {
+            downloader.fetchWithRetry(url(), part, content.size.toLong(), pause = noWait)
+            fail("should give up")
+        } catch (e: UserFacingException) {
+            assertEquals("500", e.detail)
+        }
+        assertEquals(listOf(2L, 4L, 8L, 16L, 30L), waits)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun `a connection that drops mid file resumes where it stopped`() = runBlocking {
+        var first = true
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                if (first) {
+                    first = false
+                    // Promises the whole file, then the connection drops part way through the body.
+                    return MockResponse().setBody(body(content)).setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                }
+                // The retry asks for the rest with a Range header; serve exactly that part.
+                val from = request.getHeader("Range")!!.removePrefix("bytes=").removeSuffix("-").toInt()
+                return MockResponse().setResponseCode(206).setBody(body(content.copyOfRange(from, content.size)))
+            }
+        }
+        downloader.fetchWithRetry(url(), part, content.size.toLong(), pause = noWait)
+        assertArrayEquals(content, part.readBytes())
+        assertEquals(1, waits.size)
+        assertEquals("the second request resumed", 2, server.requestCount)
+    }
+
+    @Test
+    fun `cancelling during the wait stops the retries`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setBody(body(content)))
+        val job = launch(Dispatchers.IO) {
+            downloader.fetchWithRetry(url(), part, content.size.toLong(), pause = { delay(60_000) })
+        }
+        withTimeout(5_000) { while (server.requestCount < 1) delay(20) }
+        job.cancelAndJoin()
+        assertEquals("no second request was made", 1, server.requestCount)
+    }
+
+    @Test
+    fun `the waits grow and stop growing at thirty seconds`() {
+        assertEquals(listOf(2L, 4L, 8L, 16L, 30L, 30L), (1..6).map { DownloadPolicy.backoffSeconds(it) })
+        assertTrue(DownloadPolicy.isTransientHttp(408) && DownloadPolicy.isTransientHttp(429) && DownloadPolicy.isTransientHttp(503))
+        assertFalse(DownloadPolicy.isTransientHttp(404) || DownloadPolicy.isTransientHttp(403) || DownloadPolicy.isTransientHttp(416))
+    }
 }

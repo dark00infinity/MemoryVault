@@ -91,6 +91,45 @@ class ModelDownloader(private val client: OkHttpClient = defaultClient()) {
         }
     }
 
+    /**
+     * [fetch] that survives a bad moment on the network: a timeout, a dropped connection, or an answer that means "try
+     * again" (408, 429, 5xx) is followed by a wait of 2, 4, 8, 16 and 30 seconds and another request, which resumes
+     * where the partial file stopped. Anything else (a 404, a short body that is not the connection's fault, a full disk)
+     * is thrown at once, and so is cancellation. Gives up after [DownloadPolicy.MAX_RETRIES] retries.
+     */
+    suspend fun fetchWithRetry(
+        url: String,
+        part: File,
+        expectedSize: Long,
+        pause: suspend (Long) -> Unit = { seconds -> kotlinx.coroutines.delay(seconds * 1_000) },
+        onProgress: (Int) -> Unit = {},
+    ) {
+        var attempt = 0
+        while (true) {
+            try {
+                fetch(url, part, expectedSize, onProgress)
+                return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransient(e) || attempt >= DownloadPolicy.MAX_RETRIES) throw e
+                attempt++
+                pause(DownloadPolicy.backoffSeconds(attempt))
+            }
+        }
+    }
+
+    private fun isTransient(e: Exception): Boolean = when (e) {
+        is UserFacingException -> when (e.kind) {
+            UserMessage.DOWNLOAD_HTTP_ERROR -> e.detail?.toIntOrNull()?.let { DownloadPolicy.isTransientHttp(it) } == true
+            // The body stopped early or the file changed on the server: the next request resumes or starts over.
+            UserMessage.DOWNLOAD_INTERRUPTED, UserMessage.DOWNLOAD_RESTARTED -> true
+            else -> false
+        }
+        is java.io.IOException -> true
+        else -> false
+    }
+
     /** Removes the partial file and what was remembered about it. */
     fun discard(part: File) {
         part.delete()
@@ -103,7 +142,7 @@ class ModelDownloader(private val client: OkHttpClient = defaultClient()) {
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .build()
     }
 }

@@ -25,6 +25,15 @@ object DownloadPolicy {
         data class Fail(val httpCode: Int) : Action
     }
 
+    /** Answers that say "try again" rather than "no": timeout, too many requests, and the server's own errors. */
+    fun isTransientHttp(code: Int): Boolean = code == 408 || code == 429 || code in 500..599
+
+    /** Seconds to wait before attempt number [attempt] (1 is the first retry): 2, 4, 8, 16, then 30. */
+    fun backoffSeconds(attempt: Int): Long = minOf(30L, 2L shl (attempt - 1).coerceIn(0, 4))
+
+    /** Retries after the first attempt. */
+    const val MAX_RETRIES = 5
+
     fun actionFor(httpCode: Int, existingBytes: Long, expectedBytes: Long): Action = when {
         httpCode == 416 ->
             if (existingBytes > 0 && existingBytes == expectedBytes) Action.AlreadyComplete

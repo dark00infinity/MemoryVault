@@ -151,10 +151,10 @@ class AiModelManager internal constructor(
         }
         _state.value = AiModelState.Downloading(initialProgress())
         try {
-            downloader.fetch(model.downloadUrl, partFile, model.sizeBytes) { progress ->
+            downloader.fetchWithRetry(model.downloadUrl, partFile, model.sizeBytes, onProgress = { progress ->
                 _state.value = AiModelState.Downloading(progress)
                 onProgress(progress)
-            }
+            })
             verifyAndInstall()
             true
         } catch (e: CancellationException) {

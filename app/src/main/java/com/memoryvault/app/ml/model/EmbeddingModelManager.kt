@@ -147,9 +147,9 @@ class EmbeddingModelManager @Inject constructor(
                     return@withLock false
                 }
                 _state.value = EmbeddingModelState.Downloading(initialProgress())
-                downloader.fetch(EmbeddingModelCatalog.DOWNLOAD_URL, partFile, EmbeddingModelCatalog.SIZE_BYTES) { progress ->
+                downloader.fetchWithRetry(EmbeddingModelCatalog.DOWNLOAD_URL, partFile, EmbeddingModelCatalog.SIZE_BYTES, onProgress = { progress ->
                     _state.value = EmbeddingModelState.Downloading(progress)
-                }
+                })
                 val actual = DownloadPolicy.sha256Hex(partFile)
                 if (!actual.equals(EmbeddingModelCatalog.SHA256, ignoreCase = true)) {
                     downloader.discard(partFile)
