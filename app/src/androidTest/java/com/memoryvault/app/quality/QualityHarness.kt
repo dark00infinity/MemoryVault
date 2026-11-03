@@ -81,7 +81,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val ocr = OcrService(context)
         service = FileProcessingService(
             context, db, repository, storage, db.chunkDao(), ocr, PdfTextExtractor(context, ocr),
-            Chunker(), embeddings, store,
+            // -e chunker tokens: chunks sized to the search model's token limit (task P4.1).
+            Chunker().apply { useTokenBudget = InstrumentationRegistry.getArguments().getString("chunker") == "tokens" }, embeddings, store,
             ChunkDateIndexer(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), db.chunkDao()),
         )
 

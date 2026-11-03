@@ -138,6 +138,7 @@ class FileProcessingService @Inject constructor(
                         ocrText = ocrText,
                         extractedText = finalExtractedText,
                         chunkIds = chunks.map { it.id },
+                        chunkerVersion = chunker.version,
                     ),
                 )
                 true
