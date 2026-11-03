@@ -1,6 +1,9 @@
 package com.memoryvault.app.ml.model
 
+import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
+import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.data.repository.ModelCatalog
 import com.memoryvault.app.core.domain.repository.ModelRepository
@@ -13,6 +16,7 @@ import org.junit.Assert.assertEquals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assume
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -20,6 +24,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -42,6 +48,7 @@ class AiModelManagerTest {
 
     @After
     fun tearDown() {
+        ReflectionHelpers.setStaticField(Build::class.java, "SUPPORTED_ABIS", realAbis)
         modelsDir.deleteRecursively()
     }
 
@@ -83,11 +90,36 @@ class AiModelManagerTest {
 
     @Test
     fun `download hands the work to the foreground worker`() {
+        // A phone that can run the model: Robolectric reports 0 bytes of memory unless told otherwise.
+        pretendToBeAnArm64Phone(totalMem = 8_000_000_000L)
+        // The one thing the test cannot fake is free space on the machine running it.
+        Assume.assumeTrue(
+            "this machine has less free disk than the model needs",
+            DownloadPolicy.hasEnoughSpace(modelsDir.usableSpace, 0L, ModelCatalog.GEMMA.sizeBytes),
+        )
         val manager = startManager()
         waitUntil { manager.state.value == AiModelState.NotDownloaded }
         manager.download()
-        if (manager.state.value is AiModelState.Failed) return // a test machine with too little memory or space
+        assertTrue("the download should have started, but the state is ${manager.state.value}", manager.state.value is AiModelState.Downloading)
         verify { workManager.enqueueUniqueWork(AiModelDownloadWorker.NAME, any(), any<androidx.work.OneTimeWorkRequest>()) }
+    }
+
+    @Test
+    fun `a phone with too little memory is refused before anything is queued`() {
+        pretendToBeAnArm64Phone(totalMem = 3_000_000_000L)
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.NotDownloaded }
+        manager.download()
+        assertEquals(AiModelState.Failed(UserMessage.DEVICE_LOW_MEMORY), manager.state.value)
+        verify(exactly = 0) { workManager.enqueueUniqueWork(any(), any(), any<androidx.work.OneTimeWorkRequest>()) }
+    }
+
+    private val realAbis: Array<String> = Build.SUPPORTED_ABIS
+
+    private fun pretendToBeAnArm64Phone(totalMem: Long) {
+        Shadows.shadowOf(context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+            .setMemoryInfo(ActivityManager.MemoryInfo().apply { this.totalMem = totalMem })
+        ReflectionHelpers.setStaticField(Build::class.java, "SUPPORTED_ABIS", arrayOf("arm64-v8a"))
     }
 
     @Test
