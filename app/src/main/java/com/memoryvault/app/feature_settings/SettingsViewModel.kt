@@ -25,7 +25,58 @@ class SettingsViewModel @Inject constructor(
     private val llmService: LlmService,
     private val ocrService: com.memoryvault.app.ml.ocr.OcrService,
     private val answerReports: com.memoryvault.app.core.data.AnswerReports,
+    private val vaultBackup: com.memoryvault.app.core.data.backup.VaultBackup,
 ) : ViewModel() {
+
+    /** What the export or import is doing, shown under the Settings rows. */
+    sealed interface BackupStatus {
+        data object Idle : BackupStatus
+        data object Working : BackupStatus
+        data class Exported(val items: Int, val skipped: Int) : BackupStatus
+        data class Imported(val added: Int, val alreadyThere: Int) : BackupStatus
+        data class Failed(val reason: com.memoryvault.app.core.data.backup.BackupException.Reason?) : BackupStatus
+    }
+
+    private val _backupStatus = kotlinx.coroutines.flow.MutableStateFlow<BackupStatus>(BackupStatus.Idle)
+    val backupStatus: StateFlow<BackupStatus> = _backupStatus
+
+    fun clearBackupStatus() {
+        if (_backupStatus.value !is BackupStatus.Working) _backupStatus.value = BackupStatus.Idle
+    }
+
+    fun exportVault(destination: android.net.Uri, passphrase: CharArray) {
+        if (_backupStatus.value is BackupStatus.Working) return
+        _backupStatus.value = BackupStatus.Working
+        viewModelScope.launch {
+            _backupStatus.value = try {
+                vaultBackup.export(destination, passphrase).let { BackupStatus.Exported(it.items, it.skipped) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                BackupStatus.Failed(null)
+            } finally {
+                passphrase.fill(' ')
+            }
+        }
+    }
+
+    fun importVault(source: android.net.Uri, passphrase: CharArray) {
+        if (_backupStatus.value is BackupStatus.Working) return
+        _backupStatus.value = BackupStatus.Working
+        viewModelScope.launch {
+            _backupStatus.value = try {
+                vaultBackup.import(source, passphrase).let { BackupStatus.Imported(it.added, it.alreadyThere) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: com.memoryvault.app.core.data.backup.BackupException) {
+                BackupStatus.Failed(e.reason)
+            } catch (e: Exception) {
+                BackupStatus.Failed(null)
+            } finally {
+                passphrase.fill(' ')
+            }
+        }
+    }
 
     /** How many answer reports are waiting on the phone. */
     val reportCount: StateFlow<Int> = answerReports.count.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)

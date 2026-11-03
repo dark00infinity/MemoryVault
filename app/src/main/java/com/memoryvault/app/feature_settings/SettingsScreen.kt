@@ -42,6 +42,15 @@ fun SettingsScreen(navController: NavController) {
     val reindex by viewModel.reindexProgress.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRemoveAiDialog by remember { mutableStateOf(false) }
+    val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
+    var pendingExport by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingImport by remember { mutableStateOf<android.net.Uri?>(null) }
+    val exportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri -> pendingExport = uri }
+    val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> pendingImport = uri }
     val downloadAi = rememberWithNotificationPermission(viewModel::downloadAiModel)
 
     Scaffold(
@@ -131,6 +140,26 @@ fun SettingsScreen(navController: NavController) {
             item {
                 SettingsRow(
                     icon = Icons.Filled.Info,
+                    title = stringResource(R.string.backup_export),
+                    subtitle = stringResource(R.string.backup_export_hint),
+                    onClick = {
+                        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                        exportPicker.launch("MemoryVault $stamp.mvbackup")
+                    },
+                )
+            }
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.Info,
+                    title = stringResource(R.string.backup_import),
+                    subtitle = stringResource(R.string.backup_import_hint),
+                    onClick = { importPicker.launch(arrayOf("*/*")) },
+                )
+            }
+            item { BackupStatusLine(backupStatus, onDismiss = viewModel::clearBackupStatus) }
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.Info,
                     title = stringResource(R.string.reports_send),
                     subtitle = stringResource(R.string.reports_send_hint, reportCount),
                     onClick = {
@@ -163,6 +192,31 @@ fun SettingsScreen(navController: NavController) {
                 )
             }
         }
+    }
+
+    pendingExport?.let { uri ->
+        PassphraseDialog(
+            title = stringResource(R.string.backup_export_title),
+            text = stringResource(R.string.backup_export_text),
+            confirmTwice = true,
+            onDismiss = { pendingExport = null },
+            onConfirm = { passphrase ->
+                pendingExport = null
+                viewModel.exportVault(uri, passphrase)
+            },
+        )
+    }
+    pendingImport?.let { uri ->
+        PassphraseDialog(
+            title = stringResource(R.string.backup_import_title),
+            text = null,
+            confirmTwice = false,
+            onDismiss = { pendingImport = null },
+            onConfirm = { passphrase ->
+                pendingImport = null
+                viewModel.importVault(uri, passphrase)
+            },
+        )
     }
 
     if (showDeleteDialog) {
@@ -315,6 +369,80 @@ private fun SectionHeader(title: String) {
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun BackupStatusLine(status: SettingsViewModel.BackupStatus, onDismiss: () -> Unit) {
+    val text = when (status) {
+        SettingsViewModel.BackupStatus.Idle -> return
+        SettingsViewModel.BackupStatus.Working -> stringResource(R.string.backup_working)
+        is SettingsViewModel.BackupStatus.Exported ->
+            if (status.skipped == 0) stringResource(R.string.backup_done_export, status.items)
+            else stringResource(R.string.backup_done_export_skipped, status.items, status.skipped)
+        is SettingsViewModel.BackupStatus.Imported -> stringResource(R.string.backup_done_import, status.added, status.alreadyThere)
+        is SettingsViewModel.BackupStatus.Failed -> stringResource(
+            when (status.reason) {
+                com.memoryvault.app.core.data.backup.BackupException.Reason.WRONG_PASSPHRASE_OR_DAMAGED -> R.string.backup_failed_wrong
+                com.memoryvault.app.core.data.backup.BackupException.Reason.NOT_A_BACKUP -> R.string.backup_failed_not_backup
+                com.memoryvault.app.core.data.backup.BackupException.Reason.NEWER_VERSION -> R.string.backup_failed_newer
+                com.memoryvault.app.core.data.backup.BackupException.Reason.TRUNCATED -> R.string.backup_failed_truncated
+                null -> R.string.backup_failed
+            },
+        )
+    }
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        if (status != SettingsViewModel.BackupStatus.Working) {
+            TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
+        }
+    }
+}
+
+/** Asks for a passphrase; when [confirmTwice] (a new backup) it must be typed twice and be at least 8 characters. */
+@Composable
+private fun PassphraseDialog(
+    title: String,
+    text: String?,
+    confirmTwice: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var first by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf("") }
+    val tooShort = confirmTwice && first.isNotEmpty() && first.length < 8
+    val differs = confirmTwice && second.isNotEmpty() && first != second
+    val ready = first.isNotEmpty() && (!confirmTwice || (first.length >= 8 && first == second))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (text != null) Text(text, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = first,
+                    onValueChange = { first = it },
+                    label = { Text(stringResource(R.string.backup_passphrase)) },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    isError = tooShort,
+                    supportingText = if (tooShort) ({ Text(stringResource(R.string.backup_passphrase_short)) }) else null,
+                )
+                if (confirmTwice) {
+                    OutlinedTextField(
+                        value = second,
+                        onValueChange = { second = it },
+                        label = { Text(stringResource(R.string.backup_passphrase_again)) },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        isError = differs,
+                        supportingText = if (differs) ({ Text(stringResource(R.string.backup_passphrase_differs)) }) else null,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(first.toCharArray()) }, enabled = ready) { Text(stringResource(R.string.action_continue)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
