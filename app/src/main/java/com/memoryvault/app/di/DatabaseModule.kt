@@ -144,7 +144,7 @@ object DatabaseModule {
     internal val MIGRATIONS: Array<Migration>
         get() = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
     )
 
     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
@@ -199,6 +199,16 @@ object DatabaseModule {
                     "PRIMARY KEY(`chunkId`, `day`), FOREIGN KEY(`chunkId`) REFERENCES `chunks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
+        }
+    }
+
+    // v13 -> v14: where each item came from, and which chunker made its chunks. Files that came from a watched folder are
+    // recognised by their source address; everything else already there was added by the person.
+    internal val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `memories` ADD COLUMN `origin` TEXT NOT NULL DEFAULT 'CAPTURED'")
+            db.execSQL("ALTER TABLE `memories` ADD COLUMN `chunkerVersion` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("UPDATE `memories` SET `origin` = 'AUTO_IMPORTED' WHERE `sourceUri` != ''")
         }
     }
 

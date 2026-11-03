@@ -90,6 +90,7 @@ class FolderScanWorker @AssistedInject constructor(
             type = type,
             sourceUri = sourceUri,
             capturedDate = file.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis(),
+            origin = com.memoryvault.app.core.domain.model.MemoryOrigin.AUTO_IMPORTED,
         )
         val memoryId = memoryRepository.insertMemory(memory)
         FileProcessingWorker.enqueue(workManager, memoryId)

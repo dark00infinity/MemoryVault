@@ -155,6 +155,26 @@ class MigrationTest {
     }
 
     @Test
+    fun upgrading_to_origins_marks_watched_folder_files_and_keeps_everything_else_as_added_by_the_person() {
+        helper.createDatabase(name, 13).use { db ->
+            fun insert(id: String, sourceUri: String) = db.execSQL(
+                "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
+                    "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
+                    "VALUES ('$id','$id.txt','$id',1,1,'text/plain',1,'','','','','','','READY','TEXT','','$sourceUri',1)",
+            )
+            insert("mine", "")
+            insert("scanned", "content://tree/Screenshots/doc/1")
+        }
+        helper.runMigrationsAndValidate(name, 14, true, *DatabaseModule.MIGRATIONS).use { db ->
+            db.query("SELECT id, origin, chunkerVersion FROM memories ORDER BY id").use { c ->
+                val rows = buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) to c.getInt(2)) }
+                assertEquals("CAPTURED" to 1, rows["mine"])
+                assertEquals("AUTO_IMPORTED" to 1, rows["scanned"])
+            }
+        }
+    }
+
+    @Test
     fun the_schema_for_the_current_version_has_been_exported() {
         // Fails if the version was raised without exporting (building the project) and committing the schema.
         helper.createDatabase(name, MemoryVaultDatabase.VERSION).close()

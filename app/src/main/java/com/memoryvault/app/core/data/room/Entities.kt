@@ -27,6 +27,8 @@ data class MemoryEntity(
     val errorMessage: String,
     val sourceUri: String = "",
     val capturedDate: Long = 0L,
+    val origin: String = "CAPTURED",
+    val chunkerVersion: Int = 1,
 )
 
 @Entity(tableName = "chunks")

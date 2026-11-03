@@ -18,6 +18,21 @@ enum class MemoryType {
     }
 }
 
+/** How an item came to be saved. Text from files that arrive on their own is held to a lower standard of trust than what the person added. */
+enum class MemoryOrigin {
+    /** The person took a photo or picked a file in the app. */
+    CAPTURED,
+
+    /** Sent to the app from another app's share sheet. */
+    SHARED,
+
+    /** Copied in from a watched folder (Screenshots, Downloads): nobody looked at it. */
+    AUTO_IMPORTED,
+
+    /** Text the person typed. */
+    NOTE,
+}
+
 data class MemoryItem(
     val id: String = UUID.randomUUID().toString(),
     val filename: String,
@@ -37,6 +52,9 @@ data class MemoryItem(
     val errorMessage: String = "",
     val sourceUri: String = "",
     val capturedDate: Long = uploadDate,
+    val origin: MemoryOrigin = MemoryOrigin.CAPTURED,
+    /** Which chunker made this item's chunks (see ChunkerV2); items with an older one are re-chunked from their stored text. */
+    val chunkerVersion: Int = 1,
 )
 
 data class Chunk(
@@ -55,6 +73,8 @@ data class Source(
     val mimeType: String,
     val snippet: String = "",
     val score: Float = 0f,
+    /** How the item was saved; a source that arrived on its own is marked as such under the answer. */
+    val origin: MemoryOrigin = MemoryOrigin.CAPTURED,
 )
 
 data class ModelInfo(

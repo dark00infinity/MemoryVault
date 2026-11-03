@@ -36,6 +36,7 @@ import com.memoryvault.app.core.common.ui.memoryTypeIcon
 import com.memoryvault.app.core.common.util.TempFiles
 import com.memoryvault.app.core.common.ui.rememberWithNotificationPermission
 import com.memoryvault.app.core.domain.model.MemoryItem
+import com.memoryvault.app.core.domain.model.MemoryOrigin
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.model.Source
 import com.memoryvault.app.feature_upload.UploadViewModel
@@ -397,6 +398,15 @@ private fun QuickAnswerCard(
                             onClick = { navController.navigate(Route.Viewer.createRoute(source.fileId)) },
                         )
                     }
+                    // Nothing the person added themselves stands behind this answer: say so, because a file that arrived on its
+                    // own (a downloaded PDF, a screenshot of a message) can contain anything.
+                    if (uiState.answerSources.all { it.origin == MemoryOrigin.AUTO_IMPORTED }) {
+                        Text(
+                            text = stringResource(R.string.answer_only_automatic),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                 }
             }
 
@@ -476,7 +486,17 @@ private fun SourceRow(source: Source, highlightWords: List<String>, onClick: () 
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (source.origin == MemoryOrigin.AUTO_IMPORTED) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.source_added_automatically),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                )
+            }
         }
         if (source.snippet.isNotBlank()) {
             Text(

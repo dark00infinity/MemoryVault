@@ -106,7 +106,9 @@ class PromptBuilder @Inject constructor(
                 val saved = mem?.let {
                     formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
                 }
-                append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
+                // A file that arrived on its own (a watched folder) was not looked at by the person: the model is told.
+                val arrived = if (mem?.origin == com.memoryvault.app.core.domain.model.MemoryOrigin.AUTO_IMPORTED) ", added automatically" else ""
+                append("[${index + 1}] (Source: $sourceName$arrived${if (saved != null) ", saved $saved" else ""})\n")
                 append(dateAnnotator.annotate(PromptText.sanitize(chunk.text), nowMillis))
                 append("\n\n")
             }
@@ -135,6 +137,7 @@ class PromptBuilder @Inject constructor(
                 mimeType = mem.mimeType,
                 snippet = Highlighter.excerpt(chunk.text, highlightWords, SNIPPET_LENGTH),
                 score = 0f,
+                origin = mem.origin,
             )
         }.distinctBy { it.fileId }.take(MAX_SOURCES)
     }

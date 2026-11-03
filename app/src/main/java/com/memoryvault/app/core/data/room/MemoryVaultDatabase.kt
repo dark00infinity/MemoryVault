@@ -24,7 +24,7 @@ abstract class MemoryVaultDatabase : RoomDatabase() {
 
     companion object {
         /** The layout version of the database. Raise it with every schema change and add a migration and a test. */
-        const val VERSION = 13
+        const val VERSION = 14
 
         const val DATABASE_NAME = "memoryvault.db"
 
