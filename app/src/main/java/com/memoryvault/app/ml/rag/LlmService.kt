@@ -9,6 +9,7 @@ import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.LiteRtGenerator
 import com.memoryvault.app.ml.llm.LlamaCppGenerator
+import com.memoryvault.app.ml.llm.OutputConstraint
 import com.memoryvault.app.ml.llm.TextGenerator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -73,7 +74,7 @@ class LlmService @Inject constructor(
             "\"which restaurant did I visit last month\" is OTHER\n" +
             "\"how much was the receipt I saved on Friday\" is OTHER\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = true) ?: return true
+        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = true, constraint = constraint("(LIST|OTHER)")) ?: return true
         return !reply.trim().startsWith("OTHER", ignoreCase = true)
     }
 
@@ -96,7 +97,7 @@ class LlmService @Inject constructor(
             "\"who is my landlord\" is ONE\n" +
             "\"what appointments do I have\" is MANY\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = true) ?: return false
+        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = true, constraint = constraint("(ONE|MANY)")) ?: return false
         return reply.trim().startsWith("MANY", ignoreCase = true)
     }
 
@@ -113,7 +114,7 @@ class LlmService @Inject constructor(
             "Question: \"what do I have tomorrow\" Item: \"Dentist appointment tomorrow at 9 AM.\" Answer: YES\n" +
             "Question: \"list my insurance policies\" Item: \"Gym membership expires in March.\" Answer: NO\n" +
             "Question: \"${question.trim()}\" Item: \"${itemText.trim().replace('\n', ' ').take(SET_ITEM_CHARS)}\" Answer:"
-        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = true) ?: return true
+        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = true, constraint = constraint("(YES|NO)")) ?: return true
         return !reply.trim().startsWith("NO", ignoreCase = true)
     }
 
@@ -132,6 +133,17 @@ class LlmService @Inject constructor(
         }
         return context.getString(R.string.answer_set_header, matching.size) + "\n" + lines
     }
+
+    /**
+     * Whether the one-word judgements (list or not, one or many, is this item one of them) are answered under a format
+     * the runtime enforces, so that the reply can only be one of the allowed words. Off in the app until a quality run
+     * shows it is no worse; on only to measure it (harness argument `-e constrain on`).
+     */
+    @Volatile
+    var constrainedJudgements: Boolean = false
+
+    private fun constraint(pattern: String): OutputConstraint? =
+        if (constrainedJudgements) OutputConstraint.Regex(pattern) else null
 
     // The runtime follows the model file: ".litertlm" runs on LiteRT-LM (GPU or CPU), ".gguf" on llama.cpp.
     private val liteRt: LiteRtGenerator by lazy { LiteRtGenerator(context) }
@@ -283,12 +295,12 @@ class LlmService @Inject constructor(
      * One short, stateless completion for checks that are not answers to the user. Null when no
      * model is loaded or the call fails.
      */
-    suspend fun complete(prompt: String, maxTokens: Int, greedy: Boolean = false): String? {
+    suspend fun complete(prompt: String, maxTokens: Int, greedy: Boolean = false, constraint: OutputConstraint? = null): String? {
         if (!isLoaded) return null
         val reply = StringBuilder()
         try {
             engineMutex.withLock {
-                generateWithModel(prompt, maxTokens, greedy).collect { reply.append(it) }
+                generateWithModel(prompt, maxTokens, greedy, constraint).collect { reply.append(it) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -358,10 +370,10 @@ class LlmService @Inject constructor(
      * Streams text from the loaded model. Every call is stateless: earlier questions never leak
      * into this one. Caller must hold [engineMutex].
      */
-    private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false): Flow<String> = flow {
+    private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false, constraint: OutputConstraint? = null): Flow<String> = flow {
         val generator = active ?: return@flow
         try {
-            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy)
+            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy, constraint)
                 .withWatchdog(limitsFor(generator)) { generator.stop() }
                 .collect { raw ->
                     val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")

@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.ml.model.DeviceSupport
@@ -120,7 +121,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         backendInUse = ""
     }
 
-    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean): Flow<String> = callbackFlow {
+    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean, constraint: OutputConstraint?): Flow<String> = callbackFlow {
         val loaded = engine ?: throw IllegalStateException("The language model is not loaded")
         val chat = loaded.createConversation(
             ConversationConfig(
@@ -132,13 +133,19 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                     SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0)
                 },
                 maxOutputToken = maxTokens,
+                // The library only sets up its constrained decoding when asked to, which costs a little at start.
+                enableResponseFormat = constraint != null,
             ),
         )
         conversation = chat
+        val format = when (constraint) {
+            is OutputConstraint.Regex -> ResponseFormat.regex(constraint.pattern)
+            null -> null
+        }
         // The callback form: the Flow form of this library needs a newer kotlinx.coroutines than the app uses.
         chat.sendMessageAsync(
             prompt,
-            object : MessageCallback {
+            callback = object : MessageCallback {
                 override fun onMessage(message: Message) {
                     trySend(message.toString())
                 }
@@ -151,6 +158,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                     close(throwable)
                 }
             },
+            responseFormat = format,
         )
         awaitClose {
             runCatching { chat.cancelProcess() }

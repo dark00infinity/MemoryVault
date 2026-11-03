@@ -127,6 +127,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val settings = SettingsDataStore(context)
         settings.setActiveModel(MODEL_ID)
         llm = LlmService(context, models, settings)
+        // -e constrain on makes the one-word judgements answer under an enforced format (regex), to measure it.
+        llm.constrainedJudgements = InstrumentationRegistry.getArguments().getString("constrain") == "on"
         promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))
         pipeline = RetrievalPipeline(
             store, db.memoryDao(), db.chunkDao(), keywordSearch,

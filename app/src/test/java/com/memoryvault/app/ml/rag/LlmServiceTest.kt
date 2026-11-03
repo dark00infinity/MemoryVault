@@ -37,9 +37,11 @@ class LlmServiceTest {
         override var isLoaded = false
         var stops = 0
         var prompts = ArrayList<String>()
+        val constraints = ArrayList<com.memoryvault.app.ml.llm.OutputConstraint?>()
         override suspend fun load(path: String): Boolean { isLoaded = true; return true }
         override suspend fun unload() { isLoaded = false }
-        override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean): Flow<String> = flow {
+        override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean, constraint: com.memoryvault.app.ml.llm.OutputConstraint?): Flow<String> = flow {
+            constraints.add(constraint)
             prompts.add(prompt)
             if (hang) awaitCancellation()
             pieces.forEach { emit(it) }
@@ -148,6 +150,28 @@ class LlmServiceTest {
         // stopGeneration only sets a flag for the next stream when none is running; a new request clears it.
         assertEquals("Your rent is Rs 18,500.", answer(request()))
         assertEquals("the stop reached the model", 1, model.stops)
+    }
+
+    @Test
+    fun `judgements are asked under a format only when that is switched on`() = runTest {
+        val model = FakeModel(listOf("MANY"))
+        ready(model)
+        assertTrue(service.asksForSeveral("which bills are due this week"))
+        assertEquals(listOf<com.memoryvault.app.ml.llm.OutputConstraint?>(null), model.constraints)
+
+        service.constrainedJudgements = true
+        service.unloadModel() // a model that is already loaded is kept, so switch to the new one explicitly
+        val constrained = FakeModel(listOf("OTHER"))
+        ready(constrained)
+        assertFalse(service.asksOnlyForList("which movie did I watch last week"))
+        assertTrue(service.asksForSeveral("which bills are due this week").not())
+        assertEquals(
+            listOf(
+                com.memoryvault.app.ml.llm.OutputConstraint.Regex("(LIST|OTHER)"),
+                com.memoryvault.app.ml.llm.OutputConstraint.Regex("(ONE|MANY)"),
+            ),
+            constrained.constraints,
+        )
     }
 
     @Test
