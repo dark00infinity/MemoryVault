@@ -140,8 +140,18 @@ class LlmService @Inject constructor(
     @Volatile
     private var active: TextGenerator? = null
 
+    /** Replaces the real runtimes, for tests with a fake model. */
+    @androidx.annotation.VisibleForTesting
+    internal var generatorOverride: TextGenerator? = null
+
+    /** How long to wait for a model before giving up on it (see [GenerationWatchdog]); tests make it short. */
+    @androidx.annotation.VisibleForTesting
+    internal var limitsFor: (TextGenerator) -> WatchdogLimits = { generator ->
+        WatchdogLimits.forRuntime(gpu = (generator as? LiteRtGenerator)?.backendInUse == "gpu", llamaCpp = generator is LlamaCppGenerator)
+    }
+
     private fun generatorFor(path: String): TextGenerator =
-        if (path.endsWith("." + TextGenerator.LLAMA_EXTENSION)) llama else liteRt
+        generatorOverride ?: if (path.endsWith("." + TextGenerator.LLAMA_EXTENSION)) llama else liteRt
 
     override val notFoundMessage: String
         get() = context.getString(R.string.answer_not_found)
@@ -170,11 +180,18 @@ class LlmService @Inject constructor(
             // is the model reading the context, so the difference to streaming is small.
             val detector = NoAnswerDetector()
             val answer = StringBuilder()
-            engineMutex.withLock {
-                generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
-                    if (stopRequested) return@collect
-                    answer.append(detector.accept(token))
+            try {
+                engineMutex.withLock {
+                    generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
+                        if (stopRequested) return@collect
+                        answer.append(detector.accept(token))
+                    }
                 }
+            } catch (e: GenerationStalledException) {
+                // The model was stopped; show what the saved text says instead of making the person wait for ever.
+                Log.w(TAG, "The model stalled: ${e.message}")
+                typed(tookTooLong(request), sanitizer)
+                return@flow
             }
             answer.append(detector.finish())
             when {
@@ -196,6 +213,15 @@ class LlmService @Inject constructor(
         } else {
             typed(extractiveAnswer(request), sanitizer)
         }
+    }
+
+    /** What to show when the model had to be stopped: the closest text, if there is any, with the reason it is not a written answer. */
+    private fun tookTooLong(request: AnswerRequest): String {
+        // The best sentence if the text has one, otherwise the passage with the question's words (text read from a photo has no sentences).
+        val closest = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
+            ?: ExtractiveAnswerer.bestPassage(request.focusWords, request.chunks)
+        return if (closest == null) context.getString(R.string.answer_took_too_long_nothing)
+        else context.getString(R.string.answer_took_too_long, closest)
     }
 
     /** The sentence of the retrieved text that best covers the question, or the not-found message. */
@@ -335,11 +361,16 @@ class LlmService @Inject constructor(
     private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false): Flow<String> = flow {
         val generator = active ?: return@flow
         try {
-            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy).collect { raw ->
-                val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
-                if (txt.isNotEmpty()) emit(txt)
-            }
+            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy)
+                .withWatchdog(limitsFor(generator)) { generator.stop() }
+                .collect { raw ->
+                    val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
+                    if (txt.isNotEmpty()) emit(txt)
+                }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: GenerationStalledException) {
+            // The model stays loaded: one slow answer does not mean it is broken. The caller decides what to show.
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Generation failed", e)
