@@ -21,7 +21,10 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.memoryvault.app"
-    compileSdk = 36
+    // 36.1 (SDK extension level 20): androidx.pdf needs a compile SDK of extension level 19 or higher. The app still targets 36.
+    compileSdk {
+        version = release(36) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.memoryvault.app"
@@ -143,6 +146,7 @@ dependencies {
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.pdf.document.service)
 
     // Coil
     implementation(libs.coil.compose)

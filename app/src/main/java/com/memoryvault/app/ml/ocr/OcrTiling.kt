@@ -41,8 +41,8 @@ object OcrTiling {
      */
     fun tiles(width: Int, height: Int, maxTileSide: Int = ImageSizing.MAX_SIDE, overlap: Double = OVERLAP): List<PixelRect> {
         if (width <= 0 || height <= 0) return emptyList()
-        val columns = maxOf(2, ceilDiv(width, maxTileSide))
-        val rows = maxOf(2, ceilDiv(height, maxTileSide))
+        val columns = maxOf(2, tilesNeeded(width, maxTileSide, overlap))
+        val rows = maxOf(2, tilesNeeded(height, maxTileSide, overlap))
         // A tile is its share of the image plus the overlap, so that [columns] of them cover the width.
         val tileWidth = minOf(width, (width / (columns - (columns - 1) * overlap)).toInt() + 1)
         val tileHeight = minOf(height, (height / (rows - (rows - 1) * overlap)).toInt() + 1)
@@ -78,5 +78,7 @@ object OcrTiling {
     /** How much readable text a result holds: letters and digits. Used to keep the better of two readings. */
     fun readableCharacters(text: String): Int = text.count { it.isLetterOrDigit() }
 
-    private fun ceilDiv(a: Int, b: Int) = (a + b - 1) / b
+    /** The fewest tiles, overlapping by [overlap], that cover [length] pixels with none longer than [maxTileSide]. */
+    private fun tilesNeeded(length: Int, maxTileSide: Int, overlap: Double): Int =
+        kotlin.math.ceil((length.toDouble() / maxTileSide - overlap) / (1 - overlap)).toInt().coerceAtLeast(1)
 }
