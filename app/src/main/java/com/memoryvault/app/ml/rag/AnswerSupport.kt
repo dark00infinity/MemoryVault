@@ -22,6 +22,11 @@ data class AnswerRequest(
     val datesChecked: Boolean = false,
     /** The question's informative words (picked from the saved text), used to find the passage that answers it without a model. */
     val focusWords: List<String> = emptyList(),
+    /**
+     * The saved text the answer may quote (see PromptBuilder.buildEvidence). When empty, it is cut out of [prompt]
+     * (see AnswerVerifier.evidenceIn), so values from the instructions never count as support.
+     */
+    val evidence: String = "",
 )
 
 /**

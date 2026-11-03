@@ -159,7 +159,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords)
+        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence)
         // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
         // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
         val mode = InstrumentationRegistry.getArguments().getString("mode")
@@ -173,7 +173,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
             if (selection.abstained) return retrieval to llm.notFoundMessage
             if (mode == "select") {
                 val chosen = selection.lines.map { it.chunk.copy(text = it.text) }
-                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null)
+                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null, evidence = promptBuilder.buildEvidence(trimmed, chosen, memories))
             }
         }
         llm.generateStream(request).collect { text.append(it) }

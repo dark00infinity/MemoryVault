@@ -66,41 +66,58 @@ class PromptBuilder @Inject constructor(
         memories: List<MemoryItem>,
         dateNote: String? = null,
         nowMillis: Long = System.currentTimeMillis(),
-    ): String {
-        val contextBlock = buildString {
-            if (chunks.isNotEmpty()) {
-                append("<context>\n")
-                chunks.forEachIndexed { index, chunk ->
-                    val mem = memories.firstOrNull { it.id == chunk.fileId }
-                    val sourceName = mem?.filename ?: "Document"
-                    val saved = mem?.let {
-                        formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
-                    }
-                    append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
-                    append(dateAnnotator.annotate(chunk.text, nowMillis))
-                    append("\n\n")
+    ): String = buildString {
+        append(systemPrompt)
+        append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
+        if (dateNote != null) append("\n$dateNote")
+        append("\n\n")
+        append(contextBlock(chunks, memories, nowMillis))
+        append("Question: ")
+        append(question)
+    }
+
+    /**
+     * The part of the prompt that comes from the person's own data: the note about the period, the saved text with its
+     * date labels, their notes, and the question. A value in an answer must come from here. The instructions, their
+     * worked examples ("Rs 20,000", "(3 days ago)") and the line naming today's date are left out, so a value the model
+     * copied from them is never taken as supported by the saved text.
+     */
+    fun buildEvidence(
+        question: String,
+        chunks: List<Chunk>,
+        memories: List<MemoryItem>,
+        dateNote: String? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): String = buildString {
+        if (dateNote != null) append(dateNote).append("\n\n")
+        append(contextBlock(chunks, memories, nowMillis))
+        append("Question: ")
+        append(question)
+    }
+
+    /** The saved text (with date labels) and the notes, as the model reads them; empty when there are neither. */
+    private fun contextBlock(chunks: List<Chunk>, memories: List<MemoryItem>, nowMillis: Long): String = buildString {
+        if (chunks.isNotEmpty()) {
+            append("<context>\n")
+            chunks.forEachIndexed { index, chunk ->
+                val mem = memories.firstOrNull { it.id == chunk.fileId }
+                val sourceName = mem?.filename ?: "Document"
+                val saved = mem?.let {
+                    formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
                 }
-                append("</context>\n\n")
+                append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
+                append(dateAnnotator.annotate(chunk.text, nowMillis))
+                append("\n\n")
             }
-            val notes = memories.filter { it.userNote.isNotBlank() }
-            if (notes.isNotEmpty()) {
-                append("<user_notes>\n")
-                notes.forEach { mem ->
-                    append("- ${mem.filename}: ${mem.userNote}\n")
-                }
-                append("</user_notes>\n\n")
-            }
+            append("</context>\n\n")
         }
-        return buildString {
-            append(systemPrompt)
-            append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
-            if (dateNote != null) append("\n$dateNote")
-            append("\n\n")
-            if (contextBlock.isNotBlank()) {
-                append(contextBlock)
+        val notes = memories.filter { it.userNote.isNotBlank() }
+        if (notes.isNotEmpty()) {
+            append("<user_notes>\n")
+            notes.forEach { mem ->
+                append("- ${mem.filename}: ${mem.userNote}\n")
             }
-            append("Question: ")
-            append(question)
+            append("</user_notes>\n\n")
         }
     }
 

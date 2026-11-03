@@ -181,7 +181,9 @@ class LlmService @Inject constructor(
                 detector.matched -> emit(notFoundMessage)
                 stopRequested -> if (answer.isNotEmpty()) emit(sanitizer.clean(answer.toString()))
                 else -> {
-                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), request.prompt)
+                    // Checked against the saved text only: the instructions' worked examples and today's date are not evidence.
+                    val evidence = request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) }
+                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), evidence)
                     if (unsupported.isEmpty()) {
                         typed(answer.toString(), sanitizer)
                     } else {

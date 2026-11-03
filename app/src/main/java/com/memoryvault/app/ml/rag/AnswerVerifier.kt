@@ -39,6 +39,18 @@ object AnswerVerifier {
     /** [text] with the commas that group digits removed. */
     private fun ungrouped(text: String): String = GROUP_SEPARATOR.replace(text, "")
 
+    /**
+     * The part of a prompt built by PromptBuilder that holds the saved text: from the first context or notes block, or
+     * failing that the question, to the end. The instructions before it carry worked examples ("Rs 20,000") and today's
+     * date, which must never count as support. A prompt in another format is returned whole.
+     */
+    fun evidenceIn(prompt: String): String {
+        val start = listOf(prompt.indexOf("<context>"), prompt.indexOf("<user_notes>"), prompt.lastIndexOf("\nQuestion: "))
+            .filter { it >= 0 }
+            .minOrNull() ?: return prompt
+        return prompt.substring(start).trimStart()
+    }
+
     /** True when every exact value in [answer] is supported by [context]. */
     fun isSupported(answer: String, context: String): Boolean = unsupportedValues(answer, context).isEmpty()
 

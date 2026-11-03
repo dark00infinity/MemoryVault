@@ -110,6 +110,8 @@ data class RetrievalResult(
     val itemNames: Map<String, String> = emptyMap(),
     /** True when the items were picked for having a date in the period the question names. */
     val datesChecked: Boolean = false,
+    /** The part of [augmentedPrompt] that comes from the saved items (see PromptBuilder.buildEvidence); answers are checked against it. */
+    val evidence: String = "",
 )
 
 data class SearchResult(

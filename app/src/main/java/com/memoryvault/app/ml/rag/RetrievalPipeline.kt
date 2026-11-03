@@ -206,7 +206,8 @@ class RetrievalPipeline @Inject constructor(
         RetrievalResult(
             chunks = ordered,
             sources = if (noEvidence) emptyList() else promptBuilder.buildSources(ordered, memories, highlightWords),
-            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote),
+            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote, now),
+            evidence = promptBuilder.buildEvidence(question, ordered, memories, dateNote, now),
             listing = listing,
             highlightWords = highlightWords,
             dateNote = dateNote,
