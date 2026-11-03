@@ -41,8 +41,11 @@ object EmbeddingModelCatalog {
     const val ID = "embeddinggemma-300m-int4int8"
     const val FILE_NAME = "embedding_gemma.task"
     const val SIZE_BYTES = 183_816_181L
+    // The numbered path, not "latest": a new upload under "latest" would fail the pinned checksum for every new install.
+    // Checked on 3 November 2026: path 1 serves the same 183,816,181 bytes as "latest" and its MD5 (dabc0e55...) is the
+    // MD5 of the file whose SHA-256 is below. To move to a newer model, check the new path's file the same way.
     const val DOWNLOAD_URL =
-        "https://storage.googleapis.com/mediapipe-models/text_embedder/embedding_gemma/int4int8/latest/embedding_gemma.task"
+        "https://storage.googleapis.com/mediapipe-models/text_embedder/embedding_gemma/int4int8/1/embedding_gemma.task"
     const val SHA256 = "913b7a1edc7c7c3d1da3979ec1d0648ed9e0a370f181bb59ab177ca4b97707ad"
 }
 

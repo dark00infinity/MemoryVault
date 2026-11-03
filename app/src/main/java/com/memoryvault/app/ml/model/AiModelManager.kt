@@ -193,12 +193,11 @@ class AiModelManager internal constructor(
     /** Caller holds [fileLock]. */
     private suspend fun verifyAndInstall() {
         val expected = model.expectedSha256
-        if (expected != null) {
-            val actual = withContext(Dispatchers.IO) { DownloadPolicy.sha256Hex(partFile) }
-            if (!actual.equals(expected, ignoreCase = true)) {
-                downloader.discard(partFile)
-                throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
-            }
+        check(expected.length == SHA256_LENGTH) { "The catalog entry for ${model.id} has no pinned checksum" }
+        val actual = withContext(Dispatchers.IO) { DownloadPolicy.sha256Hex(partFile) }
+        if (!actual.equals(expected, ignoreCase = true)) {
+            downloader.discard(partFile)
+            throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
         }
         finalFile.delete()
         if (!partFile.renameTo(finalFile)) throw UserFacingException(UserMessage.MODEL_SAVE_FAILED)
@@ -211,5 +210,9 @@ class AiModelManager internal constructor(
         settingsDataStore.setActiveModel(model.id)
         removeLegacyModels()
         _state.value = AiModelState.Ready
+    }
+
+    private companion object {
+        const val SHA256_LENGTH = 64
     }
 }

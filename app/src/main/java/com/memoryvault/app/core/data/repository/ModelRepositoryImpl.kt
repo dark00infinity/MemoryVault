@@ -51,7 +51,11 @@ object ModelCatalog {
         description = "Answers your questions from your own memories, fully offline once downloaded.",
         ramRequirement = "6 GB RAM recommended",
         sizeBytes = 2_588_147_712L,
-        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+        // Pinned to one commit of the model repository, not to "main": a new upload to main would otherwise fail the
+        // checksum below for every new install. Checked on 3 November 2026: at this commit the file has the size above and
+        // the SHA-256 below (the X-Linked-ETag header of Hugging Face is the file's SHA-256). To move to a newer model,
+        // take the commit from https://huggingface.co/api/models/litert-community/gemma-4-E2B-it-litert-lm and update all three.
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/cbb97a3e73fd566bd089ca762461458c78ed4761/gemma-4-E2B-it.litertlm",
         expectedSha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
     )
 

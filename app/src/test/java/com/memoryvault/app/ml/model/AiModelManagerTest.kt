@@ -82,9 +82,29 @@ class AiModelManagerTest {
     }
 
     @Test
+    fun `download addresses are pinned, not main or latest`() {
+        val urls = listOf(ModelCatalog.GEMMA.downloadUrl, EmbeddingModelCatalog.DOWNLOAD_URL)
+        for (url in urls) {
+            assertFalse("$url follows a moving target", url.contains("/main/") || url.contains("/latest/"))
+        }
+        // The language model: a full 40-character commit of the repository.
+        assertTrue(Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(ModelCatalog.GEMMA.downloadUrl))
+        // The search model: a numbered version.
+        assertTrue(Regex("/int4int8/[0-9]+/").containsMatchIn(EmbeddingModelCatalog.DOWNLOAD_URL))
+    }
+
+    @Test
+    fun `every catalog entry carries a pinned checksum`() {
+        for (model in ModelCatalog.CATALOG) {
+            assertTrue("${model.id} has no checksum", Regex("[0-9a-f]{64}").matches(model.expectedSha256))
+        }
+        assertTrue(Regex("[0-9a-f]{64}").matches(EmbeddingModelCatalog.SHA256))
+    }
+
+    @Test
     fun `the catalog points at the LiteRT-LM model`() {
         assertTrue(ModelCatalog.GEMMA.downloadUrl.endsWith(".litertlm"))
-        assertTrue(ModelCatalog.GEMMA.expectedSha256!!.length == 64)
+        assertTrue(ModelCatalog.GEMMA.expectedSha256.length == 64)
         assertTrue(ModelCatalog.GEMMA.sizeBytes > 2_000_000_000L)
     }
 

@@ -69,10 +69,9 @@ data class ModelInfo(
     val localPath: String = "",
     val downloadProgress: Int = 0,
     val kind: ModelKind = ModelKind.LLM,
-    // Verified after download, before the file is trusted and loaded into the
-    // inference engine. Null means no pinned hash is available yet for this
-    // catalog entry, so the download is accepted unverified (same as today).
-    val expectedSha256: String? = null,
+    // Verified after download, before the file is trusted and loaded into the inference engine. A catalog entry must
+    // have one (64 hex digits): the download refuses to start without it. Empty only on rows read back from the database.
+    val expectedSha256: String = "",
 )
 
 enum class ModelStatus { AVAILABLE, DOWNLOADING, DOWNLOADED }
