@@ -1,0 +1,2 @@
+# Must-pass core: ids of questions that pass today (see OutcomeLog.kt, MustPassCore).
+# Freeze it from a baseline run: python research/stats.py freeze-core outcomes_*.jsonl > this file.

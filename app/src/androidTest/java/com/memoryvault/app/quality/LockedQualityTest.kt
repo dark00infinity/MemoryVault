@@ -21,6 +21,7 @@ import java.io.File
 class LockedQualityTest {
 
     private val report = StringBuilder()
+    private val outcomes by lazy { OutcomeLog.forSet("locked", harness.context) }
 
     private fun say(line: String) {
         Log.i("QUALITY", line)
@@ -167,6 +168,7 @@ class LockedQualityTest {
             val started = System.currentTimeMillis()
             val (retrieval, answer) = harness.answer(case.question)
             val problems = QualityHarness.judge(case, answer, harness.llm.notFoundMessage)
+            outcomes.record(case, problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems)
             val seconds = (System.currentTimeMillis() - started) / 1000
             total++
             val counts = byCategory.getOrPut(case.category) { IntArray(2) }
@@ -181,6 +183,7 @@ class LockedQualityTest {
         }
         say("")
         byCategory.forEach { (category, counts) -> say("CATEGORY $category: ${counts[0]}/${counts[1]}") }
+        say(outcomes.mustPassSummary())
         say("ANSWERS: $passed/$total correct (${100 * passed / total}%)")
         failures.forEach { say("FAILED $it") }
         saveReport("quality_locked_answers.txt")
