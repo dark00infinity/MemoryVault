@@ -26,7 +26,7 @@ Everything is stored encrypted on your phone: your files with AES-256-GCM, and t
 ## How it works
 
 1. A file is copied into app-private storage, encrypted with `EncryptedFile` (AES-256-GCM, Android Keystore).
-2. Text is extracted (OCR for images), split into chunks, and each chunk is turned into an embedding with Google's MediaPipe text embedder. The embedder model ships inside the app, so there is nothing to download for search.
+2. Text is extracted (OCR for images, the text layer for digital PDFs and OCR for scanned pages), split into chunks, and each chunk is turned into an embedding with Google's MediaPipe text embedder. Search uses EmbeddingGemma 300M, a one-time download of about 184 MB (Wi-Fi only, resumable, checksum-verified); until it is in place a small embedder bundled in the app keeps search working, and everything is re-embedded in the background after the switch. The embedder accepts at most 512 tokens, so a longer chunk is embedded from its beginning.
 3. Embeddings are kept in the database as float vectors and searched with an exact scan over an in-memory int8 copy (one byte per dimension plus a scale), so a search is exact and 50,000 chunks need about 40 MB.
 4. Vector results are fused with keyword results (reciprocal rank fusion) and nudged by any date phrase in the question.
 5. For questions, the top passages go to an on-device language model (Gemma 4 E2B) which writes the answer. Without the model, search still works and answers fall back to showing the best matching passage.
@@ -52,7 +52,7 @@ The repository does not include `gradle/wrapper/gradle-wrapper.jar`. If `./gradl
 
 ## Testing
 
-`./gradlew :app:testDebugUnitTest` runs about 445 unit and integration tests in under a minute, with no device needed:
+`./gradlew :app:testDebugUnitTest` runs about 810 unit and integration tests in about a minute, with no device needed (use JDK 17: Robolectric fails on JDK 22 and newer):
 
 - **Pure logic**: date handling (daylight saving, time zones, leap days, year boundaries, English, French and Hindi), word weighting, rank fusion and context selection, chunking (emoji, no-separator text, 1 MB input), answer clean-up and no-answer detection, prompt building, download resume and integrity rules, device support, file-name safety, folder-scan policy.
 - **Vector search**: the real `VectorStore` and `RandomProjection` with thousands of vectors, recall and speed checks, cache invalidation, corrupt data and concurrent inserts.
@@ -215,10 +215,11 @@ app/src/main/java/com/memoryvault/app/
 
 ## Status and known limitations
 
-This is an early version. It builds and the unit tests pass. The full flow (OCR, search, 3.1 GB model download with SHA-256 check, Gemma 4 answers with sources) was exercised on an x86_64 Android emulator, but it has not yet had real-device testing. In particular:
+This is an early version, tested on a Galaxy S24 (SM-S921B, Android 16) and on emulators. The unit tests, lint and the debug and test builds pass in CI; the on-device suites below are run by hand with `adb shell am instrument` (never `connectedAndroidTest`, which uninstalls the app and deletes the downloaded models). In particular:
 
-- Gemma 4 E2B loads and answers in the bundled llama.cpp engine on the emulator (including refusing questions the memories cannot answer). Speed and memory use on physical phones are untested; on the emulator an answer takes roughly 10 to 30 seconds.
-- The engine is the upstream llama.cpp Android example built locally with a few small patches. See [libs/README.md](libs/README.md).
-- PDF text is read by drawing each page (first 20) and running the same on-device OCR used for photos. It works for scanned and normal PDFs but is slower than a text file, and password-protected PDFs are reported as an error.
+- Answers are written by Gemma 4 E2B on Google's LiteRT-LM (GPU first, CPU as the fallback). The download is about 2.6 GB (2,588,147,712 bytes), pinned to one commit of the model repository and checked against a SHA-256. An answer takes about 3 to 5 seconds on the S24. llama.cpp stays in the app for GGUF files only; the plan is to remove it once the CPU path of LiteRT-LM has been shown to hold the quality bands (see `docs/review-fixes/IMPLEMENTATION_PLAN.md`, task P9.4).
+- Without the model, search still works and a question shows the closest text from the saved items, with a note that the answer model is not installed.
+- PDF text is read from the file's own text layer where it has one (through Jetpack `androidx.pdf`, which opens the file in a separate, isolated process), and from OCR of the drawn page where it has not (first 20 pages). Password-protected PDFs are reported as an error.
 - Model downloads are checked against a pinned SHA-256, but the model comes from a third-party Hugging Face repository.
-- Search quality with the bundled embedder has not been benchmarked against alternatives.
+- The quality sets only contain short items (the longest chunk in them is 153 characters), so they cannot show how search behaves on long documents. Long chunks were found on 3 November 2026 to be rejected by the embedder (about 1,500 characters of prose, or 1,100 to 1,250 of a bill) and are now embedded from their beginning; sizing chunks to the limit is task P4.1.
+- The test harness uses the small bundled embedder unless it is given `-e embedder models/embedding_gemma.task`; a run without it looks 5 to 10 points worse than the app really is.

@@ -32,7 +32,7 @@ import javax.inject.Singleton
  * 1. Extract text (PDF text / image OCR / text file read)
  * 2. Chunk the text
  * 3. Generate embeddings for each chunk
- * 4. Store chunks in Room and vectors in ObjectBox
+ * 4. Store chunks and their vectors in the database (the in-memory search index is updated after the commit)
  * 5. Update the memory item status to READY
  */
 @Singleton

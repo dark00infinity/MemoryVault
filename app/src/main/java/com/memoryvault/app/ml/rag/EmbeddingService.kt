@@ -8,9 +8,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Abstraction over embedding generation. Uses MediaPipe's TextEmbedder with the
- * bundled Universal Sentence Encoder model; falls back to a deterministic hash
- * embedding if the embedder can't be created, so the pipeline always works.
+ * Abstraction over embedding generation. Uses MediaPipe's TextEmbedder: EmbeddingGemma once it has been downloaded,
+ * the small Universal Sentence Encoder bundled in the app until then. If the embedder can't make a vector for a saved
+ * text, a deterministic hash stand-in is returned under its own model name (kept out of the search index and always
+ * due for re-embedding); for a question there is no stand-in, and search then relies on the keyword results.
  */
 interface EmbeddingProvider {
     /** The model (and prompt format) behind the vectors this provider makes. */
