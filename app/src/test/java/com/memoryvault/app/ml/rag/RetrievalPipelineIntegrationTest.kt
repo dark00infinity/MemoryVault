@@ -197,10 +197,31 @@ class RetrievalPipelineIntegrationTest {
 
     @Test
     fun `at most five chunks go into the prompt`() = runTest {
-        memory("m1", "a.txt")
-        (1..12).forEach { chunk("c$it", "m1", "insurance note number $it", it) }
+        (1..6).forEach { f ->
+            memory("m$f", "file$f.txt")
+            (1..2).forEach { n -> chunk("c$f-$n", "m$f", "insurance note $f part $n", n) }
+        }
         val result = pipeline.retrieve("insurance")
         assertEquals(5, result.chunks.size)
+    }
+
+    @Test
+    fun `one item gives at most two chunks, so a single long or planted file cannot fill the context`() = runTest {
+        memory("big", "big.txt")
+        (1..12).forEach { chunk("b$it", "big", "insurance note number $it", it) }
+        memory("other", "other.txt")
+        chunk("o1", "other", "insurance premium reminder")
+        val result = pipeline.retrieve("insurance")
+        assertEquals(2, result.chunks.count { it.fileId == "big" })
+        assertTrue("another item still gets in", result.chunks.any { it.fileId == "other" })
+    }
+
+    @Test
+    fun `with the limit removed one item may fill the context again`() = runTest {
+        memory("big", "big.txt")
+        (1..12).forEach { chunk("b$it", "big", "insurance note number $it", it) }
+        pipeline.perFileLimit = null
+        assertEquals(5, pipeline.retrieve("insurance").chunks.size)
     }
 
     @Test

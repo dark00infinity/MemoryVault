@@ -42,6 +42,15 @@ class RetrievalPipeline @Inject constructor(
     @Volatile
     var topChunks: Int = FINAL_TOP_N
 
+    /**
+     * At most this many chunks of one item go into the prompt for a question that names no date. One long item cannot then
+     * fill the context, which also limits what a single planted file can do. Null removes the limit (the earlier behaviour).
+     */
+    @Volatile
+    var perFileLimit: Int? = DEFAULT_PER_FILE_LIMIT
+
+    private val hubness = Hubness()
+
     /** Whether a period in a question is also looked up in the items' own dates (on in the app; off only to measure what it adds). */
     @Volatile
     var datesInItems: Boolean = true
@@ -152,7 +161,8 @@ class RetrievalPipeline @Inject constructor(
         // a list was tried for all questions and made ordinary answers worse, so it is only asked here, where the dates have
         // already picked the items.
         val several = contentChunks.size >= 2 && expander.asksForSeveral(question)
-        val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 2
+        // More candidates than are used: chunks skipped for repeating text, for the per-item limit or for the size budget are replaced by later ones.
+        val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 4
         val others = chunkDao.getChunksByIds(rankedIds.take(loadCount).filter { it !in dateFocus })
             .associate { it.id to it.toDomain() }
         val selected = ContextSelector.select(
@@ -161,7 +171,7 @@ class RetrievalPipeline @Inject constructor(
             maxChunks = if (several) MAX_LIST_ITEMS else if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
             charBudget = CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
-            perFileCap = if (several) 1 else if (mention != null) 2 else null,
+            perFileCap = if (several) 1 else if (mention != null) 2 else perFileLimit,
         )
 
         val datedItems = contentChunks.values.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.filename }
@@ -206,9 +216,13 @@ class RetrievalPipeline @Inject constructor(
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
         // Of several items of the same kind (a bill saved every month) the newest is the one to answer from. A question that
         // names a period has already picked its items by date, so their order is left alone.
-        val ordered = if (mention != null) chunks else {
+        val byRecency = if (mention != null) chunks else {
             RecencyOrder.newestFirst(chunks, memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate })
         }
+        // A chunk that comes back for an implausible share of all questions, and arrived on its own, goes behind the others.
+        hubness.record(question, byRecency.map { it.id })
+        val automatic = memories.filter { it.origin == com.memoryvault.app.core.domain.model.MemoryOrigin.AUTO_IMPORTED }.map { it.id }.toSet()
+        val ordered = hubness.demote(byRecency) { it.fileId in automatic }
 
         // The question's own informative words (chosen from the saved text, so no list), for
         // marking them on screen.
@@ -271,5 +285,6 @@ class RetrievalPipeline @Inject constructor(
         const val MAX_LIST_ITEMS = 12
         const val CONTEXT_CHAR_BUDGET = 4000
         const val MAX_OTHER_CHUNKS_WITH_DATE = 2
+        const val DEFAULT_PER_FILE_LIMIT = 2
     }
 }
