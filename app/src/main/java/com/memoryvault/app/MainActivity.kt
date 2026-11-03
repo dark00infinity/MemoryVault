@@ -62,10 +62,21 @@ class MainActivity : FragmentActivity() {
         super.onStop()
     }
 
+    /**
+     * What may open the lock: a strong biometric (a fingerprint or face that the phone's maker certifies as secure; a "weak"
+     * one can be fooled by a photo) or, from Android 11, the phone's PIN, pattern or password. Android 10 cannot combine
+     * the two in one prompt, so there it is a strong biometric with a cancel button.
+     */
+    private fun authenticators(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
+        }
+
     private fun canUseBiometrics(): Boolean {
         val manager = BiometricManager.from(this)
-        return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            BiometricManager.BIOMETRIC_SUCCESS
+        return manager.canAuthenticate(authenticators()) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
     private fun showBiometricPrompt(onSuccess: () -> Unit) {
@@ -81,8 +92,11 @@ class MainActivity : FragmentActivity() {
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.biometric_prompt_title))
             .setSubtitle(getString(R.string.biometric_prompt_subtitle))
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            .setNegativeButtonText(getString(R.string.action_cancel))
+            .setAllowedAuthenticators(authenticators())
+            .apply {
+                // With the device credential allowed, the prompt has its own way out and a cancel button is refused.
+                if (authenticators() and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) setNegativeButtonText(getString(R.string.action_cancel))
+            }
             .build()
         prompt.authenticate(promptInfo)
     }
