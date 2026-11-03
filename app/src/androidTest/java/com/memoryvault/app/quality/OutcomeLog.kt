@@ -23,8 +23,8 @@ class OutcomeLog(private val file: File, private val set: String) {
         file.delete()
     }
 
-    /** [tags] are extra labels of the question (position, document type, script ...) that research/longdoc_report.py groups by. */
-    fun record(case: Case, correct: Boolean, answer: String, sources: List<String>, flags: List<String> = emptyList(), tags: Map<String, String> = emptyMap()) {
+    /** [evidence] is the saved text the answer was given (for the offline answer checker, research/offline_checker.py). [tags] are extra labels of the question (position, document type, script ...) that research/longdoc_report.py groups by. */
+    fun record(case: Case, correct: Boolean, answer: String, sources: List<String>, flags: List<String> = emptyList(), tags: Map<String, String> = emptyMap(), evidence: String = "") {
         val id = id(set, case.question)
         results[id] = correct to case.question.trim()
         file.appendText(
@@ -38,6 +38,7 @@ class OutcomeLog(private val file: File, private val set: String) {
                 .put("sources", JSONArray(sources))
                 .put("flags", JSONArray(flags))
                 .put("tags", JSONObject(tags))
+                .put("evidence", evidence)
                 .toString() + "\n",
         )
     }

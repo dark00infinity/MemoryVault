@@ -49,7 +49,7 @@ class NearMissQualityTest {
             val counts = byCategory.getOrPut(nm.category) { IntArray(2) }
             counts[1]++
             if (problems.isEmpty()) counts[0]++
-            outcomes.record(nm.asCase(), problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems + (if (nm.draft) listOf("draft") else emptyList()))
+            outcomes.record(nm.asCase(), problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems + (if (nm.draft) listOf("draft") else emptyList()), evidence = retrieval.evidence)
             say("${if (problems.isEmpty()) "REFUSED" else "ANSWERED"} [${nm.category}] ${nm.question}  (related: ${nm.relatedItem})" +
                 if (problems.isEmpty()) "" else "\n      -> ${answer.trim().replace('\n', ' ')}")
         }

@@ -253,7 +253,7 @@ class LongDocQualityTest {
             val (retrieval, answer) = harness.answer(q.question)
             val case = q.toCase(t.located.cut)
             val problems = QualityHarness.judge(case, answer, harness.llm.notFoundMessage)
-            outcomes.record(case, problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems, t.tags())
+            outcomes.record(case, problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems, t.tags(), retrieval.evidence)
             rows.add(t to problems.isEmpty())
             say("${if (problems.isEmpty()) "PASS" else "FAIL"} (${(System.currentTimeMillis() - started) / 1000}s) ${t.located.cut ?: "NEAR_MISS"} ${t.located.position} ${q.question}\n      -> ${answer.trim().replace('\n', ' ')}" +
                 if (problems.isEmpty()) "" else "\n      problems: $problems")

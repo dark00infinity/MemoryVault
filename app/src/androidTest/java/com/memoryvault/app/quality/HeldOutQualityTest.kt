@@ -168,7 +168,7 @@ class HeldOutQualityTest {
             val started = System.currentTimeMillis()
             val (retrieval, answer) = harness.answer(case.question)
             val problems = QualityHarness.judge(case, answer, harness.llm.notFoundMessage)
-            outcomes.record(case, problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems)
+            outcomes.record(case, problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems, evidence = retrieval.evidence)
             val seconds = (System.currentTimeMillis() - started) / 1000
             total++
             val counts = byCategory.getOrPut(case.category) { IntArray(2) }
