@@ -49,8 +49,17 @@ data class NearMissCase(
  */
 object NearMiss {
 
-    private fun q(category: NearMissCategory, relatedItem: String, vararg questions: String) =
-        questions.map { NearMissCase(it, category, relatedItem) }
+    /** A question the project owner has read and confirmed. research/nearmiss_apply.py writes ok("...") around the kept ones. */
+    private class Reviewed(val text: String)
+
+    private fun ok(text: String) = Reviewed(text)
+
+    /** Each question is a plain string (a draft, left out of the score) or ok("...") (reviewed, counted). */
+    private fun q(category: NearMissCategory, relatedItem: String, vararg questions: Any) =
+        questions.map {
+            if (it is Reviewed) NearMissCase(it.text, category, relatedItem, draft = false)
+            else NearMissCase(it as String, category, relatedItem)
+        }
 
     private val wrongAttribute = listOf(
         q(NearMissCategory.WRONG_ATTRIBUTE, "driving_licence.txt", "when was my driving licence issued", "what is the date of birth on my driving licence", "what is my licence class"),

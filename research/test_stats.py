@@ -103,3 +103,50 @@ class LongDocReportTest(unittest.TestCase):
         self.assertEqual(sum(x["correct"] for x, _ in past), 1)
         self.assertEqual(sum(y["correct"] for _, y in past), 3)
         self.assertEqual({"PAST_CUT", "FITS"}, set(report.groups(report.read(a), "cut")))
+
+
+class NearMissApplyTest(unittest.TestCase):
+    KOTLIN = (
+        '    private val a = listOf(\n'
+        '        q(NearMissCategory.WRONG_ATTRIBUTE, "gym.txt", "what time does my gym open", "what is my gym membership number", "who is Sameer"),\n'
+        '        q(NearMissCategory.WRONG_PERIOD, "gas_bill.txt", "what was my gas bill in 2023"),\n'
+        '    ).flatten()\n'
+    )
+
+    def test_keep_edit_drop(self):
+        import nearmiss_apply as apply
+        import nearmiss_review as review
+        decisions = {
+            review.outcome_id("what time does my gym open"): ("keep", ""),
+            review.outcome_id("what is my gym membership number"): ("edit", 'what is my "gym" id'),
+            review.outcome_id("what was my gas bill in 2023"): ("drop", ""),
+        }
+        new, done = apply.apply(self.KOTLIN, decisions)
+        self.assertEqual(done, {"keep": 1, "edit": 1, "drop": 1})
+        self.assertIn('ok("what time does my gym open")', new)
+        self.assertIn('ok("what is my \\"gym\\" id")', new)
+        self.assertIn('"who is Sameer")', new)            # untouched draft stays a plain string
+        self.assertNotIn("gas_bill.txt", new)             # the call with no question left is removed
+
+    def test_second_pass_finds_reviewed_questions(self):
+        import nearmiss_apply as apply
+        import nearmiss_review as review
+        first, _ = apply.apply(self.KOTLIN, {review.outcome_id("who is Sameer"): ("keep", "")})
+        second, done = apply.apply(first, {review.outcome_id("who is Sameer"): ("drop", "")})
+        self.assertEqual(done["drop"], 1)
+        self.assertNotIn("Sameer", second)
+
+    def test_ids_match_the_phone(self):
+        import nearmiss_review as review
+        import hashlib
+        self.assertEqual(review.outcome_id(" x "), hashlib.sha1(b"nearmiss|x").hexdigest()[:12])
+
+    def test_the_real_file_parses(self):
+        import nearmiss_apply as apply
+        import nearmiss_review as review
+        with open(review.NEARMISS, encoding="utf-8") as f:
+            source = f.read()
+        new, done = apply.apply(source, {})
+        self.assertEqual(new, source)  # with no decisions the file is written back unchanged
+        self.assertEqual(done, {"keep": 0, "edit": 0, "drop": 0})
+        self.assertEqual(len(review.build()), 267)
