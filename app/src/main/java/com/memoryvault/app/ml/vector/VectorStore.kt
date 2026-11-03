@@ -41,6 +41,10 @@ class VectorStore @Inject constructor(
      * Saves [embedding] for the chunk under the name of the model that made it ([model]; the model in
      * use unless told otherwise). A vector from another model, such as the stand-in used when the
      * embedder is unavailable, is saved but kept out of the index, and stays due for re-embedding.
+     *
+     * With [indexNow] false only the database is written. A caller that writes inside a database transaction must do
+     * that and call [addToIndex] after the commit: the index lock is held for seconds while the index is built from
+     * the database, and a write transaction must not wait for it.
      */
     suspend fun insert(
         chunkId: String,
@@ -48,9 +52,23 @@ class VectorStore @Inject constructor(
         @Suppress("UNUSED_PARAMETER") text: String,
         embedding: FloatArray,
         model: String = embeddingService.modelId,
+        indexNow: Boolean = true,
     ) = withContext(Dispatchers.IO) {
         // Persist embedding to Room as a compact BLOB
         chunkDao.updateEmbedding(chunkId, floatArrayToBytes(embedding), model)
+        if (indexNow) addToIndex(chunkId, fileId, embedding, model)
+    }
+
+    /**
+     * Adds a vector that is already saved to the in-memory index. Never call this inside a database transaction (see
+     * [insert]). A vector from another model than the one in use is left out.
+     */
+    suspend fun addToIndex(
+        chunkId: String,
+        fileId: String,
+        embedding: FloatArray,
+        model: String = embeddingService.modelId,
+    ) = withContext(Dispatchers.IO) {
         if (model != embeddingService.modelId) return@withContext
         // An index that exists is kept up to date in place; one that does not is built on demand.
         lock.withLock {

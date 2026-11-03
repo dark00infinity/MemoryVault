@@ -21,6 +21,9 @@ import io.mockk.every
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -101,7 +104,44 @@ class FileProcessingServiceTest {
         assertEquals("Aman is my friend from college.", m.extractedText)
         assertEquals(1, db.chunkDao().getChunksForFile(id).size)
         assertEquals(1, m.chunkIds.size)
-        coVerify(exactly = 1) { vectors.insert(any(), id, any(), any(), any()) }
+        coVerify(exactly = 1) { vectors.insert(any(), id, any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `vectors join the index only after the transaction has committed`() = runTest {
+        val openAtCall = ArrayList<Boolean>()
+        coEvery { vectors.addToIndex(any(), any(), any(), any()) } coAnswers { openAtCall.add(db.inTransaction()) }
+        val id = add(MemoryType.TEXT, "Aman is my friend from college.".toByteArray())
+        service.processFile(id)
+        assertEquals(listOf(false), openAtCall)
+        // The write inside the transaction does not touch the index.
+        coVerify(exactly = 1) { vectors.insert(any(), id, any(), any(), any(), false) }
+    }
+
+    @Test
+    fun `the old text stays searchable while a re-process is still embedding`() = runTest {
+        val id = add(MemoryType.TEXT, "The insurance policy number is HDFC-7788.".toByteArray())
+        service.processFile(id)
+        val before = db.chunkDao().getChunksForFile(id).map { it.id }
+        assertEquals(1, before.size)
+
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { embeddings.embedLabelled(any()) } coAnswers {
+            started.complete(Unit)
+            release.await()
+            firstArg<List<String>>().map { Embedded(FloatArray(100) { 0.1f }, "test-model") }
+        }
+        val job = launch(Dispatchers.Default) { service.processFile(id) }
+        started.await()
+        // Reading and embedding take the longest; during that time the item still has its old chunk.
+        assertEquals(before, db.chunkDao().getChunksForFile(id).map { it.id })
+
+        release.complete(Unit)
+        job.join()
+        val after = db.chunkDao().getChunksForFile(id).map { it.id }
+        assertEquals(1, after.size)
+        assertTrue(after.single() !in before)
     }
 
     @Test
@@ -192,7 +232,7 @@ class FileProcessingServiceTest {
         service.processFile(id)
         val chunks = db.chunkDao().getChunksForFile(id)
         assertTrue(chunks.size > 1)
-        coVerify(exactly = chunks.size) { vectors.insert(any(), id, any(), any(), any()) }
+        coVerify(exactly = chunks.size) { vectors.insert(any(), id, any(), any(), any(), any()) }
     }
 
     @Test
@@ -247,7 +287,7 @@ class FileProcessingServiceTest {
 
     @Test
     fun `a failure while writing rolls the whole transaction back`() = runTest {
-        coEvery { vectors.insert(any(), any(), any(), any(), any()) } throws IllegalStateException("disk full")
+        coEvery { vectors.insert(any(), any(), any(), any(), any(), any()) } throws IllegalStateException("disk full")
         val id = add(MemoryType.TEXT, "Some content to index.".toByteArray())
         service.processFile(id)
         assertEquals(MemoryStatus.ERROR, status(id).status)
@@ -348,7 +388,7 @@ class FileProcessingServiceTest {
         db.chunkDao().getChunksForFile(id).forEach { db.chunkDao().updateEmbedding(it.id, ByteArray(4), "test-model") }
         io.mockk.clearMocks(vectors, answers = false)
         service.reindexIfNeeded()
-        coVerify(exactly = 0) { vectors.insert(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { vectors.insert(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -370,7 +410,7 @@ class FileProcessingServiceTest {
         service.processFile(id)
         assertEquals("no chunk for an item that no longer exists", 0, db.chunkDao().getChunkCount())
         assertEquals(null, repo.getMemoryById(id))
-        coVerify(exactly = 0) { vectors.insert(any(), id, any(), any(), any()) }
+        coVerify(exactly = 0) { vectors.insert(any(), id, any(), any(), any(), any()) }
     }
 
     @Test

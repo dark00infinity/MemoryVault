@@ -58,9 +58,8 @@ class FileProcessingService @Inject constructor(
                 return@withContext
             }
 
-            // Delete old chunks and vectors before re-processing (handles re-index after note save)
-            chunkDao.deleteChunksForFile(memoryId)
-            vectorStore.deleteByFileId(memoryId)
+            // The old chunks (a re-index after a note was saved) stay searchable while the new text is read and embedded;
+            // they are replaced in the one transaction below.
 
             // Read file bytes through the storage repository (handles EncryptedFile decryption).
             // A read failure is a real error (corrupt file, lost key); treating it as "empty"
@@ -122,14 +121,15 @@ class FileProcessingService @Inject constructor(
             // The item may have been deleted while the text was being read and embedded. The check
             // is made inside the transaction, which writers take one at a time, so a deletion
             // either completed before it (and nothing is written) or waits until after.
-            database.withTransaction {
-                if (memoryRepository.getMemoryById(memoryId) == null) return@withTransaction
+            val written = database.withTransaction {
+                if (memoryRepository.getMemoryById(memoryId) == null) return@withTransaction false
+                chunkDao.deleteChunksForFile(memoryId)
                 if (chunks.isNotEmpty()) {
                     val entities = chunks.map { it.toEntity() }
                     chunkDao.insertChunks(entities)
                     chunkDates.index(entities)
                     chunks.zip(embeddings).forEach { (chunk, embedding) ->
-                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding.vector, embedding.modelId)
+                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding.vector, embedding.modelId, indexNow = false)
                     }
                 }
                 memoryRepository.updateMemory(
@@ -140,6 +140,15 @@ class FileProcessingService @Inject constructor(
                         chunkIds = chunks.map { it.id },
                     ),
                 )
+                true
+            }
+            // The in-memory index follows the database only once the transaction has committed. A search in between
+            // may still find an old vector; it is dropped because its chunk is gone (see VectorStore.search).
+            if (written) {
+                vectorStore.deleteByFileId(memoryId)
+                chunks.zip(embeddings).forEach { (chunk, embedding) ->
+                    vectorStore.addToIndex(chunk.id, memoryId, embedding.vector, embedding.modelId)
+                }
             }
         } catch (e: CancellationException) {
             // Superseded by a newer run for the same memory (e.g. a note was just saved):
