@@ -142,40 +142,83 @@ class ConfusableIndex(words: Collection<String>, private val fold: (String) -> S
 class Vocabulary(val corrector: SpellCorrector, val confusables: ConfusableIndex)
 
 /**
- * The words in the saved text, kept in memory so questions can be spell-corrected quickly. Rebuilt
- * when the number of stored chunks changes (items added, removed or re-indexed).
+ * The words in the saved text, kept in memory so questions can be spell-corrected quickly.
+ *
+ * The saved text is identified by how many chunks there are and the highest row id. When chunks were only added (the count
+ * grew by exactly the number of rows after the old highest id), just those are read and their words merged in, so a folder
+ * being ingested does not make every question read and tokenise everything. Any other change (a chunk removed, or removed
+ * and replaced by the same number, as when an item is re-processed) rebuilds the list from all the text.
  */
 @Singleton
 class VocabularyIndex @Inject constructor(private val chunkDao: ChunkDao) {
 
     private val lock = Mutex()
     private var built: Vocabulary? = null
-    private var builtForChunks = -1
+    private var builtCount = -1
+    private var builtMaxRowId = -1L
+    private val frequencies = HashMap<String, Int>()
+
+    /** How many times the whole saved text has been read to build the list (for tests). */
+    var fullRebuilds = 0
+        private set
 
     suspend fun snapshot(): Vocabulary = withContext(Dispatchers.Default) {
         lock.withLock {
             val count = chunkDao.getChunkCount()
-            built?.takeIf { count == builtForChunks } ?: build(count).also {
-                built = it
-                builtForChunks = count
+            val maxRowId = chunkDao.maxRowId()
+            val current = built
+            when {
+                current != null && count == builtCount && maxRowId == builtMaxRowId -> current
+                current != null && count > builtCount && maxRowId > builtMaxRowId && addNewChunks(count) -> publish(count, maxRowId)
+                else -> {
+                    rebuild(count)
+                    publish(count, chunkDao.maxRowId())
+                }
             }
         }
     }
 
     suspend fun corrector(): SpellCorrector = snapshot().corrector
 
-    private suspend fun build(count: Int): Vocabulary {
-        val frequencies = HashMap<String, Int>()
+    private fun publish(count: Int, maxRowId: Long): Vocabulary {
+        // The corrector keeps its own copy, so later merges into [frequencies] cannot change an earlier snapshot.
+        val vocabulary = Vocabulary(SpellCorrector(HashMap(frequencies)), ConfusableIndex(frequencies.keys.toSet()))
+        built = vocabulary
+        builtCount = count
+        builtMaxRowId = maxRowId
+        return vocabulary
+    }
+
+    /** Merges the words of the chunks added since the last build; false when the count says something else changed too. */
+    private suspend fun addNewChunks(count: Int): Boolean {
+        val merged = HashMap(frequencies)
+        var after = builtMaxRowId
+        var added = 0
+        while (true) {
+            val rows = chunkDao.getTextsAfter(after, PAGE)
+            if (rows.isEmpty()) break
+            for (row in rows) addWords(row.text, merged)
+            added += rows.size
+            after = rows.last().rowId
+        }
+        if (builtCount + added != count) return false
+        frequencies.clear()
+        frequencies.putAll(merged)
+        return true
+    }
+
+    private suspend fun rebuild(count: Int) {
+        fullRebuilds++
+        frequencies.clear()
         var offset = 0
         while (offset < count) {
-            for (text in chunkDao.getTexts(PAGE, offset)) {
-                for (word in WordTokenizer.words(text).map { it.text }.toSet()) {
-                    frequencies.merge(word, 1) { a, b -> a + b }
-                }
-            }
+            for (text in chunkDao.getTexts(PAGE, offset)) addWords(text, frequencies)
             offset += PAGE
         }
-        return Vocabulary(SpellCorrector(frequencies), ConfusableIndex(frequencies.keys))
+    }
+
+    private fun addWords(text: String, into: MutableMap<String, Int>) {
+        for (word in WordTokenizer.words(text).map { it.text }.toSet()) into.merge(word, 1) { a, b -> a + b }
     }
 
     private companion object {

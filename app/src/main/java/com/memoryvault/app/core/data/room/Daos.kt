@@ -111,6 +111,14 @@ interface ChunkDao {
     @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
     suspend fun getTexts(limit: Int, offset: Int): List<String>
 
+    /** The highest row id of any chunk (0 when there are none); with the count it tells whether the saved text has changed. */
+    @Query("SELECT IFNULL(MAX(rowid), 0) FROM chunks")
+    suspend fun maxRowId(): Long
+
+    /** The text of [limit] chunks added after row [after], oldest first, for adding only the new words to the word list. */
+    @Query("SELECT rowid AS rowId, text FROM chunks WHERE rowid > :after ORDER BY rowid LIMIT :limit")
+    suspend fun getTextsAfter(after: Long, limit: Int): List<ChunkText>
+
 
     /** How many chunks exist and how many still wait for an embedding, for showing progress. */
     @Query("SELECT COUNT(*) FROM chunks")
@@ -187,3 +195,6 @@ interface IndexedFolderDao {
     @Query("UPDATE indexed_folders SET lastScanDate = :timestamp WHERE uri = :uri")
     suspend fun updateLastScanDate(uri: String, timestamp: Long)
 }
+
+/** The text of one chunk and its row id. */
+data class ChunkText(val rowId: Long, val text: String)
