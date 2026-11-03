@@ -169,4 +169,5 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
     <string name="notification_channel_downloads">Downloads</string>
     <string name="notification_ai_download_title">Downloading the on-device AI</string>
+    <string name="action_retry_gpu">Try the GPU again</string>
 </resources>

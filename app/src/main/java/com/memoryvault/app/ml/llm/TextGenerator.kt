@@ -18,8 +18,12 @@ interface TextGenerator {
     /** Frees the model. */
     suspend fun unload()
 
-    /** Streams the reply to [prompt] as pieces of text, at most [maxTokens] long. Not thread safe: the caller serialises calls. */
-    fun generate(system: String, prompt: String, maxTokens: Int): Flow<String>
+    /**
+     * Streams the reply to [prompt] as pieces of text, at most [maxTokens] long. With [greedy] the most likely token is
+     * taken every time (for one-word judgements, which should not vary between runs); otherwise the reply is sampled.
+     * Not thread safe: the caller serialises calls.
+     */
+    fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean = false): Flow<String>
 
     /** Interrupts a running [generate]. Safe to call at any time. */
     fun stop()

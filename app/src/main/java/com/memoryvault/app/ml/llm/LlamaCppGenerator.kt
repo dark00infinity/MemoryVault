@@ -55,7 +55,8 @@ class LlamaCppGenerator(private val context: Context) : TextGenerator {
     }
 
     /** Setting the system prompt resets the native conversation, which keeps every call stateless. */
-    override fun generate(system: String, prompt: String, maxTokens: Int): Flow<String> =
+    /** This engine samples the same way for every call; [greedy] is not available here. */
+    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean): Flow<String> =
         kotlinx.coroutines.flow.flow {
             engine.setSystemPrompt(system)
             engine.sendUserPrompt(prompt, maxTokens).collect { emit(it) }

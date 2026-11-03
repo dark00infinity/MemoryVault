@@ -8,6 +8,7 @@ import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.ml.model.AiModelManager
 import com.memoryvault.app.ml.model.EmbeddingModelCatalog
 import com.memoryvault.app.ml.model.EmbeddingModelManager
+import com.memoryvault.app.ml.rag.LlmService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ class SettingsViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val aiModelManager: AiModelManager,
     private val embeddingModelManager: EmbeddingModelManager,
+    private val llmService: LlmService,
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
@@ -59,6 +61,11 @@ class SettingsViewModel @Inject constructor(
     fun downloadSearchModel() = embeddingModelManager.downloadNow()
 
     fun removeAiModel() = aiModelManager.delete()
+
+    /** The next answer tries the phone's GPU again, even if it failed before (for example after a system update). */
+    fun retryGpu() {
+        viewModelScope.launch { llmService.retryGpu() }
+    }
 
     fun deleteAllMemories() {
         viewModelScope.launch { memoryRepository.deleteAllMemories() }

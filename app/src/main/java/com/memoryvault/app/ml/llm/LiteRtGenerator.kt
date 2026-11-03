@@ -11,6 +11,7 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.ml.model.DeviceSupport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,14 +51,42 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
     override suspend fun load(path: String): Boolean = withContext(Dispatchers.IO) {
         if (!deviceCanRun || !File(path).exists()) return@withContext false
         if (isLoaded) return@withContext true
-        val tryGpu = !prefs.getBoolean(KEY_GPU_CRASHED, false) && !prefs.getBoolean(KEY_GPU_UNUSABLE, false)
+        val version = BuildConfig.VERSION_CODE
+        val now = System.currentTimeMillis()
+        // The start marker still set means the last GPU attempt took the whole process down: remember on which version.
+        if (prefs.getBoolean(KEY_GPU_CRASHED, false)) {
+            prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_CRASHED_VERSION, version).commit()
+        }
+        val tryGpu = GpuRetry.shouldTry(
+            crashedOnVersion = prefs.getInt(KEY_GPU_CRASHED_VERSION, GpuRetry.NONE),
+            failedAt = prefs.getLong(KEY_GPU_FAILED_AT, 0L),
+            failedOnVersion = prefs.getInt(KEY_GPU_FAILED_VERSION, GpuRetry.NONE),
+            currentVersion = version,
+            now = now,
+        )
         if (tryGpu) {
             prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
             val gpu = create(path, Backend.GPU(), "gpu")
-            prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putBoolean(KEY_GPU_UNUSABLE, gpu == null).apply()
+            val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
+            if (gpu == null) {
+                editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
+            } else {
+                editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION)
+            }
+            editor.commit()
             if (gpu != null) return@withContext true
         }
         create(path, Backend.CPU(), "cpu") != null
+    }
+
+    /** Forgets that the GPU failed on this phone, so the next load tries it again (Settings, after a driver update). */
+    fun forgetGpuFailures() {
+        prefs.edit()
+            .remove(KEY_GPU_CRASHED_VERSION)
+            .remove(KEY_GPU_FAILED_AT)
+            .remove(KEY_GPU_FAILED_VERSION)
+            .remove(LEGACY_KEY_GPU_UNUSABLE)
+            .commit()
     }
 
     private fun create(path: String, backend: Backend, name: String): Engine? {
@@ -91,12 +120,17 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         backendInUse = ""
     }
 
-    override fun generate(system: String, prompt: String, maxTokens: Int): Flow<String> = callbackFlow {
+    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean): Flow<String> = callbackFlow {
         val loaded = engine ?: throw IllegalStateException("The language model is not loaded")
         val chat = loaded.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(system),
-                samplerConfig = SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0),
+                // A judgement (a one-word verdict) takes the most likely token every time; only answers are sampled.
+                samplerConfig = if (greedy) {
+                    SamplerConfig(topK = 1, topP = 1.0, temperature = TEMPERATURE, seed = 0)
+                } else {
+                    SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0)
+                },
                 maxOutputToken = maxTokens,
             ),
         )
@@ -133,12 +167,33 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         const val TAG = "LiteRtGenerator"
         const val PREFS = "litert_runtime"
         const val KEY_GPU_CRASHED = "gpu_start_in_progress"
-        const val KEY_GPU_UNUSABLE = "gpu_unusable"
+        /** Earlier versions turned the GPU off for good after one failure; that flag is ignored and removed. */
+        const val LEGACY_KEY_GPU_UNUSABLE = "gpu_unusable"
+        const val KEY_GPU_CRASHED_VERSION = "gpu_crashed_on_version"
+        const val KEY_GPU_FAILED_AT = "gpu_failed_at"
+        const val KEY_GPU_FAILED_VERSION = "gpu_failed_on_version"
 
         /** Room for the question, the retrieved text and the answer; a smaller window loads and runs faster. */
         const val MAX_CONTEXT_TOKENS = 4096
         const val TOP_K = 40
         const val TOP_P = 0.9
         const val TEMPERATURE = 0.3
+    }
+}
+
+/**
+ * When to try the GPU again after it failed on this phone. One failure used to turn it off for good, which left a phone
+ * on the slower CPU path for ever after a passing problem (another app holding GPU memory). A start that crashed the
+ * whole process is retried only by a new version of the app; a start that failed cleanly is retried by a new version or
+ * after [RETRY_AFTER_MILLIS].
+ */
+object GpuRetry {
+    const val NONE = -1
+    const val RETRY_AFTER_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+    fun shouldTry(crashedOnVersion: Int, failedAt: Long, failedOnVersion: Int, currentVersion: Int, now: Long): Boolean {
+        if (crashedOnVersion == currentVersion) return false
+        if (failedAt > 0 && failedOnVersion == currentVersion && now - failedAt in 0 until RETRY_AFTER_MILLIS) return false
+        return true
     }
 }

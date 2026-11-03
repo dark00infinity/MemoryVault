@@ -65,6 +65,7 @@ fun SettingsScreen(navController: NavController) {
                     sizeBytes = viewModel.aiModelSizeBytes,
                     onDownload = downloadAi,
                     onRemove = { showRemoveAiDialog = true },
+                    onRetryGpu = viewModel::retryGpu,
                 )
             }
 
@@ -170,6 +171,7 @@ private fun AiAssistantCard(
     sizeBytes: Long,
     onDownload: () -> Unit,
     onRemove: () -> Unit,
+    onRetryGpu: () -> Unit = {},
 ) {
     Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -195,7 +197,10 @@ private fun AiAssistantCard(
                 is AiModelState.Downloading ->
                     LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                 AiModelState.Ready ->
-                    OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
+                        TextButton(onClick = onRetryGpu) { Text(stringResource(R.string.action_retry_gpu)) }
+                    }
                 else ->
                     Button(onClick = onDownload) {
                         Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))

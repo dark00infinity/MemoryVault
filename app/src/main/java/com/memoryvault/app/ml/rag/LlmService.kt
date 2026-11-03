@@ -73,7 +73,7 @@ class LlmService @Inject constructor(
             "\"which restaurant did I visit last month\" is OTHER\n" +
             "\"how much was the receipt I saved on Friday\" is OTHER\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, LIST_INTENT_TOKENS) ?: return true
+        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = true) ?: return true
         return !reply.trim().startsWith("OTHER", ignoreCase = true)
     }
 
@@ -96,7 +96,7 @@ class LlmService @Inject constructor(
             "\"who is my landlord\" is ONE\n" +
             "\"what appointments do I have\" is MANY\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, SEVERAL_INTENT_TOKENS) ?: return false
+        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = true) ?: return false
         return reply.trim().startsWith("MANY", ignoreCase = true)
     }
 
@@ -113,7 +113,7 @@ class LlmService @Inject constructor(
             "Question: \"what do I have tomorrow\" Item: \"Dentist appointment tomorrow at 9 AM.\" Answer: YES\n" +
             "Question: \"list my insurance policies\" Item: \"Gym membership expires in March.\" Answer: NO\n" +
             "Question: \"${question.trim()}\" Item: \"${itemText.trim().replace('\n', ' ').take(SET_ITEM_CHARS)}\" Answer:"
-        val reply = complete(prompt, SET_VERDICT_TOKENS) ?: return true
+        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = true) ?: return true
         return !reply.trim().startsWith("NO", ignoreCase = true)
     }
 
@@ -242,7 +242,7 @@ class LlmService @Inject constructor(
         val reply = StringBuilder()
         try {
             engineMutex.withLock {
-                generateWithModel(prompt, EXPANSION_TOKENS).collect { reply.append(it) }
+                generateWithModel(prompt, EXPANSION_TOKENS, greedy = true).collect { reply.append(it) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -257,12 +257,12 @@ class LlmService @Inject constructor(
      * One short, stateless completion for checks that are not answers to the user. Null when no
      * model is loaded or the call fails.
      */
-    suspend fun complete(prompt: String, maxTokens: Int): String? {
+    suspend fun complete(prompt: String, maxTokens: Int, greedy: Boolean = false): String? {
         if (!isLoaded) return null
         val reply = StringBuilder()
         try {
             engineMutex.withLock {
-                generateWithModel(prompt, maxTokens).collect { reply.append(it) }
+                generateWithModel(prompt, maxTokens, greedy).collect { reply.append(it) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -304,6 +304,12 @@ class LlmService @Inject constructor(
         }
     }
 
+    /** Lets the next model load try the GPU again, even if it failed on this phone before. */
+    suspend fun retryGpu() {
+        unloadModel()
+        liteRt.forgetGpuFailures()
+    }
+
     override fun stopGeneration() {
         stopRequested = true
         active?.stop()
@@ -326,10 +332,10 @@ class LlmService @Inject constructor(
      * Streams text from the loaded model. Every call is stateless: earlier questions never leak
      * into this one. Caller must hold [engineMutex].
      */
-    private fun generateWithModel(prompt: String, maxTokens: Int): Flow<String> = flow {
+    private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false): Flow<String> = flow {
         val generator = active ?: return@flow
         try {
-            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens).collect { raw ->
+            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy).collect { raw ->
                 val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
                 if (txt.isNotEmpty()) emit(txt)
             }

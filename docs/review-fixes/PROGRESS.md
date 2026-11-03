@@ -31,13 +31,16 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 | P0.3 Patch 02 | done | Applied cleanly. 685 unit tests (680 + 5 `DatabaseKeyTest`), 0 failures; lint 0 errors / 67 warnings (one more `UseKtx` warning: `DatabaseKey` uses `commit()` on purpose, like `DatabaseSafety` already does); assemble tasks pass. When the Keystore does not answer, `DatabaseModule` runs on an in-memory database and leaves the key and files alone. |
 | P0.4 Patch 03 | done | Applied cleanly. 695 unit tests (685 + 7 `ModelDownloaderTest` + 3 `AiModelManagerTest`), 0 failures; lint 0 errors / 67 warnings; assemble tasks pass. One hand edit: `AiModelDownloadWorker` always passes the `dataSync` type (minSdk is 29, so the `SDK_INT >= Q` check was an `ObsoleteSdkInt` warning). First build downloaded `okhttp-mockwebserver`. Known gap, as the plan says: "download hands the work to the foreground worker" returns early on Robolectric (0 RAM); fixed in P1.7. P7.3 replaces the `dataSync` foreground service on Android 14+. |
 | P0.5 Patch 04 | done | Applied cleanly. 697 unit tests (695 + 2 `TempFilesTest`), 0 failures; lint 0 errors / 67 warnings; assemble tasks pass. One hand edit: `TempFilesTest` runs with a plain `Application` (`@Config(application = Application::class)`). The real `MemoryVaultApplication` now sweeps temp files at start on a background thread, and under Robolectric that raced with the test and deleted its files first (expected 3, got 0). The FileProvider now serves `cache-path` `camera/`; 🔧 owed below. |
-| P0.6 Patch 05 | not started | |
+| P0.6 Patch 05 | done | Applied cleanly. 702 unit tests (697 + 5 `GpuRetryTest`), 0 failures; lint 0 errors / 72 warnings (+5: `ApplySharedPref`/`UseKtx` on the `commit()` calls around the GPU crash marker, kept on purpose so the marker is on disk before the native call; one `PluralsCandidate` for the new Settings string). Judgements (`asksOnlyForList`, `asksForSeveral`, `isOneOfThem`) are now greedy. This can move quality numbers: re-run owed below. |
 | P0.7 Patch 06 | not started | |
 | P0.8 Patch 07 | not started | |
 
 ## Device steps owed (🔧)
 
 - After P0.5: take a photo with the in-app camera on a phone, then rotate the screen / switch apps while the camera is open, and confirm the photo is imported and `cache/camera/` is empty afterwards (`adb shell run-as com.memoryvault.app ls cache/camera`).
+
+- After P0.6 and P0.8 (patches 01, 05, 07 can all move numbers): run the locked, held-out and first sets and report them against the bands (locked >= 212/232, held-out 79-81/89, first 78-82/83). Compare with 213/232, 81/89, 80/83 from before the patches.
+- GPU retry: Settings now has a retry-GPU action; check it appears only after the GPU was switched off.
 
 After P0.8: `MigrationTest` (all cases) and `DatabaseEncryptionDeviceTest`, with
 `adb shell am instrument -w -e class <class> com.memoryvault.app.test/androidx.test.runner.AndroidJUnitRunner`
