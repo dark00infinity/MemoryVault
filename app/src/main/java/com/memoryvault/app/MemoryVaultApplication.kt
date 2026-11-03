@@ -3,6 +3,7 @@ package com.memoryvault.app
 import android.app.Application
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import com.memoryvault.app.core.common.util.TempFiles
 import com.memoryvault.app.ml.model.EmbeddingModelManager
 import com.memoryvault.app.ml.model.EmbeddingModelWorker
 import com.memoryvault.app.ml.storage.FolderScanWorker
@@ -45,6 +46,8 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
         // The search model must be settled before anything is re-indexed, so that stored vectors
         // and questions always come from the same model.
         appScope.launch {
+            // Plaintext copies (camera photos, PDFs being read) that a stopped process left behind.
+            runCatching { TempFiles.sweep(this@MemoryVaultApplication) }
             runCatching { embeddingModel.restore() }
             ReindexWorker.enqueue(workManager)
             EmbeddingModelWorker.enqueue(workManager)

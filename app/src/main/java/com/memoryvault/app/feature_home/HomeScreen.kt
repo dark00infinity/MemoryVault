@@ -1,7 +1,6 @@
 package com.memoryvault.app.feature_home
 
 import android.net.Uri
-import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -13,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +33,7 @@ import com.memoryvault.app.core.common.text.Highlighter
 import com.memoryvault.app.core.common.ui.EmptyState
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.ui.memoryTypeIcon
+import com.memoryvault.app.core.common.util.TempFiles
 import com.memoryvault.app.core.common.ui.rememberWithNotificationPermission
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryType
@@ -56,11 +57,14 @@ fun HomeScreen(navController: NavController) {
     
     var showUploadMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    var currentPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    // The camera writes a plaintext original to external app storage before it gets
-    // copied into the encrypted vault; tracked here so it can be deleted once that
-    // encrypted copy succeeds, instead of leaving a permanent unencrypted duplicate.
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    // The camera writes a plaintext original into the app's private cache before it is copied into the encrypted vault.
+    // Its path is kept across the activity being recreated or the process being stopped while the camera app is in front
+    // (common on phones with little memory), so the photo is still imported and its plaintext copy always deleted.
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    fun discardCameraFile() {
+        pendingCameraPath?.let { File(it).delete() }
+        pendingCameraPath = null
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -75,20 +79,26 @@ fun HomeScreen(navController: NavController) {
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
-        if (success) {
-            currentPhotoUri?.let { uri ->
-                val filename = "camera_${System.currentTimeMillis()}.jpg"
-                uploadViewModel.uploadFile(uri, filename, "image/jpeg")
-            }
+        val photo = pendingCameraPath?.let(::File)
+        if (success && photo != null && photo.length() > 0) {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
+            uploadViewModel.uploadFile(uri, photo.name, "image/jpeg")
+        } else {
+            // Cancelled, or the camera wrote nothing: nothing to import, and no plaintext file may stay behind.
+            discardCameraFile()
         }
     }
 
     fun takePhoto() {
-        val photoFile = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "camera_${System.currentTimeMillis()}.jpg")
+        val photoFile = TempFiles.newCameraFile(context)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-        currentPhotoUri = uri
-        pendingCameraFile = photoFile
+        pendingCameraPath = photoFile.absolutePath
         cameraLauncher.launch(uri)
+    }
+
+    // A failed import must not leave the plaintext photo behind either.
+    LaunchedEffect(uploadState.error) {
+        if (uploadState.error != null) discardCameraFile()
     }
 
     // Navigate to AddNote when upload completes
@@ -96,8 +106,7 @@ fun HomeScreen(navController: NavController) {
         uploadState.uploadedMemoryId?.let { memoryId ->
             // The encrypted vault copy now exists — the plaintext external original,
             // if this upload came from the in-app camera, is no longer needed.
-            pendingCameraFile?.delete()
-            pendingCameraFile = null
+            discardCameraFile()
             uploadViewModel.resetState()
             navController.navigate(Route.AddNote.createRoute(memoryId))
         }

@@ -7,6 +7,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.memoryvault.app.core.common.error.UserFacingException
 import com.memoryvault.app.core.common.error.UserMessage
+import com.memoryvault.app.core.common.util.TempFiles
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,7 +37,7 @@ class PdfTextExtractor @Inject constructor(
         if (pdfBytes.isEmpty()) return@withContext ""
         // PdfRenderer needs a real file; the stored copy is encrypted, so use a short-lived
         // plain copy in the app's private cache and always delete it.
-        val temp = File.createTempFile("pdf_", ".pdf", context.cacheDir)
+        val temp = File.createTempFile(TempFiles.PDF_PREFIX, ".pdf", context.cacheDir)
         try {
             temp.writeBytes(pdfBytes)
             ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->

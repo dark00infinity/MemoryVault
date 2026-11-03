@@ -30,14 +30,16 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 | P0.2 Patch 01 | done | Applied cleanly (`git apply --check` passed). 680 unit tests (670 + 10 `AnswerEvidenceTest`), 0 failures; lint 0 errors / 66 warnings; both assemble tasks pass. All `AnswerRequest` call sites already pass `evidence` (main, `QualityHarness`); `EnglishQualityTest` and `ListingAnswerTest` use the default. `RetrievalPipeline` builds the evidence from the recency-ordered chunks. |
 | P0.3 Patch 02 | done | Applied cleanly. 685 unit tests (680 + 5 `DatabaseKeyTest`), 0 failures; lint 0 errors / 67 warnings (one more `UseKtx` warning: `DatabaseKey` uses `commit()` on purpose, like `DatabaseSafety` already does); assemble tasks pass. When the Keystore does not answer, `DatabaseModule` runs on an in-memory database and leaves the key and files alone. |
 | P0.4 Patch 03 | done | Applied cleanly. 695 unit tests (685 + 7 `ModelDownloaderTest` + 3 `AiModelManagerTest`), 0 failures; lint 0 errors / 67 warnings; assemble tasks pass. One hand edit: `AiModelDownloadWorker` always passes the `dataSync` type (minSdk is 29, so the `SDK_INT >= Q` check was an `ObsoleteSdkInt` warning). First build downloaded `okhttp-mockwebserver`. Known gap, as the plan says: "download hands the work to the foreground worker" returns early on Robolectric (0 RAM); fixed in P1.7. P7.3 replaces the `dataSync` foreground service on Android 14+. |
-| P0.5 Patch 04 | not started | |
+| P0.5 Patch 04 | done | Applied cleanly. 697 unit tests (695 + 2 `TempFilesTest`), 0 failures; lint 0 errors / 67 warnings; assemble tasks pass. One hand edit: `TempFilesTest` runs with a plain `Application` (`@Config(application = Application::class)`). The real `MemoryVaultApplication` now sweeps temp files at start on a background thread, and under Robolectric that raced with the test and deleted its files first (expected 3, got 0). The FileProvider now serves `cache-path` `camera/`; 🔧 owed below. |
 | P0.6 Patch 05 | not started | |
 | P0.7 Patch 06 | not started | |
 | P0.8 Patch 07 | not started | |
 
 ## Device steps owed (🔧)
 
-None yet. After P0.8: `MigrationTest` (all cases) and `DatabaseEncryptionDeviceTest`, with
+- After P0.5: take a photo with the in-app camera on a phone, then rotate the screen / switch apps while the camera is open, and confirm the photo is imported and `cache/camera/` is empty afterwards (`adb shell run-as com.memoryvault.app ls cache/camera`).
+
+After P0.8: `MigrationTest` (all cases) and `DatabaseEncryptionDeviceTest`, with
 `adb shell am instrument -w -e class <class> com.memoryvault.app.test/androidx.test.runner.AndroidJUnitRunner`
 (never `connectedAndroidTest`, which uninstalls the app and deletes the downloaded model).
 
