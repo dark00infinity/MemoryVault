@@ -79,6 +79,8 @@ class VectorStore @Inject constructor(
 
     suspend fun search(query: String, topK: Int = 10): List<VectorSearchResult> = withContext(Dispatchers.IO) {
         val queryEmbedding = embeddingService.embedQuery(query)
+        // The question could not be embedded: no dense ranking, and the index is left as it is.
+        if (queryEmbedding.isEmpty()) return@withContext emptyList()
         val hits = lock.withLock { ensureIndex(queryEmbedding.size).search(queryEmbedding, topK) }
         if (hits.isEmpty()) return@withContext emptyList()
         val texts = chunkDao.getChunksByIds(hits.map { it.chunkId }).associate { it.id to it.text }
@@ -94,6 +96,7 @@ class VectorStore @Inject constructor(
     suspend fun warmUp() = withContext(Dispatchers.IO) {
         if (lock.withLock { index } != null) return@withContext
         val dimensions = embeddingService.embedQuery(WARM_UP_TEXT).size
+        if (dimensions == 0) return@withContext
         lock.withLock { ensureIndex(dimensions) }
         Unit
     }

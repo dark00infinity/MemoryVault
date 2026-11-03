@@ -207,6 +207,29 @@ class VectorStoreTest {
     }
 
     @Test
+    fun `a question that could not be embedded finds nothing and leaves the index alone`() = runTest {
+        load(listOf(entity("a", "f", "t", unit(1))))
+        coEvery { embeddings.embedQuery("good") } returns unit(1)
+        assertEquals(listOf("a"), store.search("good").map { it.chunkId })
+        val readsBefore = pageReads
+
+        coEvery { embeddings.embedQuery("broken") } returns FloatArray(0)
+        assertTrue(store.search("broken").isEmpty())
+
+        // The index was neither dropped nor rebuilt: the next real question does not read the database again.
+        assertEquals(listOf("a"), store.search("good").map { it.chunkId })
+        assertEquals(readsBefore, pageReads)
+    }
+
+    @Test
+    fun `warming up with an embedder that cannot answer builds nothing`() = runTest {
+        load(listOf(entity("a", "f", "t", unit(1))))
+        coEvery { embeddings.embedQuery(any()) } returns FloatArray(0)
+        store.warmUp()
+        assertEquals(0, pageReads)
+    }
+
+    @Test
     fun `the database is read only once while the cache is valid`() = runTest {
         load(listOf(entity("a", "f", "t", unit(1))))
         coEvery { embeddings.embedQuery(any()) } returns unit(1)

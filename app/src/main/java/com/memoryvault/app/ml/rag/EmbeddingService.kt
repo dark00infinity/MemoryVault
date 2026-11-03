@@ -19,7 +19,10 @@ interface EmbeddingProvider {
     /** An embedding of saved text. */
     suspend fun embed(text: String): FloatArray
 
-    /** An embedding of a question, for models that treat questions and saved text differently. */
+    /**
+     * An embedding of a question, for models that treat questions and saved text differently. An empty array means the
+     * question could not be embedded: there is no stand-in, so a caller searches without the vector index.
+     */
     suspend fun embedQuery(text: String): FloatArray = embed(text)
 
     suspend fun embedBatch(texts: List<String>): List<FloatArray>
@@ -50,7 +53,9 @@ class EmbeddingService @Inject constructor(
     override suspend fun embedQuery(text: String): FloatArray = withContext(Dispatchers.Default) {
         synchronized(recentQueries) { recentQueries[text] }?.let { return@withContext it.clone() }
         val embedded = textEmbedder.embed(text, EmbedRole.QUERY)
-        if (embedded == null) return@withContext hashEmbed(text, FALLBACK_DIMS)
+        // No stand-in vector: one made from trigrams is not comparable with real vectors, so it would only rank at random
+        // (and, at another length, make the index throw away the real vectors and be rebuilt).
+        if (embedded == null) return@withContext FloatArray(0)
         synchronized(recentQueries) { recentQueries[text] = embedded }
         embedded.clone()
     }

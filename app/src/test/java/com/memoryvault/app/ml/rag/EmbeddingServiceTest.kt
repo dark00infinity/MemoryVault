@@ -152,7 +152,7 @@ class EmbeddingServiceTest {
     @Test
     fun `a failed embedding is not remembered`() = runTest {
         every { engine.embed("q", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) } returnsMany listOf(null, floatArrayOf(5f, 6f))
-        assertEquals(100, service.embedQuery("q").size) // the fallback while the engine is unavailable
+        assertEquals(0, service.embedQuery("q").size) // no stand-in vector while the engine is unavailable
         assertEquals(2, service.embedQuery("q").size) // asked again, the working engine answers
     }
 
