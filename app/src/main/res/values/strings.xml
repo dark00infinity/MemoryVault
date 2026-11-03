@@ -43,7 +43,7 @@
     <string name="cd_upload">Upload</string>
     <string name="ai_banner_title">Get smart answers</string>
     <string name="database_problem_title">Your saved items are safe</string>
-    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library.</string>
+    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library, and adding new items is paused so nothing is saved where you cannot see it.</string>
     <string name="ai_banner_offer">Download the on-device AI once (%1$s GB, Wi-Fi recommended). Search already works without it.</string>
     <string name="ai_downloading">Downloading… %1$d%%</string>
     <string name="splash_tagline">Your offline memory assistant</string>
@@ -152,6 +152,7 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_pdf_password">This PDF is password protected</string>
     <string name="error_pdf_unreadable">This PDF could not be opened</string>
     <string name="error_processing_failed">Processing failed</string>
+    <string name="error_recovery_read_only">Adding items is paused: your saved items could not be opened this time and are being kept safe. Restart the app to try again.</string>
     <string name="error_upload_failed">The file could not be added. Please try again.</string>
     <string name="answer_set_header">Found %1$d matching items:</string>
     <string name="answer_set_line">• %1$s: %2$s</string>

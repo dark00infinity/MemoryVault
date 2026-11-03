@@ -29,6 +29,14 @@ object DatabaseSafety {
     /** The files that make up an SQLite database in WAL mode. */
     private val SUFFIXES = listOf("", "-wal", "-shm")
 
+    /**
+     * True when this run uses the recovery database or a temporary one instead of the person's own (the upgrade or the
+     * key failed). Their items are untouched on disk, so nothing new is added while this is set: it would be saved
+     * somewhere they cannot see it at the next normal start. Set while the database is opened, before any screen.
+     */
+    @Volatile
+    var runningOnRecovery: Boolean = false
+
     /** What went wrong the last time an upgrade failed, or null. Shown to the person; kept until an upgrade works. */
     fun lastFailure(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_FAILURE, null)

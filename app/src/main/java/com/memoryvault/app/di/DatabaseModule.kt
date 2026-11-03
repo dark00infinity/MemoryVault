@@ -260,6 +260,7 @@ object DatabaseModule {
                 // temporary database for now and the next start tries again.
                 Log.e("DatabaseModule", "The database key could not be read", e)
                 DatabaseSafety.recordFailure(context, "Your saved items could not be opened this time because the phone's key store did not respond. Nothing was changed. Close and reopen the app to try again.")
+                DatabaseSafety.runningOnRecovery = true
                 return temporary(context)
             }
             // A database from a build before encryption is converted first; if that fails it stays as it
@@ -269,6 +270,7 @@ object DatabaseModule {
             } catch (e: Exception) {
                 Log.e("DatabaseModule", "The database could not be encrypted", e)
                 DatabaseSafety.recordFailure(context, "Encrypting the saved items failed: ${e.message ?: e.javaClass.simpleName}")
+                DatabaseSafety.runningOnRecovery = true
                 return build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME)
             }
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION) { DatabaseEncryption.storedVersion(it, passphrase) }
@@ -288,6 +290,7 @@ object DatabaseModule {
             runCatching { database.close() }
             Log.e("DatabaseModule", "The saved items could not be opened", e)
             DatabaseSafety.recordFailure(context, e.message ?: e.javaClass.simpleName)
+            DatabaseSafety.runningOnRecovery = true
             if (upgradedFrom != null) {
                 DatabaseSafety.restoreSnapshot(context, name)
             } else if (generateSequence<Throwable>(e) { it.cause }.any { it is SQLiteNotADatabaseException }) {

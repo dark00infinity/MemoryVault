@@ -1,5 +1,7 @@
 package com.memoryvault.app.ml.storage
 
+import com.memoryvault.app.core.data.room.DatabaseSafety
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import androidx.hilt.work.HiltWorker
@@ -37,9 +39,13 @@ class FolderScanWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
+        // On the recovery database nothing new is added (see DatabaseSafety.runningOnRecovery); the next scan tries again.
+        if (DatabaseSafety.runningOnRecovery) return Result.success()
         val folders = indexedFolderRepository.getFoldersOnce()
         for (folder in folders) {
             val result = runCatching { scanFolder(folder.uri) }
+            // A stopped worker stays stopped: runCatching would otherwise swallow the cancellation.
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             if (result.isSuccess) {
                 indexedFolderRepository.markScanned(folder.uri, System.currentTimeMillis())
             }
@@ -55,7 +61,7 @@ class FolderScanWorker @AssistedInject constructor(
         // DocumentFile error) must not abort the rest of the folder and block
         // markScanned for files that already ingested fine this run.
         for (file in root.listFiles()) {
-            runCatching { processOneFile(file) }
+            runCatching { processOneFile(file) }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.memoryvault.app.ml.storage
 
+import kotlinx.coroutines.CancellationException
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -22,6 +23,8 @@ class ReindexWorker @AssistedInject constructor(
         return try {
             fileProcessingService.reindexIfNeeded()
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }

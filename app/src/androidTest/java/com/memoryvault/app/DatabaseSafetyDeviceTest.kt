@@ -99,6 +99,8 @@ class DatabaseSafetyDeviceTest {
         val db = DatabaseModule.openSafely(context, name, failing)
 
         assertNotNull(DatabaseSafety.lastFailure(context))
+        assertTrue("nothing new may be added to the recovery database", DatabaseSafety.runningOnRecovery)
+        DatabaseSafety.runningOnRecovery = false
         db.close()
         SQLiteDatabase.openDatabase(file.path, passphrase, null, SQLiteDatabase.OPEN_READONLY, null, null).use { restored ->
             assertEquals("back at the old version", MemoryVaultDatabase.VERSION - 1, restored.version)
@@ -114,6 +116,7 @@ class DatabaseSafetyDeviceTest {
         val db = DatabaseModule.openSafely(context, name)
         assertNull(DatabaseSafety.lastFailure(context))
         assertFalse(DatabaseSafety.hasSnapshot(context, name))
+        assertFalse(DatabaseSafety.runningOnRecovery)
         db.close()
     }
 }

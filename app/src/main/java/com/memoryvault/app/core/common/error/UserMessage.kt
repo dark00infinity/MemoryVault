@@ -28,6 +28,7 @@ enum class UserMessage(@StringRes val res: Int) {
     MODEL_SAVE_FAILED(R.string.error_model_save),
     DEVICE_LOW_MEMORY(R.string.error_device_memory),
     DEVICE_UNSUPPORTED_CPU(R.string.error_device_cpu),
+    RECOVERY_MODE_READ_ONLY(R.string.error_recovery_read_only),
     ;
 
     companion object {
