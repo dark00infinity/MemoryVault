@@ -66,14 +66,13 @@ object DatabaseEncryption {
         listOf("", "-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
         // The attached file is opened with the flags of the main connection, which cannot create a file.
         check(target.createNewFile()) { "The new file could not be created" }
-        val key = String(passphrase, Charsets.US_ASCII)
-        require(key.none { it == '\'' }) { "The key must not contain a quote" }
+        val attach = attachSql(target.path, passphrase)
         val counts: Map<String, Long>
         val version: Int
         SQLiteDatabase.openDatabase(file.path, "", null, SQLiteDatabase.OPEN_READWRITE, null, null).use { plain ->
             version = plain.version
             counts = rowCounts(plain)
-            plain.rawExecSQL("ATTACH DATABASE '${target.path}' AS encrypted KEY '$key'")
+            plain.rawExecSQL(attach)
             plain.rawExecSQL("SELECT sqlcipher_export('encrypted')")
             plain.rawExecSQL("DETACH DATABASE encrypted")
         }
@@ -91,7 +90,22 @@ object DatabaseEncryption {
         Log.i(TAG, "The database is now encrypted")
     }
 
-    private fun rowCounts(db: SQLiteDatabase): Map<String, Long> {
+    /**
+     * The statement that attaches the new encrypted file with its key. A passphrase goes in single quotes and must not
+     * hold a quote itself; a raw key (x'<64 hex digits>') goes in double quotes, because the single quotes are part of it.
+     */
+    internal fun attachSql(targetPath: String, passphrase: ByteArray): String {
+        val key = String(passphrase, Charsets.US_ASCII)
+        require('\'' !in targetPath) { "The file path must not contain a quote" }
+        return if (DatabaseKey.isRawForm(passphrase)) {
+            "ATTACH DATABASE '$targetPath' AS encrypted KEY \"$key\""
+        } else {
+            require(key.none { it == '\'' || it == '"' }) { "The key must not contain a quote" }
+            "ATTACH DATABASE '$targetPath' AS encrypted KEY '$key'"
+        }
+    }
+
+    internal fun rowCounts(db: SQLiteDatabase): Map<String, Long> {
         val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", arrayOf<String>()).use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }

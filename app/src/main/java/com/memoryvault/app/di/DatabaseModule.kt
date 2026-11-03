@@ -250,6 +250,7 @@ object DatabaseModule {
         name: String,
         builder: (Context, String) -> MemoryVaultDatabase = { c, n -> build(c, n) },
     ): MemoryVaultDatabase {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val upgradedFrom = if (onTestJvm) {
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
         } else {
@@ -285,6 +286,10 @@ object DatabaseModule {
             check(opened.version == MemoryVaultDatabase.VERSION) { "The database is at version ${opened.version}, not ${MemoryVaultDatabase.VERSION}" }
             if (upgradedFrom != null) DatabaseSafety.clearFailure(context)
             DatabaseSafety.noteCleanStart(context, name)
+            // Debug builds only: how long the key, the upgrade checks and the open took (a raw key skips the key derivation).
+            if (com.memoryvault.app.BuildConfig.DEBUG) {
+                Log.i("DatabaseModule", "database '$name' opened in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
+            }
             database
         } catch (e: Exception) {
             runCatching { database.close() }

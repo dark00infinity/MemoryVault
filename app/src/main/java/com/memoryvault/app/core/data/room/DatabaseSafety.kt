@@ -90,6 +90,12 @@ object DatabaseSafety {
         return true
     }
 
+    /** Removes the copy from before an upgrade: it is keyed with a key that is no longer in use, so it could not be opened. */
+    fun discardSnapshot(context: Context, name: String) {
+        SUFFIXES.forEach { File(snapshotFolder(context), name + it).delete() }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_CLEAN_STARTS).commit()
+    }
+
     /** Whether a copy from before an upgrade is being kept. */
     fun hasSnapshot(context: Context, name: String): Boolean = File(snapshotFolder(context), name).exists()
 

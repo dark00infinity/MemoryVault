@@ -90,43 +90,117 @@ class DatabaseKey(
     private val random: () -> ByteArray = { ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) } },
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) {
-    /** The passphrase as the bytes SQLCipher takes (ASCII, so it can also be written into SQL). */
-    @Synchronized
-    fun passphrase(): ByteArray {
-        val stored = prefs.getString(PREF_KEY, null)
-        if (stored != null) {
-            var attempt = 0
-            while (true) {
-                try {
-                    return wrapper.unwrap(Base64.decode(stored, Base64.NO_WRAP))
-                } catch (e: Exception) {
-                    if (isGoneForGood(e)) {
-                        Log.e(TAG, "The sealed database key cannot be opened any more", e)
-                        break
-                    }
-                    attempt++
-                    if (attempt >= ATTEMPTS) throw KeyUnavailableException(e)
-                    Log.w(TAG, "The database key could not be read (attempt $attempt), trying again", e)
-                    sleep(RETRY_DELAY_MS * attempt)
+    /**
+     * Opens the sealed secret saved under [prefKey]: its bytes, null when nothing is saved, or null after a key that is
+     * gone for good has been kept under another name and reported ([onKeyLost]). Any other failure is retried a few
+     * times and then thrown as [KeyUnavailableException].
+     */
+    private fun openSealed(prefKey: String): ByteArray? {
+        val stored = prefs.getString(prefKey, null) ?: return null
+        var attempt = 0
+        while (true) {
+            try {
+                return wrapper.unwrap(Base64.decode(stored, Base64.NO_WRAP))
+            } catch (e: Exception) {
+                if (isGoneForGood(e)) {
+                    Log.e(TAG, "The sealed database key cannot be opened any more", e)
+                    break
                 }
+                attempt++
+                if (attempt >= ATTEMPTS) throw KeyUnavailableException(e)
+                Log.w(TAG, "The database key could not be read (attempt $attempt), trying again", e)
+                sleep(RETRY_DELAY_MS * attempt)
             }
-            // Kept, not overwritten: costs a few bytes and is the only way back if the judgement above was wrong.
-            check(prefs.edit().putString(PREF_LOST_PREFIX + System.currentTimeMillis(), stored).commit()) {
-                "The old database key could not be kept"
-            }
-            onKeyLost()
         }
-        val fresh = Base64.encodeToString(random(), Base64.NO_WRAP).toByteArray(Charsets.US_ASCII)
-        check(prefs.edit().putString(PREF_KEY, Base64.encodeToString(wrapper.wrap(fresh), Base64.NO_WRAP)).commit()) {
+        // Kept, not overwritten: costs a few bytes and is the only way back if the judgement above was wrong.
+        check(prefs.edit().putString(PREF_LOST_PREFIX + System.currentTimeMillis(), stored).remove(prefKey).commit()) {
+            "The old database key could not be kept"
+        }
+        onKeyLost()
+        return null
+    }
+
+    private fun seal(prefKey: String, secret: ByteArray) {
+        check(prefs.edit().putString(prefKey, Base64.encodeToString(wrapper.wrap(secret), Base64.NO_WRAP)).commit()) {
             "The database key could not be saved"
         }
+    }
+
+    /**
+     * The passphrase of the first versions of the app, as the bytes SQLCipher takes (ASCII, so it can also be written
+     * into SQL). New installs use [rawPassphrase]; this one is read only to move an existing database to a raw key
+     * (see [KeyUpgrade]), and made when there is none so that code written for it keeps working.
+     */
+    @Synchronized
+    fun passphrase(): ByteArray {
+        openSealed(PREF_KEY)?.let { return it }
+        val fresh = Base64.encodeToString(random(), Base64.NO_WRAP).toByteArray(Charsets.US_ASCII)
+        seal(PREF_KEY, fresh)
         return fresh
+    }
+
+    /** True while the sealed passphrase of the first versions is still saved. */
+    @Synchronized
+    fun hasLegacyKey(): Boolean = prefs.contains(PREF_KEY)
+
+    /** True when the database has been moved to a raw key. */
+    @Synchronized
+    fun hasRawKey(): Boolean = prefs.contains(PREF_KEY_V2)
+
+    /**
+     * The raw key: 32 random bytes handed to SQLCipher as a key, not as a passphrase, so that it skips the slow key
+     * derivation (PBKDF2) at every open. Made and saved when there is none.
+     */
+    @Synchronized
+    fun rawPassphrase(): ByteArray {
+        openSealed(PREF_KEY_V2)?.let { return rawForm(it) }
+        val fresh = random()
+        seal(PREF_KEY_V2, fresh)
+        return rawForm(fresh)
+    }
+
+    /** The raw key made for an upgrade that has begun but not been confirmed, or null. */
+    @Synchronized
+    fun pendingRawPassphrase(): ByteArray? = openSealed(PREF_PENDING_V2)?.let { rawForm(it) }
+
+    /** Makes and saves a new raw key *before* the database is changed to it, so a crash half way can be told apart from a lost key. */
+    @Synchronized
+    fun startPendingRawKey(): ByteArray {
+        val fresh = random()
+        seal(PREF_PENDING_V2, fresh)
+        return rawForm(fresh)
+    }
+
+    /** The upgrade has been checked: the pending key becomes the key, and the old passphrase is kept under another name. */
+    @Synchronized
+    fun promotePending() {
+        val pending = prefs.getString(PREF_PENDING_V2, null) ?: error("There is no pending key")
+        val edit = prefs.edit().putString(PREF_KEY_V2, pending).remove(PREF_PENDING_V2)
+        prefs.getString(PREF_KEY, null)?.let { edit.putString(PREF_LOST_PREFIX + System.currentTimeMillis(), it).remove(PREF_KEY) }
+        check(edit.commit()) { "The new database key could not be saved" }
+    }
+
+    /** The upgrade did not happen: forget the pending key. */
+    @Synchronized
+    fun dropPending() {
+        check(prefs.edit().remove(PREF_PENDING_V2).commit()) { "The pending key could not be removed" }
+    }
+
+    /** There is no database to move: the old passphrase is not needed any more (kept under another name). */
+    @Synchronized
+    fun retireLegacy() {
+        val old = prefs.getString(PREF_KEY, null) ?: return
+        check(prefs.edit().putString(PREF_LOST_PREFIX + System.currentTimeMillis(), old).remove(PREF_KEY).commit()) {
+            "The old database key could not be kept"
+        }
     }
 
     companion object {
         private const val TAG = "DatabaseKey"
         private const val PREFS = "database_key"
         private const val PREF_KEY = "sealed_key"
+        private const val PREF_KEY_V2 = "sealed_key_v2"
+        private const val PREF_PENDING_V2 = "pending_sealed_key_v2"
         internal const val PREF_LOST_PREFIX = "lost_sealed_key_"
         private const val KEY_BYTES = 32
         internal const val ATTEMPTS = 3
@@ -147,6 +221,17 @@ class DatabaseKey(
                     it is IndexOutOfBoundsException
             }
 
+        /** A raw key in the form SQLCipher recognises as a key rather than a passphrase: x'<64 hex digits>' as ASCII bytes. */
+        fun rawForm(key: ByteArray): ByteArray {
+            require(key.size == KEY_BYTES) { "A raw key is $KEY_BYTES bytes" }
+            return ("x'" + key.joinToString("") { "%02x".format(it) } + "'").toByteArray(Charsets.US_ASCII)
+        }
+
+        private val RAW_FORM = Regex("^x'[0-9a-fA-F]{64}'$")
+
+        /** True when [passphrase] is a raw key (see [rawForm]). */
+        fun isRawForm(passphrase: ByteArray): Boolean = RAW_FORM.matches(String(passphrase, Charsets.US_ASCII))
+
         @Volatile
         private var appPassphrase: ByteArray? = null
 
@@ -163,7 +248,11 @@ class DatabaseKey(
          */
         fun appPassphrase(context: Context): ByteArray =
             appPassphrase ?: synchronized(this) {
-                appPassphrase ?: forApp(context.applicationContext).passphrase().also { appPassphrase = it }
+                appPassphrase ?: run {
+                    val app = context.applicationContext
+                    // Always the app's own database file, whatever file is being opened: the key belongs to the app.
+                    KeyUpgrade(forApp(app), SqlCipherKeyedFile(app, MemoryVaultDatabase.DATABASE_NAME)).passphrase()
+                }.also { appPassphrase = it }
             }
     }
 }
