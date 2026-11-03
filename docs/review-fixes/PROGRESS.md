@@ -77,6 +77,7 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 | P7.6 Export / import vault | done (codec tested; device round trip owed) | BackupCodec (MVBK, PBKDF2-SHA256 600k, Tink AES-GCM-HKDF streaming over a ZIP, header bound) + VaultBackup + Settings rows/passphrase dialogs. 13 codec tests; 908 unit tests, lint 0 errors. |
 | Locked-set regression (208/232 vs band 212) | open | Diagnostic on reasoning/yesno/reworded (49 q): default 42, alloff (greedy off, evidence prompt, notice off) 40; McNemar p=0.5. So greedy/verifier/notice switches are NOT the cause. Next suspects: perFileLimit 2, RecencyOrder, FTS keyword channel, run-to-run noise. Phone battery 1% - runs paused. |
 | Locked-set regression (208/232) | resolved - not reproducible | Full locked run on final build (HEAD 9d8dead, defaults, -e embedder): 213/232 = 91.8% (Wilson 87.6-94.7), equal to the baseline 213 and inside the >=212 band; vs the earlier 208 run: 7 questions fixed, 2 lost, McNemar p=0.18. Earlier 208 was measured before the PDF isolated-process fix and the embedder reset; greedy/evidence/notice switches (alloff 40 vs 42/49) and perFile off (42 vs 42) change nothing. Per category: direct 92/96, nearmiss 35/41, reworded 30/35, messy 18/20, farmiss 20/20, reasoning 7/8, yesno 5/6, date 6/6. Report: reports/device-runs/diag_full.jsonl |
+| P7.4 Wi-Fi default for the model download | done (device drill owed) | AI model download now requires an unmetered network unless Settings > Download over mobile data is on (DownloadNetwork). Notification permission was already asked only when a download starts. 910 unit tests, lint 0 errors. P7.3 (user-initiated data-transfer job, API 34) NOT done: needs device drills and a Play declaration decision; patch 03 foreground worker stays. |
 
 ## Device steps owed (🔧)
 
@@ -102,6 +103,7 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 - **P4.1** Make a long-document group before turning `useTokenBudget` on: ~30 questions about facts in the middle and at the end of 2-6 page PDFs and long notes (the P2.2 generator can be extended), run with and without `-e chunker tokens`, and compare recall@5 and the end-to-end answers.
 - **P7.5** On the S24 tap Add > Scan a document, scan a paper, and check the PDF appears and is searchable. Try it once with the network off to see whether Play services needs to fetch anything.
 - P7.6: on the S24 add a note + a photo, Settings > Export vault (passphrase), then Delete all data, then Import vault; check items return READY and searchable. Second phone: import the same file. Wrong passphrase must show the 'Wrong passphrase' line.
+- P7.4: with Wi-Fi off and mobile data on, tap Download answer model: it must wait (no progress); turn on Settings > Download over mobile data, tap Download again after cancel: it must start.
 
 After P0.8, on a connected phone or an arm64/x86_64 emulator (`MigrationTest`, all cases; the 12->13 case is the new one, and it is the real check of the trigger SQL):
 

@@ -67,6 +67,8 @@
     <string name="report_note_hint">What went wrong? (optional)</string>
     <string name="report_save">Save report</string>
     <string name="report_saved_hint">The report stays on this phone. You can send all reports from Settings; nothing is sent automatically.</string>
+    <string name="download_mobile_data">Download over mobile data</string>
+    <string name="download_mobile_data_hint">Off: the answer model (about 2.5 GB) waits for Wi-Fi. Applies to downloads you start from now on.</string>
     <string name="backup_export">Export vault</string>
     <string name="backup_export_hint">Saves everything you added, with notes and tags, in one file protected by a passphrase. Keep the passphrase: it cannot be recovered.</string>
     <string name="backup_import">Import vault</string>

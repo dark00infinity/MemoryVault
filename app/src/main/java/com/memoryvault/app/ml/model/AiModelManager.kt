@@ -114,6 +114,10 @@ class AiModelManager internal constructor(
         settingsDataStore.setActiveModel(model.id)
     }
 
+    fun allowsMobileData(): Boolean = DownloadNetwork.allowsMobileData(context)
+
+    fun setAllowsMobileData(allow: Boolean) = DownloadNetwork.setAllowsMobileData(context, allow)
+
     /** Checks that the download can start, then hands it to [AiModelDownloadWorker]. */
     fun download() {
         if (_state.value is AiModelState.Downloading || _state.value is AiModelState.Ready) return
@@ -122,7 +126,7 @@ class AiModelManager internal constructor(
             return
         }
         _state.value = AiModelState.Downloading(initialProgress())
-        AiModelDownloadWorker.enqueue(workManager)
+        AiModelDownloadWorker.enqueue(workManager, DownloadNetwork.allowsMobileData(context))
     }
 
     /** Why a download cannot start on this phone now, or null. */

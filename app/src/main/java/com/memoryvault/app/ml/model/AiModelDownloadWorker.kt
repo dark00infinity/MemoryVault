@@ -69,11 +69,11 @@ class AiModelDownloadWorker @AssistedInject constructor(
         private const val CHANNEL = "downloads"
         private const val NOTIFICATION_ID = 4101
 
-        fun enqueue(workManager: WorkManager) {
+        fun enqueue(workManager: WorkManager, allowMobileData: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<AiModelDownloadWorker>()
                 .setConstraints(
                     Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiredNetworkType(DownloadNetwork.networkType(allowMobileData))
                         .setRequiresStorageNotLow(true)
                         .build(),
                 )

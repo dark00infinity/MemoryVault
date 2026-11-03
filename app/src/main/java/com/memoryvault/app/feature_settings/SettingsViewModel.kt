@@ -107,6 +107,16 @@ class SettingsViewModel @Inject constructor(
     val hideScreen: StateFlow<Boolean> = settingsDataStore.hideScreen
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    private val _mobileData = kotlinx.coroutines.flow.MutableStateFlow(aiModelManager.allowsMobileData())
+
+    /** Whether the answer model may be downloaded over mobile data (default: only on Wi-Fi). */
+    val downloadOnMobileData: StateFlow<Boolean> = _mobileData
+
+    fun setDownloadOnMobileData(allow: Boolean) {
+        aiModelManager.setAllowsMobileData(allow)
+        _mobileData.value = allow
+    }
+
     val aiModelState = aiModelManager.state
     val aiModelSizeBytes: Long get() = aiModelManager.sizeBytes
 

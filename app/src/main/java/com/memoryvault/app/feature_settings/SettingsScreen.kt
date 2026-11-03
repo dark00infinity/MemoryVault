@@ -43,6 +43,7 @@ fun SettingsScreen(navController: NavController) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRemoveAiDialog by remember { mutableStateOf(false) }
     val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
+    val mobileData by viewModel.downloadOnMobileData.collectAsStateWithLifecycle()
     var pendingExport by remember { mutableStateOf<android.net.Uri?>(null) }
     var pendingImport by remember { mutableStateOf<android.net.Uri?>(null) }
     val exportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -83,6 +84,15 @@ fun SettingsScreen(navController: NavController) {
                 )
             }
 
+            item {
+                SwitchRow(
+                    icon = Icons.Filled.Info,
+                    title = stringResource(R.string.download_mobile_data),
+                    subtitle = stringResource(R.string.download_mobile_data_hint),
+                    checked = mobileData,
+                    onCheckedChange = viewModel::setDownloadOnMobileData,
+                )
+            }
             item {
                 SearchModelCard(
                     state = searchState,
