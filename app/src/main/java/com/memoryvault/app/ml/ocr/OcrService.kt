@@ -6,15 +6,20 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.core.os.LocaleListCompat
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+
+private const val OPTIONS = "ocr_options"
+private const val KEY_DEVANAGARI = "read_devanagari"
 
 @Singleton
 class OcrService @Inject constructor(
@@ -22,16 +27,23 @@ class OcrService @Inject constructor(
 ) {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
+    // Made only when it is needed: the Devanagari model is large and most people never use it.
+    private val devanagariRecognizer by lazy { TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build()) }
+
+    private val options = context.getSharedPreferences(OPTIONS, Context.MODE_PRIVATE)
+
+    /** Whether Devanagari text (Hindi, Marathi, Nepali ...) is read as well as Latin text. On by default when the phone's languages include one written in it. */
+    fun readsDevanagari(): Boolean =
+        options.getBoolean(KEY_DEVANAGARI, OcrScripts.anyDevanagari(LocaleListCompat.getAdjustedDefault().let { list -> (0 until list.size()).mapNotNull { list.get(it) } }))
+
+    fun setReadsDevanagari(on: Boolean) {
+        options.edit().putBoolean(KEY_DEVANAGARI, on).apply()
+    }
+
     suspend fun recognizeText(uri: Uri): String = withContext(Dispatchers.IO) {
         val image = runCatching { InputImage.fromFilePath(context, uri) }.getOrNull()
             ?: return@withContext ""
-        withTimeoutOrNull(30_000L) {
-            suspendCancellableCoroutine { cont ->
-                recognizer.process(image)
-                    .addOnSuccessListener { result -> cont.resume(result.text) }
-                    .addOnFailureListener { cont.resume("") }
-            }
-        } ?: ""
+        recognize(image)?.text.orEmpty()
     }
 
     /** The pixel size of the image in [bytes] and the bitmap decoded at [ImageSizing.MAX_SIDE], so that a huge photo cannot cause an out-of-memory crash. */
@@ -61,11 +73,23 @@ class OcrService @Inject constructor(
         }
     }
 
-    /** Runs the recognizer on [image]; null when it fails or takes longer than 30 seconds. */
-    private suspend fun recognize(image: InputImage): com.google.mlkit.vision.text.Text? =
+    /**
+     * Reads [image] with the Latin recognizer and, when Devanagari is switched on, with the Devanagari one too, and keeps
+     * the reading with more letters and digits (whether the Devanagari recognizer also reads Latin is not something to
+     * rely on). Null when both fail.
+     */
+    private suspend fun recognize(image: InputImage): com.google.mlkit.vision.text.Text? {
+        val latin = run(recognizer, image)
+        if (!readsDevanagari()) return latin
+        val devanagari = run(devanagariRecognizer, image)
+        return listOfNotNull(latin, devanagari).maxByOrNull { OcrTiling.readableCharacters(it.text) }
+    }
+
+    /** One recognizer on one image; null when it fails or takes longer than 30 seconds. */
+    private suspend fun run(client: com.google.mlkit.vision.text.TextRecognizer, image: InputImage): com.google.mlkit.vision.text.Text? =
         withTimeoutOrNull(30_000L) {
             suspendCancellableCoroutine<com.google.mlkit.vision.text.Text?> { cont ->
-                recognizer.process(image)
+                client.process(image)
                     .addOnSuccessListener { result -> cont.resume(result) }
                     .addOnFailureListener { cont.resume(null) }
             }
@@ -107,14 +131,7 @@ class OcrService @Inject constructor(
 
     /** Recognises text in an already decoded image, for example a rendered PDF page. */
     suspend fun recognizeText(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
-        val image = InputImage.fromBitmap(bitmap, 0)
-        withTimeoutOrNull(30_000L) {
-            suspendCancellableCoroutine { cont ->
-                recognizer.process(image)
-                    .addOnSuccessListener { result -> cont.resume(result.text) }
-                    .addOnFailureListener { cont.resume("") }
-            }
-        } ?: ""
+        recognize(InputImage.fromBitmap(bitmap, 0))?.text.orEmpty()
     }
 
     suspend fun recognizeText(bytes: ByteArray): String = withContext(Dispatchers.IO) {

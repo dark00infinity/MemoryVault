@@ -31,6 +31,7 @@ fun SettingsScreen(navController: NavController) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
+    val readsDevanagari by viewModel.readsDevanagari.collectAsStateWithLifecycle()
     val hideScreen by viewModel.hideScreen.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
     val searchState by viewModel.searchModelState.collectAsStateWithLifecycle()
@@ -86,6 +87,16 @@ fun SettingsScreen(navController: NavController) {
                     title = stringResource(R.string.watched_folders),
                     subtitle = stringResource(R.string.watched_folders_hint),
                     onClick = { navController.navigate(Route.IndexedFolders.route) },
+                )
+            }
+
+            item {
+                SwitchRow(
+                    icon = Icons.Filled.Info,
+                    title = stringResource(R.string.ocr_devanagari),
+                    subtitle = stringResource(R.string.ocr_devanagari_hint),
+                    checked = readsDevanagari,
+                    onCheckedChange = viewModel::setReadsDevanagari,
                 )
             }
 

@@ -147,6 +147,7 @@ dependencies {
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.pdf.document.service)
+    implementation(libs.mlkit.text.recognition.devanagari)
 
     // Coil
     implementation(libs.coil.compose)

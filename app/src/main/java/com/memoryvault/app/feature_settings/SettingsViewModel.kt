@@ -23,7 +23,18 @@ class SettingsViewModel @Inject constructor(
     private val aiModelManager: AiModelManager,
     private val embeddingModelManager: EmbeddingModelManager,
     private val llmService: LlmService,
+    private val ocrService: com.memoryvault.app.ml.ocr.OcrService,
 ) : ViewModel() {
+
+    private val _readsDevanagari = kotlinx.coroutines.flow.MutableStateFlow(ocrService.readsDevanagari())
+
+    /** Whether Hindi and other Devanagari text is read from photos and scans (applies to items added from now on). */
+    val readsDevanagari: StateFlow<Boolean> = _readsDevanagari
+
+    fun setReadsDevanagari(on: Boolean) {
+        ocrService.setReadsDevanagari(on)
+        _readsDevanagari.value = on
+    }
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
