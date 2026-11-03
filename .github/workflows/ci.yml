@@ -17,16 +17,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # The wrapper jar is not committed, so install Gradle directly.
+      # Caches Gradle; the version comes from gradle/wrapper/gradle-wrapper.properties.
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 9.4.1
 
       - name: Unit and integration tests
-        run: gradle :app:testDebugUnitTest --console=plain
+        run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Lint and release build
-        run: gradle :app:lintRelease :app:assembleRelease --console=plain
+        run: ./gradlew :app:lintRelease :app:assembleRelease --console=plain
 
       - name: Keep test reports
         if: failure()
