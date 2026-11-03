@@ -11,6 +11,39 @@ Check command after every task:
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
 ```
 
+## Commit guard (round 2, step 0)
+
+Two git hooks keep a red or unchecked tree, and co-author trailers, out of the history.
+
+| Script | What it does |
+|---|---|
+| `scripts/verify.sh` / `verify.ps1` | Runs `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest`; only if all four pass it writes `.git/verified-tree`, a fingerprint of the staged code. |
+| `scripts/pre-commit.sh` / `pre-commit.ps1` | Refuses the commit unless the staged code has the fingerprint `verify` recorded. A code change after the checks needs a new `verify`. Notes (`*.md`), `docs/`, `reports/`, `research/`, `scripts/` and `.github/` are not part of the fingerprint, so updating this file after the checks is fine. |
+| `scripts/commit-msg.sh` / `commit-msg.ps1` | Refuses a commit message containing `Co-Authored-By`. |
+| `scripts/install-hooks.sh` / `install-hooks.ps1` | Installs both hooks into `.git/hooks` (Git for Windows runs hooks with its own `sh`, so the `.sh` scripts are what runs). |
+
+Install once per clone:
+
+```
+sh scripts/install-hooks.sh        # or: powershell -File scripts\install-hooks.ps1
+```
+
+Every commit after that:
+
+```
+git add -A
+sh scripts/verify.sh               # needs JDK 17; about 2 minutes warm
+git commit -m "[Pn.m] ..."
+```
+
+Never `--no-verify`. A commit blocked by the guard is fixed, not bypassed.
+
+## Rule: the real vault
+
+Before any device test that touches the real vault on the phone (migrations, re-chunking, key changes, import),
+the person runs **Settings -> Export vault** first and confirms in chat. Nothing of that kind is run until they have.
+Tests that use their own temporary databases (the instrumented quality, migration and key tests) do not touch it.
+
 ## Baseline (before any patch)
 
 Measured at commit `7139b3d` (wrapper committed, nothing else changed since the WIP commit `d1c3b13`).
@@ -79,6 +112,7 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 | Locked-set regression (208/232) | resolved - not reproducible | Full locked run on final build (HEAD 9d8dead, defaults, -e embedder): 213/232 = 91.8% (Wilson 87.6-94.7), equal to the baseline 213 and inside the >=212 band; vs the earlier 208 run: 7 questions fixed, 2 lost, McNemar p=0.18. Earlier 208 was measured before the PDF isolated-process fix and the embedder reset; greedy/evidence/notice switches (alloff 40 vs 42/49) and perFile off (42 vs 42) change nothing. Per category: direct 92/96, nearmiss 35/41, reworded 30/35, messy 18/20, farmiss 20/20, reasoning 7/8, yesno 5/6, date 6/6. Report: reports/device-runs/diag_full.jsonl |
 | P7.4 Wi-Fi default for the model download | done (device drill owed) | AI model download now requires an unmetered network unless Settings > Download over mobile data is on (DownloadNetwork). Notification permission was already asked only when a download starts. 910 unit tests, lint 0 errors. P7.3 (user-initiated data-transfer job, API 34) NOT done: needs device drills and a Play declaration decision; patch 03 foreground worker stays. |
 | Quality bands on the final build (HEAD 0236144 code) | all three inside band | locked 213/232 (band >=212); held-out 79/89 = 88.8% (band ~79-81); first set 79/83 = 95.2% (band 78-82). Held-out reasoning 1/4 unchanged from before. Files: reports/device-runs/diag_full.jsonl, final_heldout.jsonl, final_english.jsonl. |
+| R2.0 Commit guard | done | scripts/verify/pre-commit/commit-msg/install-hooks (.sh + .ps1). Pre-commit refuses unless verify passed the 4 gradle tasks on the staged code (fingerprint in .git/verified-tree); commit-msg refuses Co-Authored-By. *.sh pinned to LF in .gitattributes. Real-vault rule (export first, wait for confirmation) documented. |
 
 ## Device steps owed (🔧)
 
