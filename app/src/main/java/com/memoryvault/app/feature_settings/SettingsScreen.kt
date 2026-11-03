@@ -22,6 +22,7 @@ import com.memoryvault.app.core.common.navigation.Route
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.ml.model.AiModelState
+import com.memoryvault.app.core.common.ui.rememberWithNotificationPermission
 import com.memoryvault.app.ml.model.EmbeddingModelState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,6 +37,7 @@ fun SettingsScreen(navController: NavController) {
     val reindex by viewModel.reindexProgress.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRemoveAiDialog by remember { mutableStateOf(false) }
+    val downloadAi = rememberWithNotificationPermission(viewModel::downloadAiModel)
 
     Scaffold(
         topBar = {
@@ -61,7 +63,7 @@ fun SettingsScreen(navController: NavController) {
                 AiAssistantCard(
                     state = aiState,
                     sizeBytes = viewModel.aiModelSizeBytes,
-                    onDownload = viewModel::downloadAiModel,
+                    onDownload = downloadAi,
                     onRemove = { showRemoveAiDialog = true },
                 )
             }

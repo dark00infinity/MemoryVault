@@ -33,6 +33,7 @@ import com.memoryvault.app.core.common.text.Highlighter
 import com.memoryvault.app.core.common.ui.EmptyState
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.ui.memoryTypeIcon
+import com.memoryvault.app.core.common.ui.rememberWithNotificationPermission
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.model.Source
@@ -51,6 +52,7 @@ fun HomeScreen(navController: NavController) {
     val uploadState by uploadViewModel.uiState.collectAsStateWithLifecycle()
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
+    val downloadAi = rememberWithNotificationPermission(viewModel::downloadAiModel)
     
     var showUploadMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -236,7 +238,7 @@ fun HomeScreen(navController: NavController) {
                     AiModelBanner(
                         state = aiState,
                         sizeBytes = viewModel.aiModelSizeBytes,
-                        onDownload = viewModel::downloadAiModel,
+                        onDownload = downloadAi,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }

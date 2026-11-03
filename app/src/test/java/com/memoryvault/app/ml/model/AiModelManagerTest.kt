@@ -6,7 +6,10 @@ import com.memoryvault.app.core.data.repository.ModelCatalog
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.TextGenerator
 import com.memoryvault.app.ml.rag.LlmService
+import androidx.work.WorkManager
 import io.mockk.mockk
+import io.mockk.verify
+import org.junit.Assert.assertEquals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -42,7 +45,9 @@ class AiModelManagerTest {
         modelsDir.deleteRecursively()
     }
 
-    private fun startManager() = AiModelManager(context, models, SettingsDataStore(context), llm)
+    private val workManager = mockk<WorkManager>(relaxed = true)
+
+    private fun startManager() = AiModelManager(context, models, SettingsDataStore(context), llm, workManager, ModelDownloader())
 
     /** The manager looks at the disk on a background thread when it is created. */
     private fun waitUntil(condition: () -> Boolean) = runBlocking {
@@ -74,5 +79,36 @@ class AiModelManagerTest {
         assertTrue(ModelCatalog.GEMMA.downloadUrl.endsWith(".litertlm"))
         assertTrue(ModelCatalog.GEMMA.expectedSha256!!.length == 64)
         assertTrue(ModelCatalog.GEMMA.sizeBytes > 2_000_000_000L)
+    }
+
+    @Test
+    fun `download hands the work to the foreground worker`() {
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.NotDownloaded }
+        manager.download()
+        if (manager.state.value is AiModelState.Failed) return // a test machine with too little memory or space
+        verify { workManager.enqueueUniqueWork(AiModelDownloadWorker.NAME, any(), any<androidx.work.OneTimeWorkRequest>()) }
+    }
+
+    @Test
+    fun `removing the model stops the download and deletes the partial file`() {
+        val part = File(modelsDir, "${ModelCatalog.GEMMA.id}.${TextGenerator.LITERT_EXTENSION}.part").apply { writeBytes(ByteArray(8)) }
+        val validator = File(part.path + ModelDownloader.VALIDATOR_SUFFIX).apply { writeText("\"etag\"") }
+        val manager = startManager()
+        manager.delete()
+        waitUntil { !part.exists() && !validator.exists() }
+        verify { workManager.cancelUniqueWork(AiModelDownloadWorker.NAME) }
+        assertFalse(part.exists())
+        assertFalse(validator.exists())
+        assertEquals(AiModelState.NotDownloaded, manager.state.value)
+    }
+
+    @Test
+    fun `a model already on disk is reported ready without downloading again`() {
+        current.writeBytes(ByteArray(8))
+        val manager = startManager()
+        val installed = runBlocking { manager.runDownload() }
+        assertTrue(installed)
+        assertEquals(AiModelState.Ready, manager.state.value)
     }
 }

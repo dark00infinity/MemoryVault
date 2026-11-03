@@ -25,11 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,6 +64,7 @@ class EmbeddingModelManager @Inject constructor(
     private val finalFile get() = File(modelsDir, EmbeddingModelCatalog.FILE_NAME)
     private val partFile get() = File(modelsDir, EmbeddingModelCatalog.FILE_NAME + ".part")
     private val lock = Mutex()
+    private val downloader = ModelDownloader()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -137,14 +134,17 @@ class EmbeddingModelManager @Inject constructor(
                     return@withLock false
                 }
                 _state.value = EmbeddingModelState.Downloading(initialProgress())
-                fetchToPartFile()
+                downloader.fetch(EmbeddingModelCatalog.DOWNLOAD_URL, partFile, EmbeddingModelCatalog.SIZE_BYTES) { progress ->
+                    _state.value = EmbeddingModelState.Downloading(progress)
+                }
                 val actual = DownloadPolicy.sha256Hex(partFile)
                 if (!actual.equals(EmbeddingModelCatalog.SHA256, ignoreCase = true)) {
-                    partFile.delete()
+                    downloader.discard(partFile)
                     throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
                 }
                 finalFile.delete()
                 if (!partFile.renameTo(finalFile)) throw UserFacingException(UserMessage.MODEL_SAVE_FAILED)
+                downloader.discard(partFile)
                 switchTo(finalFile)
                 _state.value = EmbeddingModelState.Ready
                 true
@@ -174,58 +174,5 @@ class EmbeddingModelManager @Inject constructor(
     private fun initialProgress(): Int {
         val existing = if (partFile.exists()) partFile.length() else 0L
         return ((existing * 100) / EmbeddingModelCatalog.SIZE_BYTES).toInt().coerceIn(0, 99)
-    }
-
-    private fun fetchToPartFile() {
-        var existing = if (partFile.exists()) partFile.length() else 0L
-        val client = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-        val request = Request.Builder()
-            .url(EmbeddingModelCatalog.DOWNLOAD_URL)
-            .apply { if (existing > 0) header("Range", "bytes=$existing-") }
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            val resumed = when (val action = DownloadPolicy.actionFor(response.code, existing, EmbeddingModelCatalog.SIZE_BYTES)) {
-                DownloadPolicy.Action.AlreadyComplete -> return
-                DownloadPolicy.Action.DiscardAndRetry -> {
-                    partFile.delete()
-                    throw UserFacingException(UserMessage.DOWNLOAD_RESTARTED)
-                }
-                is DownloadPolicy.Action.Fail ->
-                    throw UserFacingException(UserMessage.DOWNLOAD_HTTP_ERROR, action.httpCode.toString())
-                DownloadPolicy.Action.Resume -> true
-                DownloadPolicy.Action.StartOver -> false
-            }
-            val body = response.body ?: throw UserFacingException(UserMessage.DOWNLOAD_EMPTY)
-            if (!resumed) existing = 0L
-            val total = existing + body.contentLength()
-
-            FileOutputStream(partFile, resumed).use { output ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = existing
-                    var lastProgress = -1
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) {
-                            val progress = DownloadPolicy.progressPercent(written, total)
-                            if (progress != lastProgress) {
-                                lastProgress = progress
-                                _state.value = EmbeddingModelState.Downloading(progress)
-                            }
-                        }
-                    }
-                    if (body.contentLength() > 0 && written < total) {
-                        throw UserFacingException(UserMessage.DOWNLOAD_INTERRUPTED)
-                    }
-                }
-            }
-        }
     }
 }

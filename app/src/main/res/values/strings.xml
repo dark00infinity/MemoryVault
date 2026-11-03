@@ -167,4 +167,6 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_model_save">Couldn\'t save the model file</string>
     <string name="error_device_memory">This phone doesn\'t have enough memory for the on-device AI. Search still works.</string>
     <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
+    <string name="notification_channel_downloads">Downloads</string>
+    <string name="notification_ai_download_title">Downloading the on-device AI</string>
 </resources>

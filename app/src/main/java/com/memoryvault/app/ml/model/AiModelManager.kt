@@ -1,6 +1,7 @@
 package com.memoryvault.app.ml.model
 
 import android.content.Context
+import androidx.work.WorkManager
 import com.memoryvault.app.core.common.error.UserFacingException
 import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
@@ -13,18 +14,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,19 +35,34 @@ sealed interface AiModelState {
 }
 
 /**
- * Owns the single on-device language model (Gemma 4 E2B): download with resume,
- * integrity check, and removal. Lives at app scope so a download keeps going while
- * the user moves between screens.
+ * Owns the single on-device language model (Gemma 4 E2B): download with resume, integrity check, and removal.
+ *
+ * The download runs as foreground work ([AiModelDownloadWorker]) so it survives the person leaving the app. Only one
+ * download can write the partial file at a time ([fileLock]), and removing the model first stops a running download
+ * and waits for it to let go of the file.
  */
 @Singleton
-class AiModelManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+class AiModelManager internal constructor(
+    private val context: Context,
     private val modelRepository: ModelRepository,
     private val settingsDataStore: SettingsDataStore,
     private val llmService: LlmService,
+    private val workManager: WorkManager,
+    private val downloader: ModelDownloader,
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        modelRepository: ModelRepository,
+        settingsDataStore: SettingsDataStore,
+        llmService: LlmService,
+        workManager: WorkManager,
+    ) : this(context, modelRepository, settingsDataStore, llmService, workManager, ModelDownloader())
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var downloadJob: Job? = null
+
+    /** Held by whoever writes or removes the model files. */
+    private val fileLock = Mutex()
 
     private val model = ModelCatalog.GEMMA
     private val modelsDir get() = File(context.filesDir, "models").apply { mkdirs() }
@@ -67,7 +81,10 @@ class AiModelManager @Inject constructor(
                 registerExistingFile()
                 removeLegacyModels()
             }
-            _state.value = if (present) AiModelState.Ready else AiModelState.NotDownloaded
+            // A download that is running already reports its own progress.
+            if (_state.value !is AiModelState.Downloading) {
+                _state.value = if (present) AiModelState.Ready else AiModelState.NotDownloaded
+            }
         }
     }
 
@@ -97,43 +114,74 @@ class AiModelManager @Inject constructor(
         settingsDataStore.setActiveModel(model.id)
     }
 
+    /** Checks that the download can start, then hands it to [AiModelDownloadWorker]. */
     fun download() {
-        if (downloadJob?.isActive == true || _state.value is AiModelState.Ready) return
-        DeviceSupport.errorFor(DeviceSupport.evaluate(context))?.let {
-            _state.value = AiModelState.Failed(it)
+        if (_state.value is AiModelState.Downloading || _state.value is AiModelState.Ready) return
+        preflightError()?.let {
+            _state.value = it
             return
         }
+        _state.value = AiModelState.Downloading(initialProgress())
+        AiModelDownloadWorker.enqueue(workManager)
+    }
+
+    /** Why a download cannot start on this phone now, or null. */
+    private fun preflightError(): AiModelState.Failed? {
+        DeviceSupport.errorFor(DeviceSupport.evaluate(context))?.let { return AiModelState.Failed(it) }
         val existing = if (partFile.exists()) partFile.length() else 0L
         if (!DownloadPolicy.hasEnoughSpace(modelsDir.usableSpace, existing, model.sizeBytes)) {
             val needed = model.sizeBytes - existing + DownloadPolicy.SPACE_MARGIN_BYTES
-            _state.value = AiModelState.Failed(UserMessage.DOWNLOAD_NO_SPACE, DownloadPolicy.gbLabel(needed))
-            return
+            return AiModelState.Failed(UserMessage.DOWNLOAD_NO_SPACE, DownloadPolicy.gbLabel(needed))
         }
-        downloadJob = scope.launch {
-            _state.value = AiModelState.Downloading(initialProgress())
-            try {
-                fetchToPartFile()
-                verifyAndInstall()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.value = when (e) {
-                    is UserFacingException -> AiModelState.Failed(e.kind, e.detail)
-                    else -> AiModelState.Failed(UserMessage.DOWNLOAD_FAILED)
-                }
+        return null
+    }
+
+    /**
+     * Downloads, verifies and installs the model; true when it is in place. Called by [AiModelDownloadWorker], and
+     * cancelled with it. [onProgress] receives 0 to 99.
+     */
+    suspend fun runDownload(onProgress: (Int) -> Unit = {}): Boolean = fileLock.withLock {
+        if (finalFile.exists() && finalFile.length() > 0) {
+            _state.value = AiModelState.Ready
+            return@withLock true
+        }
+        preflightError()?.let {
+            _state.value = it
+            return@withLock false
+        }
+        _state.value = AiModelState.Downloading(initialProgress())
+        try {
+            downloader.fetch(model.downloadUrl, partFile, model.sizeBytes) { progress ->
+                _state.value = AiModelState.Downloading(progress)
+                onProgress(progress)
             }
+            verifyAndInstall()
+            true
+        } catch (e: CancellationException) {
+            // Stopped on purpose (removed, or the system ended the work); the partial file stays for a later resume.
+            if (_state.value is AiModelState.Downloading) _state.value = AiModelState.NotDownloaded
+            throw e
+        } catch (e: Exception) {
+            _state.value = when (e) {
+                is UserFacingException -> AiModelState.Failed(e.kind, e.detail)
+                else -> AiModelState.Failed(UserMessage.DOWNLOAD_FAILED)
+            }
+            false
         }
     }
 
+    /** Stops any download, waits until it has let go of the files, then removes the model. */
     fun delete() {
-        downloadJob?.cancel()
+        AiModelDownloadWorker.cancel(workManager)
         scope.launch {
-            llmService.unloadModel()
-            finalFile.delete()
-            partFile.delete()
-            modelRepository.updateModel(model.copy(status = ModelStatus.AVAILABLE, localPath = "", downloadProgress = 0))
-            settingsDataStore.setActiveModel(null)
-            _state.value = AiModelState.NotDownloaded
+            fileLock.withLock {
+                llmService.unloadModel()
+                finalFile.delete()
+                downloader.discard(partFile)
+                modelRepository.updateModel(model.copy(status = ModelStatus.AVAILABLE, localPath = "", downloadProgress = 0))
+                settingsDataStore.setActiveModel(null)
+                _state.value = AiModelState.NotDownloaded
+            }
         }
     }
 
@@ -142,71 +190,19 @@ class AiModelManager @Inject constructor(
         return ((existing * 100) / model.sizeBytes).toInt().coerceIn(0, 99)
     }
 
-    private fun fetchToPartFile() {
-        var existing = if (partFile.exists()) partFile.length() else 0L
-        val client = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-
-        val request = Request.Builder()
-            .url(model.downloadUrl)
-            .apply { if (existing > 0) header("Range", "bytes=$existing-") }
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            val resumed = when (val action = DownloadPolicy.actionFor(response.code, existing, model.sizeBytes)) {
-                DownloadPolicy.Action.AlreadyComplete -> return // fully downloaded earlier; just verify
-                DownloadPolicy.Action.DiscardAndRetry -> {
-                    partFile.delete()
-                    throw UserFacingException(UserMessage.DOWNLOAD_RESTARTED)
-                }
-                is DownloadPolicy.Action.Fail ->
-                    throw UserFacingException(UserMessage.DOWNLOAD_HTTP_ERROR, action.httpCode.toString())
-                DownloadPolicy.Action.Resume -> true
-                DownloadPolicy.Action.StartOver -> false
-            }
-            val body = response.body ?: throw UserFacingException(UserMessage.DOWNLOAD_EMPTY)
-            if (!resumed) existing = 0L
-            val total = existing + body.contentLength()
-
-            FileOutputStream(partFile, resumed).use { output ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = existing
-                    var lastProgress = -1
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) {
-                            val progress = DownloadPolicy.progressPercent(written, total)
-                            if (progress != lastProgress) {
-                                lastProgress = progress
-                                _state.value = AiModelState.Downloading(progress)
-                            }
-                        }
-                    }
-                    if (body.contentLength() > 0 && written < total) {
-                        throw UserFacingException(UserMessage.DOWNLOAD_INTERRUPTED)
-                    }
-                }
-            }
-        }
-    }
-
+    /** Caller holds [fileLock]. */
     private suspend fun verifyAndInstall() {
         val expected = model.expectedSha256
         if (expected != null) {
-            val actual = DownloadPolicy.sha256Hex(partFile)
+            val actual = withContext(Dispatchers.IO) { DownloadPolicy.sha256Hex(partFile) }
             if (!actual.equals(expected, ignoreCase = true)) {
-                partFile.delete()
+                downloader.discard(partFile)
                 throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
             }
         }
         finalFile.delete()
         if (!partFile.renameTo(finalFile)) throw UserFacingException(UserMessage.MODEL_SAVE_FAILED)
+        downloader.discard(partFile)
 
         modelRepository.updateModel(
             model.copy(status = ModelStatus.DOWNLOADED, localPath = finalFile.absolutePath, downloadProgress = 100),
