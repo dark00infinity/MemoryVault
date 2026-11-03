@@ -13,6 +13,7 @@ import com.memoryvault.app.core.data.room.DatabaseKey
 import com.memoryvault.app.core.data.room.DatabaseSafety
 import com.memoryvault.app.core.data.room.CorruptFiles
 import com.memoryvault.app.core.data.room.EncryptedOpenHelperFactory
+import com.memoryvault.app.core.data.room.KeyUnavailableException
 import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import com.memoryvault.app.core.data.room.KeepCorruptFilesFactory
 
@@ -179,7 +180,7 @@ object DatabaseModule {
     private fun openHelperFactory(context: Context): SupportSQLiteOpenHelper.Factory {
         if (onTestJvm) return KeepCorruptFilesFactory(context)
         DatabaseEncryption.load()
-        return EncryptedOpenHelperFactory(context, DatabaseKey.forApp(context).passphrase())
+        return EncryptedOpenHelperFactory(context, DatabaseKey.appPassphrase(context))
     }
 
     // v11 -> v12: the dates written in each chunk's text, so "which bills are due this week" can find them. The table
@@ -213,7 +214,15 @@ object DatabaseModule {
         val upgradedFrom = if (onTestJvm) {
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
         } else {
-            val passphrase = DatabaseKey.forApp(context).passphrase()
+            val passphrase = try {
+                DatabaseKey.appPassphrase(context)
+            } catch (e: KeyUnavailableException) {
+                // The Keystore did not answer. The key and the database are left exactly as they are; the app runs on a
+                // temporary database for now and the next start tries again.
+                Log.e("DatabaseModule", "The database key could not be read", e)
+                DatabaseSafety.recordFailure(context, "Your saved items could not be opened this time because the phone's key store did not respond. Nothing was changed. Close and reopen the app to try again.")
+                return temporary(context)
+            }
             // A database from a build before encryption is converted first; if that fails it stays as it
             // was and the failure is shown, the same as a failed upgrade.
             try {
@@ -250,6 +259,20 @@ object DatabaseModule {
             build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME).also { it.openHelper.writableDatabase }
         }
     }
+
+    /**
+     * An empty database in memory, for a start on which the real one cannot be opened at all (its key could not be read).
+     * Nothing written to it is kept, and nothing on disk is touched.
+     */
+    internal fun temporary(context: Context): MemoryVaultDatabase =
+        Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java)
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    super.onCreate(db)
+                    db.execSQL(SOURCE_URI_TRIGGER_SQL)
+                }
+            })
+            .build()
 
     @Provides
     fun provideMemoryDao(db: MemoryVaultDatabase): MemoryDao = db.memoryDao()

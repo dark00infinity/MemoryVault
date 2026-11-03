@@ -28,7 +28,7 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 |---|---|---|
 | P0.1 Branch, WIP commit, wrapper | done | `d1c3b13` WIP commit (RecencyOrder, ScreenshotTest, no-model passage fallback, guide, reports, research notes, review docs); `7139b3d` wrapper 9.4.1 + CI uses `./gradlew`. `gradlew` is committed as executable; `.gitattributes` keeps `gradlew` on LF. |
 | P0.2 Patch 01 | done | Applied cleanly (`git apply --check` passed). 680 unit tests (670 + 10 `AnswerEvidenceTest`), 0 failures; lint 0 errors / 66 warnings; both assemble tasks pass. All `AnswerRequest` call sites already pass `evidence` (main, `QualityHarness`); `EnglishQualityTest` and `ListingAnswerTest` use the default. `RetrievalPipeline` builds the evidence from the recency-ordered chunks. |
-| P0.3 Patch 02 | not started | |
+| P0.3 Patch 02 | done | Applied cleanly. 685 unit tests (680 + 5 `DatabaseKeyTest`), 0 failures; lint 0 errors / 67 warnings (one more `UseKtx` warning: `DatabaseKey` uses `commit()` on purpose, like `DatabaseSafety` already does); assemble tasks pass. When the Keystore does not answer, `DatabaseModule` runs on an in-memory database and leaves the key and files alone. |
 | P0.4 Patch 03 | not started | |
 | P0.5 Patch 04 | not started | |
 | P0.6 Patch 05 | not started | |
