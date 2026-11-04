@@ -147,6 +147,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
             when (args.getString("speculative")) { "on" -> true; "off" -> false; else -> null }
                 .let { com.memoryvault.app.ml.llm.LiteRtGenerator.speculativeDecoding = it }
             com.memoryvault.app.ml.llm.LiteRtGenerator.benchmark = args.getString("bench") == "on"
+            // -e backend cpu: LiteRT-LM on the CPU only (the path a phone without a usable GPU takes).
+            com.memoryvault.app.ml.llm.LiteRtGenerator.forceCpu = args.getString("backend") == "cpu"
         }
         // -e levels on: labels answers found / possibly right (task P5.2), to measure what the slot check catches.
         llm.answerLevels = InstrumentationRegistry.getArguments().getString("levels") == "on"

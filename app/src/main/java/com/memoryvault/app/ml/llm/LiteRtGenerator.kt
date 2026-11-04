@@ -60,7 +60,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         if (prefs.getBoolean(KEY_GPU_CRASHED, false)) {
             prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_CRASHED_VERSION, version).commit()
         }
-        val tryGpu = GpuRetry.shouldTry(
+        val tryGpu = !forceCpu && GpuRetry.shouldTry(
             crashedOnVersion = prefs.getInt(KEY_GPU_CRASHED_VERSION, GpuRetry.NONE),
             failedAt = prefs.getLong(KEY_GPU_FAILED_AT, 0L),
             failedOnVersion = prefs.getInt(KEY_GPU_FAILED_VERSION, GpuRetry.NONE),
@@ -209,6 +209,9 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
         /** Logs time to first token and tokens per second after every reply (tag LiteRtBench). */
         @Volatile var benchmark: Boolean = false
+
+        /** Skips the GPU and runs on the CPU (harness -e backend cpu), to measure the CPU path before llama.cpp goes (task P9.4). */
+        @Volatile var forceCpu: Boolean = false
     }
 
     private fun logBenchmark(chat: com.google.ai.edge.litertlm.Conversation) {
