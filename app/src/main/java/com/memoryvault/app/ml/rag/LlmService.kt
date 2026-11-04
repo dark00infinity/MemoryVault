@@ -541,9 +541,12 @@ class LlmService @Inject constructor(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Generation failed", e)
-            runCatching { generator.unload() }
-            active = null
-            isLoaded = false
+            // A prompt over the context window says nothing about the model: keep it loaded for the next question.
+            if (e.message?.contains("too long", ignoreCase = true) != true) {
+                runCatching { generator.unload() }
+                active = null
+                isLoaded = false
+            }
             emit("\n" + context.getString(R.string.error_answer_failed))
         } finally {
             touch()

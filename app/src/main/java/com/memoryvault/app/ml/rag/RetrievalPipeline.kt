@@ -267,8 +267,28 @@ class RetrievalPipeline @Inject constructor(
             several = several && chunks.size >= 2,
             itemNames = memories.associate { it.id to it.filename },
             datesChecked = contentChunks.isNotEmpty(),
-            pointers = if (useValuePointers && ordered.isNotEmpty()) promptBuilder.buildPointerPrompt(question, ordered, memories, candidateExtractor, dateNote, now) else null,
+            pointers = if (useValuePointers && ordered.isNotEmpty()) pointerPrompt(question, ordered, memories, dateNote, now) else null,
         )
+    }
+
+    /**
+     * The value-pointer prompt, with chunks dropped from the end while it would not fit the model's context: the tags make a
+     * digit-heavy text much longer in tokens (a statement went from fitting to 4,231 tokens of 4,096 on the S24).
+     */
+    private fun pointerPrompt(
+        question: String,
+        chunks: List<com.memoryvault.app.core.domain.model.Chunk>,
+        memories: List<com.memoryvault.app.core.domain.model.MemoryItem>,
+        dateNote: String?,
+        now: Long,
+    ): com.memoryvault.app.core.domain.model.PointerPrompt? {
+        var kept = chunks
+        while (true) {
+            val built = promptBuilder.buildPointerPrompt(question, kept, memories, candidateExtractor, dateNote, now)
+            if (PointerReply.estimatedTokens(built.prompt) <= POINTER_PROMPT_TOKENS) return built
+            if (kept.size == 1) return null
+            kept = kept.dropLast(1)
+        }
     }
 
     private enum class Reach { PAST, PRESENT, FUTURE }
@@ -308,6 +328,9 @@ class RetrievalPipeline @Inject constructor(
         const val DENSE_CANDIDATES = 20
         // Three chunks scored better than five on the PC (+7 of 386) but worse on the phone (-5 of 386), so five stay.
         const val FINAL_TOP_N = 5
+
+        /** The largest value-pointer prompt, in estimated tokens: the model's 4,096 less the reply (200) and a margin. */
+        const val POINTER_PROMPT_TOKENS = 3_600
         const val FINAL_TOP_N_WITH_DATE = 5
         const val DATE_MEMORIES = 10
         const val CONTENT_DATED_CHUNKS = 12

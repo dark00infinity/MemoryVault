@@ -39,6 +39,18 @@ class PointerReplyTest {
     }
 
     @Test
+    fun `a currency written before the slot is not written twice`() {
+        val reply = PointerReply.parse("""{"found":true,"text":"The total is Rs {1}, due {2}.","value_ids":[1,2]}""", values.keys)!!
+        assertEquals("The total is Rs 1,184.00, due 20 Sep 2026.", PointerReply.fill(reply, values))
+    }
+
+    @Test
+    fun `digits count as one token each in the estimate`() {
+        assertEquals(10 + 0, PointerReply.estimatedTokens("1234567890"))
+        assertEquals(3, PointerReply.estimatedTokens("abcdefghi"))
+    }
+
+    @Test
     fun `a reply that names a value that does not exist is refused`() {
         assertNull(PointerReply.parse("""{"found":true,"text":"x {9}","value_ids":[9]}""", values.keys))
         val reply = PointerReply.parse("""{"found":true,"text":"x {9}","value_ids":[1]}""", values.keys)!!
