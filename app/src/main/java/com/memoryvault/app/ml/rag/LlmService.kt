@@ -159,6 +159,13 @@ class LlmService @Inject constructor(
     var verifyEvidenceOnly: Boolean = true
 
     /**
+     * Whether a number the model garbled while copying is repaired to the value of the saved text it was meant to be
+     * (ValueSnapper) before the answer is checked. Off until it has been measured (harness: -e snap on).
+     */
+    @Volatile
+    var snapValues: Boolean = false
+
+    /**
      * Whether an answer is labelled "found" or "possibly, please check" (see [SlotCheck]). Off until a quality run shows that
      * it catches wrong answers without turning right ones into "check"; on only to measure it (`-e levels on`).
      */
@@ -297,10 +304,20 @@ class LlmService @Inject constructor(
                 else -> {
                     // Checked against the saved text only: the instructions' worked examples and today's date are not evidence.
                     val evidence = if (verifyEvidenceOnly) request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) } else request.prompt
-                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), evidence)
+                    var shownText = answer.toString()
+                    var unsupported = AnswerVerifier.unsupportedValues(shownText, evidence)
+                    if (unsupported.isNotEmpty() && snapValues) {
+                        // A number the model garbled while copying (see ValueSnapper): used only if the repaired answer passes the same check.
+                        val repaired = ValueSnapper.snap(shownText, evidence)
+                        if (repaired.replacements.isNotEmpty() && AnswerVerifier.unsupportedValues(repaired.text, evidence).isEmpty()) {
+                            streamTrace?.invoke("snapped", repaired.replacements.joinToString { "${it.first} -> ${it.second}" })
+                            shownText = repaired.text
+                            unsupported = emptyList()
+                        }
+                    }
                     streamTrace?.invoke("verifier", if (unsupported.isEmpty()) "accepted" else "rejected, values not in the evidence: $unsupported")
                     if (unsupported.isEmpty()) {
-                        typed(answer.toString(), sanitizer)
+                        typed(shownText, sanitizer)
                     } else {
                         // A value the saved text does not contain: do not show the answer, show what the text says.
                         Log.w(TAG, "Answer rejected, values not in the context: $unsupported")

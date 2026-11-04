@@ -145,6 +145,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.answerLevels = InstrumentationRegistry.getArguments().getString("levels") == "on"
         llm.greedyJudgements = InstrumentationRegistry.getArguments().getString("greedy") != "off"
         llm.verifyEvidenceOnly = InstrumentationRegistry.getArguments().getString("evidence") != "prompt"
+        // -e snap on: a garbled number is repaired to the value of the saved text before the answer is checked (ValueSnapper).
+        llm.snapValues = InstrumentationRegistry.getArguments().getString("snap") == "on"
         // -e trace on: every stage of the answer text goes to the log (tag STREAM), to find where letters are lost.
         if (InstrumentationRegistry.getArguments().getString("trace") == "on") {
             llm.streamTrace = { stage, text -> android.util.Log.i("STREAM", "$stage|" + text.replace("\n", "\\n")) }
