@@ -27,6 +27,8 @@ data class AnswerRequest(
      * (see AnswerVerifier.evidenceIn), so values from the instructions never count as support.
      */
     val evidence: String = "",
+    /** When set, the answer is written through value pointers (see LlmService.pointerAnswer); null in the app by default. */
+    val pointers: com.memoryvault.app.core.domain.model.PointerPrompt? = null,
 )
 
 /**

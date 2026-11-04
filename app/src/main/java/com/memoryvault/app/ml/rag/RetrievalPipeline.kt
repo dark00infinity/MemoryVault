@@ -77,6 +77,15 @@ class RetrievalPipeline @Inject constructor(
     @Volatile
     var useCorrectedDense: Boolean = true
 
+    /**
+     * Builds the value-pointer prompt as well (RetrievalResult.pointers). Off in the app; switched on by the quality tests
+     * (-e pointers on) to measure answers written through value pointers.
+     */
+    @Volatile
+    var useValuePointers: Boolean = false
+
+    private val candidateExtractor by lazy { com.memoryvault.app.ml.facts.CandidateExtractor(dateResolver) }
+
     /** Receives what each search channel and the fusion did for a question (the fusion diagnostic of the quality tests); null in the app. */
     @Volatile
     var fusionTrace: ((FusionTrace) -> Unit)? = null
@@ -258,6 +267,7 @@ class RetrievalPipeline @Inject constructor(
             several = several && chunks.size >= 2,
             itemNames = memories.associate { it.id to it.filename },
             datesChecked = contentChunks.isNotEmpty(),
+            pointers = if (useValuePointers && ordered.isNotEmpty()) promptBuilder.buildPointerPrompt(question, ordered, memories, candidateExtractor, dateNote, now) else null,
         )
     }
 

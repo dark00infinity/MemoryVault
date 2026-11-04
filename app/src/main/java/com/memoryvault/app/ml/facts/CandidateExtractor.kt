@@ -3,7 +3,7 @@ package com.memoryvault.app.ml.facts
 import com.memoryvault.app.core.common.date.DateResolver
 import java.util.Currency
 
-enum class CandidateKind { AMOUNT, DATE, IDENTIFIER, PHONE, EMAIL }
+enum class CandidateKind { AMOUNT, DATE, IDENTIFIER, PHONE, EMAIL, QUANTITY }
 
 /**
  * A value found in an item's text by code, with where it is. [normalized] is the date's local midnight in milliseconds
@@ -21,7 +21,8 @@ data class Candidate(
 
 /**
  * Finds the values in a text that could be facts (task P11.1): amounts with a currency sign or code, dates, e-mail
- * addresses, phone numbers and identifiers (a word that contains digits, such as "HL-884210"). Every candidate is a
+ * addresses, phone numbers, quantities (a number with a unit: "38.90 GB", "412 kWh", "30 days") and identifiers (a word that
+ * contains digits, such as "HL-884210"). Every candidate is a
  * stretch of the original text, so a value shown later is always copied from the text. Where two kinds overlap, the first of
  * e-mail, date, amount, phone, identifier wins. Candidates are numbered from 1 in the order they appear.
  */
@@ -42,6 +43,7 @@ class CandidateExtractor(private val dates: DateResolver?) {
             if (d.end > d.start) add(CandidateKind.DATE, d.start until d.end, d.dayStartMillis)
         }
         for (m in AMOUNT.findAll(text)) add(CandidateKind.AMOUNT, m.range, minorUnits(m.groupValues[1]))
+        for (m in QUANTITY.findAll(text)) add(CandidateKind.QUANTITY, m.range)
         for (m in PHONE.findAll(text)) if (m.value.count { it.isDigit() } in 10..13) add(CandidateKind.PHONE, m.range)
         for (m in WORD.findAll(text)) {
             val word = m.value.trim { !it.isLetterOrDigit() }
@@ -76,6 +78,9 @@ class CandidateExtractor(private val dates: DateResolver?) {
         // A currency sign or one of the world's currency codes (from the platform) in front of the number.
         private val CURRENCY_CODES: String = Currency.getAvailableCurrencies().map { it.currencyCode }.sorted().joinToString("|")
         private val AMOUNT = Regex("""(?:Rs\.?|₹|₨|[$€£¥]|\b(?:$CURRENCY_CODES)\b)\s?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
+
+        // A number with a unit after it. Percentages, data, energy, distance, weight, time and counts the bills of a phone or a power company use.
+        private val QUANTITY = Regex("""(?<![\p{L}\p{N}])\d{1,3}(?:,\d{2,3})*(?:\.\d+)?\s?(?:%|(?:GB|MB|KB|TB|kWh|kW|KVA|kVA|units?|km|kg|mg|ml|min(?:ute)?s?|hours?|hrs?|days?|months?|years?|calls?|SMS|messages?|items?|pcs)(?![\p{L}\p{N}]))""", RegexOption.IGNORE_CASE)
 
         private val PHONE = Regex("""(?<![\d,.])\+?\d[\d\s\-]{8,16}\d(?![\d,])""")
         private val WORD = Regex("""[\p{L}\p{N}][\p{L}\p{N}\-_/]*[\p{L}\p{N}]|[\p{N}]""")

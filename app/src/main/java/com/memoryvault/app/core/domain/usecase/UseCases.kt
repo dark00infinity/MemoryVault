@@ -40,7 +40,7 @@ class AskQuestionUseCase @Inject constructor(
             retrievalPipeline.buildPrompt(question, emptyList(), emptyList())
         }
         val response = StringBuilder()
-        llmService.generateStream(AnswerRequest(fullPrompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence)).collect { token ->
+        llmService.generateStream(AnswerRequest(fullPrompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence, retrievalResult.pointers)).collect { token ->
             response.append(token)
             emit(AskEvent.Token(token))
         }

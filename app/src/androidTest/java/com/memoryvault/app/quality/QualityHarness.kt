@@ -179,6 +179,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // -e correctedDense off drops the second semantic search on the spell-corrected question (both for the near-miss ablation).
         pipeline.useExpansion = InstrumentationRegistry.getArguments().getString("expansion") != "off"
         pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
+        // -e pointers on: answers are written through value pointers (the model names values by tag number, the app writes them from the saved text).
+        pipeline.useValuePointers = InstrumentationRegistry.getArguments().getString("pointers") == "on"
         // -e perFile off | N: how many chunks of one file may reach the answer (default 2, task P6.2).
         InstrumentationRegistry.getArguments().getString("perFile")?.let { pipeline.perFileLimit = it.toIntOrNull() }
         return this
@@ -226,7 +228,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence)
+        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence, retrieval.pointers)
         // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
         // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
         val mode = InstrumentationRegistry.getArguments().getString("mode")

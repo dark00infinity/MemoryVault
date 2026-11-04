@@ -126,7 +126,7 @@ class SearchViewModel @Inject constructor(
                     answerSources = retrievalResult.sources,
                     highlightWords = retrievalResult.highlightWords,
                 )
-                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence)).collect { token ->
+                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence, retrievalResult.pointers)).collect { token ->
                     _uiState.value = _uiState.value.copy(
                         quickAnswer = _uiState.value.quickAnswer + token,
                     )
