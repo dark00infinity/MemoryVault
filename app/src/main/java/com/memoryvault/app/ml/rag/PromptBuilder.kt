@@ -188,7 +188,7 @@ class PromptBuilder @Inject constructor(
     private companion object {
         val POINTER_INSTRUCTIONS = """
             Answer the question using ONLY the context below.
-            Every amount, date, number and reference in the context is followed by a tag such as [#12]. Never write a value yourself: where a value belongs in your answer, write its tag number in braces, for example {12}.
+            Every amount, date, number and reference in the context is followed by a tag such as [#12]. You cannot write digits: where a value belongs in your answer, write its tag number in braces, for example {12}. Leave out a year or a date the question does not ask for.
             Reply with JSON only, in exactly this form: {"found":true,"text":"<one sentence to the user, speaking as you, with the values as {number}>","value_ids":[<the numbers used>]}
             Several sources may give different values for the same thing (a bill saved every month): use the one saved most recently. A due date that is already in the past means overdue.
             If the context does not mention what is asked, reply exactly {"found":false,"text":"","value_ids":[]}. A related item is not an answer: if the question asks about one thing and the context only has another (a different person, a different kind of document, a different detail), reply with found false.

@@ -11,8 +11,13 @@ import org.json.JSONObject
 class PointerReply(val found: Boolean, val text: String, val ids: List<Int>) {
 
     companion object {
-        /** The format as a pattern for constrained decoding: found, a text without quotes or line breaks, and up to eight numbers. */
-        const val PATTERN = """\{"found":(true|false),"text":"[^"\\\n]*","value_ids":\[([0-9]{1,3}(,[0-9]{1,3}){0,7})?\]\}"""
+        /**
+         * The format as a pattern for constrained decoding: found, a text, and up to eight numbers. The text cannot hold a digit,
+         * a bracket or a brace except as a slot ("{12}"), so the model cannot type a value at all: every number in the answer
+         * comes from the saved text. (A first version allowed digits in the text; the model then still wrote garbled values
+         * there, "August 202026", "Rs 844,25030", and lost 6 answers net on the long-document set.)
+         */
+        const val PATTERN = """\{"found":(true|false),"text":"([^"\\\n0-9{}\[\]]|\{[0-9]{1,3}\})*","value_ids":\[([0-9]{1,3}(,[0-9]{1,3}){0,7})?\]\}"""
 
         private val SLOT = Regex("""\{(\d{1,3})\}""")
 
