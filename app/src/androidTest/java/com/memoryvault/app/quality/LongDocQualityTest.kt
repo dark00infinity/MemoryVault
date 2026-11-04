@@ -217,6 +217,78 @@ class LongDocQualityTest {
         assertTrue("no question was measured", denseHits.isNotEmpty() || fusedHits.isNotEmpty())
     }
 
+    /**
+     * Step R2.9b: for every verifiable answerable question (the PAST_CUT ones first in the report), where the chunk that holds
+     * the answer ranks in each search channel, in the fused order and in the prompt, and what stood in front of it. Changes
+     * nothing in the app; the pipeline only reports (RetrievalPipeline.fusionTrace). -e cut PAST_CUT limits it to one cut.
+     * Written to quality_longdoc_fusion.txt (readable) and quality_longdoc_fusion.jsonl (one object per question).
+     */
+    @Test
+    fun fusionDiagnostic() = runBlocking {
+        val only = args.getString("cut")
+        var trace: com.memoryvault.app.ml.rag.FusionTrace? = null
+        harness.pipeline.fusionTrace = { trace = it }
+        val json = StringBuilder()
+        val order = listOf("dense", "correctedDense", "keyword", "expansionKeyword", "expansionDense", "dateSaved", "dateContent")
+        val names = HashMap<String, String>()
+        suspend fun name(id: String): String = names.getOrPut(id) {
+            val c = harness.db.chunkDao().getChunksByIds(listOf(id)).firstOrNull()
+            if (c == null) id else "${c.fileId.substringBeforeLast('.')}#${c.chunkIndex}"
+        }
+        val rows = tagged.filter { it.q.kind == QKind.ANSWERABLE && (only == null || it.located.cut?.name == only) }
+            .sortedBy { if (it.located.cut == Cut.PAST_CUT) 0 else 1 }
+        for (t in rows) {
+            val q = t.q
+            val pattern = LongDocTags.pattern(q.anchor)
+            val right = harness.db.chunkDao().getChunksForFile(q.doc.doc.name).filter { pattern.containsMatchIn(it.text) }
+            if (right.isEmpty()) continue
+            harness.pipeline.retrieve(q.question)
+            val tr = trace ?: continue
+            // The right chunk that did best in the fused order (an overlap can put the answer in two chunks).
+            val rightIds = right.map { it.id }
+            val best = rightIds.minByOrNull { tr.fused.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } }!!
+            fun rank(list: List<String>) = list.indexOf(best).let { if (it < 0) null else it + 1 }
+            val fusedRank = rank(tr.fused)
+            val inPrompt = best in tr.selected
+            val reason = tr.skipped[best] ?: if (fusedRank == null) "in no channel's list" else if (inPrompt) "" else "not reached"
+            // What is in the prompt instead: each chosen chunk with the channels that ranked it in their top ten.
+            val promptLines = tr.selected.map { id ->
+                val where = order.mapNotNull { ch -> tr.channels[ch]?.indexOf(id)?.takeIf { it in 0..9 }?.let { "$ch ${it + 1}" } }
+                "${name(id)} (fused ${tr.fused.indexOf(id) + 1}; ${if (where.isEmpty()) "no channel's top ten" else where.joinToString(", ")})"
+            }
+            val rightName = name(best)
+            val ahead = tr.fused.take(fusedRank?.minus(1) ?: 5).map { id -> name(id) }
+            // The class of what pushed it out: the same item, another item of the same type, another type.
+            val lookAlike = tr.selected.filter { id ->
+                val file = name(id).substringBefore('#')
+                id !in rightIds && file != q.doc.doc.name.substringBeforeLast('.') &&
+                    LongDocs.docs.firstOrNull { d -> d.doc.name.substringBeforeLast('.') == file }?.type == q.doc.type
+            }
+            val lookAlikeNames = lookAlike.map { name(it) }
+            say("")
+            say("${t.located.cut} ${t.located.position} [${q.doc.type}] ${q.question}")
+            say("  right chunk $rightName; ranks " + order.joinToString(", ") { ch -> "$ch=${tr.channels[ch]?.let { rank(it) }?.toString() ?: "-"}" } +
+                "; fused=${fusedRank ?: "-"}; ${if (inPrompt) "IN PROMPT" else "OUT of prompt: $reason"}")
+            say("  prompt holds: " + promptLines.joinToString(" | "))
+            if (!inPrompt) say("  look-alike items in the prompt: ${lookAlike.size} (${lookAlikeNames.joinToString()})")
+            json.appendLine(
+                org.json.JSONObject()
+                    .put("question", q.question).put("cut", t.located.cut?.name).put("position", t.located.position.name).put("docType", q.doc.type.name)
+                    .put("rightChunk", rightName)
+                    .put("ranks", org.json.JSONObject(order.associateWith { ch -> tr.channels[ch]?.let { rank(it) } ?: JSONObjectNull }))
+                    .put("fused", fusedRank ?: JSONObjectNull).put("inPrompt", inPrompt).put("reason", reason)
+                    .put("lookAlikeInPrompt", lookAlike.size).put("ahead", org.json.JSONArray(ahead))
+                    .put("prompt", org.json.JSONArray(promptLines))
+                    .toString(),
+            )
+        }
+        saveReport("quality_longdoc_fusion.txt")
+        runCatching { File(context.filesDir, "quality_longdoc_fusion.jsonl").writeText(json.toString()) }
+        assertTrue("no question was measured", json.isNotEmpty())
+    }
+
+    private val JSONObjectNull: Any get() = org.json.JSONObject.NULL
+
     private fun summarise(title: String, hits: List<Pair<Tagged, Boolean>>) {
         say("")
         say(title)

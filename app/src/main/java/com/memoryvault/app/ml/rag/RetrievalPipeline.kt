@@ -77,6 +77,10 @@ class RetrievalPipeline @Inject constructor(
     @Volatile
     var useCorrectedDense: Boolean = true
 
+    /** Receives what each search channel and the fusion did for a question (the fusion diagnostic of the quality tests); null in the app. */
+    @Volatile
+    var fusionTrace: ((FusionTrace) -> Unit)? = null
+
     suspend fun retrieve(asked: String): RetrievalResult = withContext(Dispatchers.Default) {
         val question = QueryNormalizer.normalize(asked)
         val now = System.currentTimeMillis()
@@ -138,17 +142,18 @@ class RetrievalPipeline @Inject constructor(
         // Everything the date points at, whichever way it points.
         val dateFocus = inRangeChunks + contentChunks
 
+        val channels = linkedMapOf(
+            "dense" to dense.map { it.chunkId },
+            "correctedDense" to correctedDense.map { it.chunkId },
+            "keyword" to keywordHits.map { it.id },
+            "expansionKeyword" to expandedKeyword.map { it.id },
+            "expansionDense" to expandedDense.map { it.chunkId },
+            // Lets items from the mentioned day surface even when nothing else matched them.
+            "dateSaved" to inRangeChunks.keys.toList(),
+            "dateContent" to contentIds,
+        )
         val fused = RankFusion.fuse(
-            rankings = listOfNotNull(
-                dense.map { it.chunkId },
-                correctedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
-                keywordHits.map { it.id },
-                expandedKeyword.map { it.id }.takeIf { it.isNotEmpty() },
-                expandedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
-                // Lets items from the mentioned day surface even when nothing else matched them.
-                inRangeChunks.keys.toList().takeIf { it.isNotEmpty() },
-                contentIds.takeIf { it.isNotEmpty() },
-            ),
+            rankings = channels.values.filter { it.isNotEmpty() },
             boostedIds = dateFocus.keys,
         )
 
@@ -176,6 +181,7 @@ class RetrievalPipeline @Inject constructor(
         val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 4
         val others = chunkDao.getChunksByIds(rankedIds.take(loadCount).filter { it !in dateFocus })
             .associate { it.id to it.toDomain() }
+        val skips = if (fusionTrace != null) LinkedHashMap<String, String>() else null
         val selected = ContextSelector.select(
             rankedIds = rankedIds,
             candidates = others + dateFocus,
@@ -183,7 +189,9 @@ class RetrievalPipeline @Inject constructor(
             charBudget = CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
             perFileCap = if (several) 1 else if (mention != null) 2 else perFileLimit,
+            skipped = skips,
         )
+        fusionTrace?.invoke(FusionTrace(channels, inOrder, rankedIds, selected.map { it.id }, skips.orEmpty()))
 
         val datedItems = contentChunks.values.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.filename }
         val dateNote = mention?.let {

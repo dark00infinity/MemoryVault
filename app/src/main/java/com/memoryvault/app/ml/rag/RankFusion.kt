@@ -34,6 +34,18 @@ object RankFusion {
     }
 }
 
+/**
+ * What one retrieval did, for the fusion diagnostic (research only; nothing reads it in the app): the ranked chunk ids of every
+ * search channel, the fused order, the order after the date focus, the chunks chosen and why the others in the loaded list were passed over.
+ */
+class FusionTrace(
+    val channels: Map<String, List<String>>,
+    val fused: List<String>,
+    val ranked: List<String>,
+    val selected: List<String>,
+    val skipped: Map<String, String>,
+)
+
 /** Picks the chunks that fit the prompt: bounded count and size, no duplicate text. */
 object ContextSelector {
 
@@ -49,17 +61,22 @@ object ContextSelector {
         maxChunks: Int,
         charBudget: Int,
         perFileCap: Int? = null,
+        skipped: MutableMap<String, String>? = null,
     ): List<Chunk> {
         val chosen = ArrayList<Chunk>()
         val seenTexts = HashSet<String>()
         val perFile = HashMap<String, Int>()
         var budget = charBudget
-        for (id in rankedIds) {
-            if (chosen.size >= maxChunks) break
-            val chunk = candidates[id] ?: continue
-            if (!seenTexts.add(chunk.text.trim())) continue
-            if (perFileCap != null && (perFile[chunk.fileId] ?: 0) >= perFileCap) continue
-            if (chosen.isNotEmpty() && chunk.text.length > budget) continue
+        for ((position, id) in rankedIds.withIndex()) {
+            if (chosen.size >= maxChunks) {
+                skipped?.let { reasons -> rankedIds.drop(position).forEach { reasons.putIfAbsent(it, "after the $maxChunks chosen") } }
+                break
+            }
+            val chunk = candidates[id]
+            if (chunk == null) { skipped?.put(id, "not loaded (too far down)"); continue }
+            if (!seenTexts.add(chunk.text.trim())) { skipped?.put(id, "same text as a chunk already chosen"); continue }
+            if (perFileCap != null && (perFile[chunk.fileId] ?: 0) >= perFileCap) { skipped?.put(id, "per-file cap of $perFileCap"); continue }
+            if (chosen.isNotEmpty() && chunk.text.length > budget) { skipped?.put(id, "size budget"); continue }
             budget -= chunk.text.length
             perFile.merge(chunk.fileId, 1, Int::plus)
             chosen.add(chunk)
