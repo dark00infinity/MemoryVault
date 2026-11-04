@@ -89,8 +89,8 @@ class AiModelManagerTest {
         }
         // The language model: a full 40-character commit of the repository.
         assertTrue(Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(ModelCatalog.GEMMA.downloadUrl))
-        // The search model: a numbered version.
-        assertTrue(Regex("/int4int8/[0-9]+/").containsMatchIn(EmbeddingModelCatalog.DOWNLOAD_URL))
+        // The search model: a full commit of the repository as well.
+        assertTrue(Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(EmbeddingModelCatalog.DOWNLOAD_URL))
     }
 
     @Test

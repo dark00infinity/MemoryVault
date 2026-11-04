@@ -46,7 +46,7 @@ class WorkerCancellationTest {
     fun `reindex rethrows cancellation`() = runTest {
         coEvery { service.reindexIfNeeded() } throws CancellationException("replaced")
         try {
-            ReindexWorker(context, params(), service).doWork()
+            ReindexWorker(context, params(), service, io.mockk.mockk(relaxed = true)).doWork()
             fail("the cancellation must not be turned into a result")
         } catch (e: CancellationException) {
             assertEquals("replaced", e.message)

@@ -8,6 +8,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.memoryvault.app.ml.model.EmbeddingModelManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -17,11 +18,14 @@ class ReindexWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val fileProcessingService: FileProcessingService,
+    private val embeddingModel: EmbeddingModelManager,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         return try {
             fileProcessingService.reindexIfNeeded()
+            // Every chunk has a vector from the current model now (or none could be made): the old model file may go.
+            embeddingModel.finishMigration()
             Result.success()
         } catch (e: CancellationException) {
             throw e

@@ -38,8 +38,8 @@ class EmbedderTruncationTest {
 
     @Test
     fun truncationCurves() {
-        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.FILE_NAME}")
-        Assume.assumeTrue("the search model is not downloaded (${model.path})", model.exists() && model.length() == EmbeddingModelCatalog.SIZE_BYTES)
+        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.LEGACY_FILE_NAME}")
+        Assume.assumeTrue("the search model is not downloaded (${model.path})", model.exists() && model.length() == EmbeddingModelCatalog.LEGACY_SIZE_BYTES)
         val engine = TextEmbedderEngine(context).apply { useModel(model) }
 
         val out = File(context.getExternalFilesDir(null), "truncation.csv")
@@ -85,7 +85,7 @@ class EmbedderTruncationTest {
      */
     @Test
     fun anOverlongTextDoesNotBreakTheEmbedder() {
-        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.FILE_NAME}")
+        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.LEGACY_FILE_NAME}")
         Assume.assumeTrue("the search model is not downloaded (${model.path})", model.exists())
         val engine = TextEmbedderEngine(context).apply { useModel(model) }
         val short = "Electricity bill Rs 1,284.50 due 5 December"
@@ -103,7 +103,7 @@ class EmbedderTruncationTest {
     /** With the option on, a text over the limit is embedded from its beginning instead of getting no vector. */
     @Test
     fun aLongTextCanBeEmbeddedFromItsBeginning() {
-        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.FILE_NAME}")
+        val model = File(context.filesDir, "models/${EmbeddingModelCatalog.LEGACY_FILE_NAME}")
         Assume.assumeTrue("the search model is not downloaded (${model.path})", model.exists())
         val engine = TextEmbedderEngine(context).apply { useModel(model); truncateLongText = true }
         val sentence = "The electricity bill for the Pune flat is Rs 1,284.50 and it is due on 5 December. "

@@ -16,7 +16,7 @@ import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
 
 /**
- * Downloads the better search model (about 184 MB) once, on an unmetered network, resuming where
+ * Downloads the better search model (about 165 MB) once, on an unmetered network, resuming where
  * it left off after an interruption. When it is in place the saved items are re-embedded.
  */
 @HiltWorker

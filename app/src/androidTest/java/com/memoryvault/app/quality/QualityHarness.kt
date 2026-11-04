@@ -45,7 +45,7 @@ import java.util.Calendar
 import java.util.Locale
 
 /** A fully wired copy of the app's search and answer path over the [Corpus], using the real engines. */
-class QualityHarness private constructor(val context: Context, private val docs: List<Doc>) {
+class QualityHarness private constructor(val context: Context, private val docs: List<Doc>, private val embedderFile: File?) {
 
     lateinit var db: MemoryVaultDatabase
     lateinit var pipeline: RetrievalPipeline
@@ -69,6 +69,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         engine = TextEmbedderEngine(context)
         // -e embedder <file name in the app's files folder> tries another embedding model.
         InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
+        embedderFile?.let { engine.useModel(it) }
         // EmbeddingGemma 2 (a .litertlm file) only: -e dim 768|512|256|128 sets the vector length, -e prefix qa uses the question-answering task text for questions.
         InstrumentationRegistry.getArguments().getString("dim")?.toIntOrNull()?.let { engine.outputDimension = it }
         if (InstrumentationRegistry.getArguments().getString("prefix") == "qa") engine.queryPrefix = TextEmbedderEngine.V2_QUERY_PREFIX_QA
@@ -176,6 +177,9 @@ class QualityHarness private constructor(val context: Context, private val docs:
         return this
     }
 
+    /** The background re-embedding the app runs after the search model changed (FileProcessingService.reindexIfNeeded). */
+    suspend fun reindex() = service.reindexIfNeeded()
+
     /** Saves a real image file as an item, saved at [savedMillis], and reads it as the app does. */
     suspend fun addImage(file: File, savedMillis: Long) {
         repository.insertMemory(
@@ -251,7 +255,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     companion object {
         const val MODEL_ID = "gemma-4-e2b-it-litertlm"
 
-        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs): QualityHarness = QualityHarness(context, docs).build()
+        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs, embedderFile: File? = null): QualityHarness = QualityHarness(context, docs, embedderFile).build()
 
         /**
          * Does [answer] contain what [expected] says, however it is written? Amounts and times are compared

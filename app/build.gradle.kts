@@ -52,7 +52,17 @@ android {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 
+    // The measurement build: a debug build under its own application id (com.memoryvault.app.lab), so quality runs and
+    // experiments have their own data folder and can never open, change or re-embed the real vault of the installed app.
+    // Build and test it with -Plab: ./gradlew :app:assembleLab :app:assembleLabAndroidTest -Plab
+    testBuildType = if (project.hasProperty("lab")) "lab" else "debug"
+
     buildTypes {
+        create("lab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".lab"
+            matchingFallbacks += "debug"
+        }
         release {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
