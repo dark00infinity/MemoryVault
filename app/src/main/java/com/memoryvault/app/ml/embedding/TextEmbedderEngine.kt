@@ -131,14 +131,23 @@ class TextEmbedderEngine @Inject constructor(
     private fun embedWithLiteRt(text: String, role: EmbedRole): FloatArray? {
         val file = modelFile ?: return null
         val backend = liteRt ?: LiteRtEmbeddingBackend.create(context, file, V2_MAX_INPUT_TOKENS)?.also { liteRt = it } ?: return null
-        val prefixed = (if (role == EmbedRole.QUERY) queryPrefix else V2_DOCUMENT_PREFIX) + text
-        val vector = backend.embed(prefixed, outputDimension)
-        if (vector == null) {
-            // Like the first model: after a failed run the engine is made again for the next text.
-            runCatching { backend.close() }
-            liteRt = null
+        val prefix = if (role == EmbedRole.QUERY) queryPrefix else V2_DOCUMENT_PREFIX
+        var attempt = text
+        repeat(MAX_ATTEMPTS) {
+            val outcome = backend.embed(prefix + attempt, outputDimension)
+            outcome.vector?.let { return it }
+            val tokens = outcome.tokens
+            val limit = outcome.limit
+            if (tokens == null || limit == null || !truncateLongText) {
+                // Like the first model: after a failed run the engine is made again for the next text.
+                runCatching { backend.close() }
+                liteRt = null
+                return null
+            }
+            // Over the engine's length (the engine says by how much): embed the beginning instead of nothing.
+            attempt = attempt.take((attempt.length.toLong() * limit * 9 / (tokens * 10L)).toInt().coerceAtLeast(1))
         }
-        return vector
+        return null
     }
 
     /** Throws the embedder away so that the next call builds a new one (the model file is read again). */
@@ -169,6 +178,8 @@ class TextEmbedderEngine @Inject constructor(
         const val EMBEDDING_GEMMA2_ID = "embeddinggemma2-270m-int4"
         const val DEFAULT_V2_DIMENSION = 768
         const val V2_MAX_INPUT_TOKENS = 2048
+
+        // The 8,192-token size made the phone kill the app for lack of memory; 2,048 tokens hold the longest chunks (about 3,300 characters).
         const val V2_QUERY_PREFIX_SEARCH = "task: search result | query: "
         const val V2_QUERY_PREFIX_QA = "task: question answering | query: "
         const val V2_DOCUMENT_PREFIX = "title: none | text: "

@@ -16,18 +16,28 @@ import java.io.File
 @OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
 class LiteRtEmbeddingBackend private constructor(private val engine: EmbeddingEngine) {
 
-    /** The vector of [text] (the task text is already in front of it), [dimension] long and normalised; null on any failure. */
-    fun embed(text: String, dimension: Int): FloatArray? = try {
-        engine.computeEmbedding(listOf(InputData.Text(text)), EmbeddingOptions(true, true, dimension)).embedding
+    /** What came back for one text: the vector, or, for a text over the engine's length, how many tokens it was and the limit. */
+    class Outcome(val vector: FloatArray?, val tokens: Int? = null, val limit: Int? = null)
+
+    /** The vector of [text] (the task text is already in front of it), [dimension] long and normalised. */
+    fun embed(text: String, dimension: Int): Outcome = try {
+        Outcome(engine.computeEmbedding(listOf(InputData.Text(text)), EmbeddingOptions(true, true, dimension)).embedding)
     } catch (e: Exception) {
-        Log.e(TAG, "Embedding failed", e)
-        null
+        val rejected = tooLong(e.message ?: e.cause?.message)
+        if (rejected == null) Log.e(TAG, "Embedding failed", e) else Log.w(TAG, "Text of ${rejected.first} tokens is over the limit of ${rejected.second}")
+        Outcome(null, rejected?.first, rejected?.second)
     }
 
     fun close() = engine.close()
 
     companion object {
         private const val TAG = "LiteRtEmbedding"
+
+        private val TOO_LONG = Regex("""Input sequence length \((\d+)\) exceeds maximum supported signature length \((\d+)\)""")
+
+        /** (tokens, limit) when [message] is the engine's "input too long" error; the engine is still usable after it. */
+        fun tooLong(message: String?): Pair<Int, Int>? =
+            message?.let { TOO_LONG.find(it) }?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
 
         fun create(context: Context, model: File, maxInputTokens: Int): LiteRtEmbeddingBackend? = runCatching {
             val config = EmbeddingEngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path, maxInputLength = maxInputTokens)

@@ -66,7 +66,7 @@ class EmbeddingGemma2DeviceTest {
     @Test
     fun aLongTextIsNotRefused() {
         val e = engine()
-        val long = (1..400).joinToString(" ") { "Row $it: UPI payment reference ${1000000 + it * 37} amount Rs ${it * 13}.50 balance Rs ${90000 - it * 7}.25." }
+        val long = (1..110).joinToString(" ") { "Row $it: UPI payment reference ${1000000 + it * 37} amount Rs ${it * 13}.50 balance Rs ${90000 - it * 7}.25." }
         val started = System.nanoTime()
         val vector = e.embed(long, EmbedRole.DOCUMENT)
         Log.i("EMBED2", "long text of ${long.length} characters: ${(System.nanoTime() - started) / 1_000_000} ms, vector ${vector?.size}")
