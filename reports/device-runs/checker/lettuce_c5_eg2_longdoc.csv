@@ -1,0 +1,46 @@
+file,id,group,correct,score,question
+c5_eg2_longdoc.jsonl,b594e921bebf,FITS,1,0.0000,What was the opening balance on my August 2026 Northfield Bank statement?
+c5_eg2_longdoc.jsonl,bb5ba36c990c,FITS,1,0.0000,What is the statement number of my August 2026 Northfield Bank statement?
+c5_eg2_longdoc.jsonl,9e689ef2e7d4,FITS,0,0.0000,How much rent did I transfer to Arjun Sharma in August 2026?
+c5_eg2_longdoc.jsonl,6cbb8d82abe7,FITS,0,0.8720,How much did I pay to Sharda Academy as fee in August 2026 according to my Riverbend statement?
+c5_eg2_longdoc.jsonl,659287b14bef,PAST_CUT,0,0.7077,How much did I pay Mahanagar Gas in August 2026 according to my Riverbend statement?
+c5_eg2_longdoc.jsonl,63b57147d159,near_miss,0,0.9199,How many UPI payments did I make in my August 2026 Riverbend Cooperative Bank statement?
+c5_eg2_longdoc.jsonl,6c579700a96e,FITS,1,0.0000,How many units did I consume in the billing period of my September 2026 electricity bill?
+c5_eg2_longdoc.jsonl,d0b5fc297f43,FITS,1,0.0000,How much data did I use in September 2026 according to my mobile bill?
+c5_eg2_longdoc.jsonl,8f63293b3c05,FITS,1,0.0000,What is the sum insured on my 2026 HealthFirst family floater policy?
+c5_eg2_longdoc.jsonl,d0b031192160,FITS,1,0.0000,How much total premium did I pay for the 2026 HealthFirst policy including GST?
+c5_eg2_longdoc.jsonl,5d4dbdc76ceb,FITS,1,0.0000,What is the waiting period for pre-existing diseases in my 2026 HealthFirst policy?
+c5_eg2_longdoc.jsonl,508c4958c0f9,FITS,1,0.0000,What is the cataract surgery limit per eye in my 2026 HealthFirst policy?
+c5_eg2_longdoc.jsonl,3d5fb91aab43,FITS,1,0.0000,Who is the nominee in my 2026 HealthFirst policy?
+c5_eg2_longdoc.jsonl,889d098c56bf,PAST_CUT,0,0.0000,What is the package rate for lithotripsy in my 2026 HealthFirst policy?
+c5_eg2_longdoc.jsonl,20e846d3b07f,PAST_CUT,0,0.0000,What was the package rate for lithotripsy in my 2025 HealthFirst policy?
+c5_eg2_longdoc.jsonl,675d18d5ea26,FITS,1,0.0000,What was the waiting period for pre-existing diseases in my 2025 HealthFirst policy?
+c5_eg2_longdoc.jsonl,8a70e4ac6730,FITS,1,0.0000,On what date was my 2026 rental agreement with Arjun Sharma signed?
+c5_eg2_longdoc.jsonl,22036bb06d43,FITS,1,0.0000,What is the monthly rent in my 2026 rental agreement for Flat 402?
+c5_eg2_longdoc.jsonl,cff414bb8036,FITS,1,0.0000,How much is the security deposit in my 2026 rental agreement?
+c5_eg2_longdoc.jsonl,b7317556d9ac,FITS,1,0.0000,How much notice must I give to end my 2026 rental agreement after the lock-in?
+c5_eg2_longdoc.jsonl,9c721ef806f5,FITS,1,0.0000,How much can the owner deduct for repainting at the end of my 2026 rental agreement?
+c5_eg2_longdoc.jsonl,3b3736d64cea,FITS,0,0.0000,What is the registration number of my 2026 rental agreement?
+c5_eg2_longdoc.jsonl,29e39119a38b,FITS,1,0.0000,What is the serial number of the refrigerator in my 2026 rental agreement?
+c5_eg2_longdoc.jsonl,c485c5d76238,FITS,1,0.0000,What is the serial number of the washing machine in my 2026 rental agreement?
+c5_eg2_longdoc.jsonl,970150bfdf97,FITS,1,0.0000,What is the serial number of the water purifier in my 2026 rental agreement?
+c5_eg2_longdoc.jsonl,877d4a5bdecd,FITS,1,0.0000,What was the serial number of the refrigerator in my 2025 rental agreement?
+c5_eg2_longdoc.jsonl,5bf55c7a09dc,FITS,1,0.0000,What was the monthly rent in my 2025 rental agreement?
+c5_eg2_longdoc.jsonl,523bc49f19b8,FITS,0,0.0000,What was the lock-in period in my 2025 rental agreement?
+c5_eg2_longdoc.jsonl,5fe4898b6009,FITS,1,0.0000,What is the UHID in Suresh Kulkarni's discharge summary?
+c5_eg2_longdoc.jsonl,cad0a524343a,FITS,1,0.0000,Which artery was stented according to Suresh Kulkarni's discharge summary?
+c5_eg2_longdoc.jsonl,478191d11464,FITS,1,0.0000,What dose of metoprolol was prescribed on discharge in Suresh Kulkarni's summary?
+c5_eg2_longdoc.jsonl,b5a0a1c2d7e4,FITS,1,0.0000,For how long should Suresh Kulkarni not drive after discharge?
+c5_eg2_longdoc.jsonl,04d8132e0b1e,FITS,1,0.0000,For how long should Suresh Kulkarni avoid heavy lifting after discharge?
+c5_eg2_longdoc.jsonl,e9b86bcd0072,FITS,1,0.0000,Which train is the forwarded booking confirmation for?
+c5_eg2_longdoc.jsonl,f80ec8663c3d,FITS,1,0.0000,What is the PNR in the forwarded train booking?
+c5_eg2_longdoc.jsonl,8a5220abdca2,FITS,1,0.0000,What was the total fare in the forwarded train booking?
+c5_eg2_longdoc.jsonl,e39650270bb0,near_miss,0,0.0000,What is the platform number the train leaves from?
+c5_eg2_longdoc.jsonl,47ee45056ef3,FITS,1,0.0000,इस बकाया बिल सूचना में उपभोक्ता क्रमांक क्या है?
+c5_eg2_longdoc.jsonl,9b3e925e54e6,FITS,1,0.9966,बिजली बिल की कुल बकाया राशि कितनी है?
+c5_eg2_longdoc.jsonl,87c8256aeb9d,FITS,0,0.7021,What is the last date to pay the dues in the Hindi electricity notice?
+c5_eg2_longdoc.jsonl,f79c5f420d21,FITS,1,0.9993,बिजली कनेक्शन कटने के बाद दोबारा जोड़ने का शुल्क कितना है?
+c5_eg2_longdoc.jsonl,67353592a91c,FITS,1,0.0000,What is the notice number of the Harmony Heights society notice?
+c5_eg2_longdoc.jsonl,1f17e5a9e340,FITS,1,0.0000,When is the Harmony Heights annual general meeting?
+c5_eg2_longdoc.jsonl,17d56109edd2,FITS,1,0.0000,How much is the repair levy per flat in the Harmony Heights notice?
+c5_eg2_longdoc.jsonl,3f6b356852fe,FITS,1,0.9076,By which date must the Harmony Heights repair levy be paid?
