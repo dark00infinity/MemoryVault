@@ -38,6 +38,17 @@ git commit -m "[Pn.m] ..."
 
 Never `--no-verify`. A commit blocked by the guard is fixed, not bypassed.
 
+## Release checklist (Play Store)
+
+Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.
+
+- **Foreground-service declaration (owner).** The model download stays a foreground service of type `dataSync` (P7.3, the user-initiated data-transfer job, is not done). Play Console -> App content -> Foreground service permissions: declare `FOREGROUND_SERVICE_DATA_SYNC` for "downloading the on-device AI model the person asked for", and attach a **video showing a person starting the model download** (Settings -> Answer assistant -> Download, then the notification while it runs). On Android 15 a `dataSync` service may run for 6 hours a day at most; the 2.5 GB download needs far less.
+- **Google Play services (owner).** Scan a document needs them (stated in the README and in About). Nothing else does.
+- Data safety form: no account, no analytics, nothing leaves the phone except the one-time model downloads (Hugging Face, Google) and the mail draft the person writes when they choose to send answer reports.
+- Release signing from `keystore.properties` (not in the repository); staged rollout is a Play Console setting.
+- `versionCode` 2 for the first tester build; raise it for every upload.
+- 16 KB page size: `scripts/check_16kb.py` on the release bundle and a run on a 16 KB emulator image.
+
 ## Rule: the real vault
 
 Before any device test that touches the real vault on the phone (migrations, re-chunking, key changes, import),
@@ -143,6 +154,7 @@ Measured at commit `7139b3d` (wrapper committed, nothing else changed since the 
 | R2.5a Toolchain upgrade (P10.1) | builds and passes unit tests; device suites owed (revert this commit if any suite leaves its band) | Kotlin 2.3.10 -> 2.4.21, KSP 2.3.2 -> 2.3.13 (KSP is versioned on its own now: 2.3.13 is the latest), Hilt 2.59.2 -> 2.60.1, kotlinx.coroutines 1.9.0 -> 1.11.0, LiteRT-LM 0.16.0 -> 0.19.0 (adds accelerated logit masking; the Kotlin API we use compiled unchanged). Checked on a separate worktree and on the branch: 944 unit tests pass, lint 0 errors, both APKs assemble. Before-numbers on the previous toolchain: L232 213, H89 79, F83 79, long-document 44/88. Owed on the phone after the install (export the vault first: this build also carries database version 16): L232, H89, F83, long-document set. |
 | R2.5b EmbeddingGemma 2 engine path (P10.2) | built; device A/B owed | TextEmbedderEngine reads a .litertlm file (litert-community/embeddinggemma-2-text-270m-litert-lm, text only, 164,626,432 bytes = 164.6 MB measured: the figure on the model card is right) through the LiteRT-LM 0.19.0 EmbeddingEngine: 8,192-token inputs (2,048 configured, so nothing is cut at 512), native 768 dimensions with Matryoshka 512/256/128, model card task text put in front by our code ('task: search result / query: ' for questions, 'title: none / text: ' for saved text). Vector length is part of the model id so lengths never mix. Harness: -e embedder models/embeddinggemma-2-text-270m.litertlm, -e dim 768/512/256/128, -e prefix qa. EmbeddingGemma2DeviceTest (skipped until the model is on the phone, uses no database). A/B owed on the phone against the current embedder: long-document set and L232/H89/F83; variants prefix search vs qa, dimension 768 vs 256, and (token-budget chunker) larger chunks. The file is on the PC at C:/Users/pc/eg2. |
 | R2.3 Real run-to-run spread (L232 x3) | measured; the 212-214 band is replaced | Three runs of L232 on one build (defaults, -e embedder models/embedding_gemma.task, S24 on USB, battery 38-46%, phone 29 -> 45 C): 212, 212, 212; min = max = 212; no question differs between any two runs (run1-run2, run1-run3, run2-run3: 0 vs 0 disagreements, McNemar p = 1.0). Runs are deterministic on a fixed build even on a warm phone. Across builds: 213 (final build of round 1), 212 (chunker V2 run), 212 (this build): the cause is the code difference, not noise. New rule in the plan (rule 7) and here: the locked band is 212-213 across builds, and every A/B is a paired McNemar comparison on the same questions; a net change of 3 or more questions or p < 0.05 is real. Same build also: held-out 81/89, long-document 44/88 (with the saved text recorded for the offline checker). Files: reports/device-runs/c3_*.jsonl. |
+| R2.8a Play services wording and release checklist | done | README (Works offline bullet), About (licences text and the offline feature line) now say that Scan a document depends on Google Play services (ML Kit Document Scanner; the module may be fetched on first use; the scan is processed on the phone; everything else works without). PROGRESS.md has a Release checklist section with the Play Console foreground-service declaration (FOREGROUND_SERVICE_DATA_SYNC for the model download, with a video of a person starting the download), kept because P7.3 stays skipped. |
 
 ## Device steps owed (🔧)
 

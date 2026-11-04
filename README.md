@@ -21,7 +21,7 @@ Everything is stored encrypted on your phone: your files with AES-256-GCM, and t
 - **Understands dates.** Ask about "yesterday", "45 days ago", "last friday", "last week" or a specific day such as "12 oct", and the answer comes from what you saved then. Words like "uploaded" or "saved" make the date mean when you saved it (and the answer lists everything saved then); otherwise the date is just part of the question, as in "is my bill due today?". If nothing was saved on that day, it says so. The model is told today's date and when each item was saved, and dates inside documents are labelled like "(tomorrow)" or "(3 days ago)", so questions such as "is my bill overdue?" or "how many days until check-in?" are answered correctly.
 - **Watched folders (optional).** Pick folders such as Screenshots or Downloads and new files are added automatically. Access uses Android's folder picker, so the app never asks for broad storage permission.
 - **App lock (optional).** Fingerprint or face unlock when opening the app.
-- **Works offline.** After the one-time AI download, nothing leaves the device.
+- **Works offline.** After the one-time AI download, nothing leaves the device. One function depends on Google Play services: **Scan a document** uses the ML Kit Document Scanner, which is a Play services feature (the scanner module may be fetched by Play services the first time it is used; the scan is processed on the phone). On a phone without Play services that one button says it is not available; everything else works.
 
 ## How it works
 

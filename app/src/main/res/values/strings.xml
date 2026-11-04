@@ -178,12 +178,14 @@
     <string name="about_tagline">Your offline memory assistant.</string>
     <string name="about_body">MemoryVault keeps your files, photos and notes on your phone and lets you find them by asking in plain language. Everything is stored encrypted on this device.</string>
     <string name="about_features_title">Key Features</string>
-    <string name="about_feature_offline">Works offline after the one-time AI download</string>
+    <string name="about_feature_offline">Works offline after the one-time AI download (only Scan a document uses Google Play services)</string>
     <string name="about_feature_ocr">Reads text in photos, screenshots and PDFs</string>
     <string name="about_feature_lock">Optional fingerprint / face lock</string>
     <string name="about_feature_private">No account, no analytics, no tracking</string>
     <string name="about_licences_title">Open-source licences and model terms</string>
     <string name="about_licences_body">Gemma 4 E2B (the model that writes answers) is by Google and is published under the Apache License 2.0. EmbeddingGemma (the model that finds matches by meaning) is by Google and is used under the Gemma Terms of Use, ai.google.dev/gemma/terms. Both are downloaded once, from Hugging Face and Google, when you choose to. Text in images is read with Google ML Kit (Latin and, if you switch it on, Devanagari) under its terms of service.
+
+One function needs Google Play services: Scan a document uses the ML Kit Document Scanner, which is part of Google Play services, so it only works on phones that have it, and Google Play services may download the scanner module the first time you use it. Everything else works without Google Play services.
 
 This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX (including Jetpack PDF, which reads the text of PDF files), Jetpack Compose, Room, Kotlin, Hilt, WorkManager and OkHttp (Apache License 2.0); llama.cpp (MIT); SQLCipher by Zetetic (BSD-style licence). Their full licence texts are available from their projects.</string>
     <string name="about_version">Version %1$s</string>
