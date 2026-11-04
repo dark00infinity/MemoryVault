@@ -1,0 +1,27 @@
+START eg2_longdoc 22:02:09 battery=100 temp=298
+END eg2_longdoc 22:17:59 battery=100 temp=392
+START eg2_fusion 22:18:00 battery=100 temp=392
+END eg2_fusion 22:22:23 battery=100 temp=394
+START ptr_longdoc 22:22:24 battery=100 temp=394
+RESTART pointer runs with the fixed build 22:43:47
+START ptr_longdoc 22:43:47 battery=100 temp=409
+END ptr_longdoc 23:07:22 battery=92 temp=413
+START ptr_locked 23:07:22 battery=92 temp=413
+RESTART pointer runs v2 (no digits in the text) 23:09:08
+START ptr_longdoc 23:09:08 battery=91 temp=396
+END ptr_longdoc 23:34:40 battery=84 temp=416
+START ptr_locked 23:34:41 battery=84 temp=416
+END ptr_locked 23:59:32 battery=81 temp=416
+START ptr_heldout 23:59:33 battery=81 temp=416
+RESTART: pointers stopped after L232 (rule broken); near-miss baseline and chunker V2 runs 23:59:53
+START nm_off 23:59:53 battery=81 temp=413
+END nm_off 00:00:34 battery=81 temp=417
+START v2_locked 00:00:35 battery=81 temp=417
+END v2_locked 00:15:02 battery=80 temp=417
+START v2_heldout 00:15:02 battery=80 temp=417
+END v2_heldout 00:21:06 battery=79 temp=417
+START v2_english 00:21:07 battery=79 temp=417
+END v2_english 00:26:30 battery=79 temp=414
+START v2_longdoc 00:26:31 battery=79 temp=414
+END v2_longdoc 00:40:18 battery=78 temp=413
+ALLDONE 00:40:18 battery=78 temp=413

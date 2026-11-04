@@ -78,6 +78,8 @@ def classify(row):
 
 
 def main():
+    # Saved texts hold Hindi and emoji; a Windows console cannot print them all.
+    sys.stdout.reconfigure(errors="replace")
     path = sys.argv[1]
     show_all = "--all" in sys.argv
     rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
