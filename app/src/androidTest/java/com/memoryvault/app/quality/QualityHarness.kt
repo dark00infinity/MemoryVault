@@ -47,6 +47,9 @@ import java.util.Locale
 /** A fully wired copy of the app's search and answer path over the [Corpus], using the real engines. */
 class QualityHarness private constructor(val context: Context, private val docs: List<Doc>, private val embedderFile: File?) {
 
+    /** The stages of the last answer: model (raw generator output), answer (after the no-answer check), verifier, snapped. */
+    private val stages = LinkedHashMap<String, StringBuilder>()
+
     lateinit var db: MemoryVaultDatabase
     lateinit var pipeline: RetrievalPipeline
     lateinit var llm: LlmService
@@ -152,10 +155,14 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // -e snap on: a garbled number is repaired to the value of the saved text before the answer is checked (ValueSnapper).
         llm.snapValues = InstrumentationRegistry.getArguments().getString("snap") == "on"
         // -e trace on: every stage of the answer text goes to the log (tag STREAM), to find where letters are lost.
-        if (InstrumentationRegistry.getArguments().getString("trace") == "on") {
-            llm.streamTrace = { stage, text -> android.util.Log.i("STREAM", "$stage|" + text.replace("\n", "\\n")) }
-            com.memoryvault.app.ml.llm.LiteRtGenerator.trace = { event -> android.util.Log.i("STREAM", "library|$event") }
+        // Every run keeps the stages of the last answer (see OutcomeLog.stageSource); -e trace on also writes them to the log.
+        val traceOn = InstrumentationRegistry.getArguments().getString("trace") == "on"
+        llm.streamTrace = { stage, text ->
+            if (stage != "typed") synchronized(stages) { stages.getOrPut(stage) { StringBuilder() }.append(text) }
+            if (traceOn) android.util.Log.i("STREAM", "$stage|" + text.replace("\n", "\\n"))
         }
+        OutcomeLog.stageSource = { synchronized(stages) { stages.mapValues { it.value.toString() } } }
+        if (traceOn) com.memoryvault.app.ml.llm.LiteRtGenerator.trace = { event -> android.util.Log.i("STREAM", "library|$event") }
         promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))
         // -e notice off: the instructions without the sentence that says the saved text is data (task P3.1).
         promptBuilder.dataNotice = InstrumentationRegistry.getArguments().getString("notice") != "off"
@@ -215,6 +222,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     /** What the user would see for [question]: the retrieval result and the model's streamed answer. */
     suspend fun answer(question: String): Pair<com.memoryvault.app.core.domain.model.RetrievalResult, String> {
         val trimmed = question.trim()
+        synchronized(stages) { stages.clear() }
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()

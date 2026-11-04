@@ -39,6 +39,7 @@ class OutcomeLog(private val file: File, private val set: String) {
                 .put("flags", JSONArray(flags))
                 .put("tags", JSONObject(tags))
                 .put("evidence", evidence)
+                .put("stages", JSONObject(stageSource?.invoke().orEmpty()))
                 .toString() + "\n",
         )
     }
@@ -60,6 +61,14 @@ class OutcomeLog(private val file: File, private val set: String) {
     }
 
     companion object {
+        /**
+         * The stages of the answer just given, set by [QualityHarness]: "model" is what the generator wrote, before any of the
+         * app's text handling; "answer" what the no-answer check released; "verifier" its decision. The shown text is "answer"
+         * in the record. Lets a run say whether a wrong answer came from the model or from the app's own text path.
+         */
+        @Volatile
+        var stageSource: (() -> Map<String, String>)? = null
+
         /** A short stable id: the same set and question give the same id in every run. */
         fun id(set: String, question: String): String =
             MessageDigest.getInstance("SHA-1").digest("$set|${question.trim()}".toByteArray())
