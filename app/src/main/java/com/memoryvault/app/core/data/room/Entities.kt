@@ -44,6 +44,34 @@ data class AnswerReportEntity(
     val appVersion: String,
 )
 
+/**
+ * A fact read from an item: a value of its text with the role it plays ("due_date", "amount_due") and where it is. The value
+ * is always a stretch of the item's own text ([start], [end] are character offsets in the text the item's chunks were made
+ * from); the model only chose the role. Facts are never edited: a newer fact of the same document type, role and account or
+ * reference number ends the validity of the older one ([validTo], [supersededBy]) and both stay. [normalized] is a date in
+ * milliseconds or an amount in minor units. See ml/facts and docs/review-fixes/IMPLEMENTATION_PLAN.md, P11.
+ */
+@Entity(
+    tableName = "facts",
+    foreignKeys = [ForeignKey(entity = MemoryEntity::class, parentColumns = ["id"], childColumns = ["memoryId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["memoryId"]), Index(value = ["docType", "role"])],
+)
+data class FactEntity(
+    @PrimaryKey val id: String,
+    val memoryId: String,
+    val chunkId: String,
+    val role: String,
+    val docType: String,
+    val valueText: String,
+    val start: Int,
+    val end: Int,
+    val normalized: Long?,
+    val validFrom: Long,
+    val validTo: Long?,
+    val supersededBy: String?,
+    val createdAt: Long,
+)
+
 @Entity(tableName = "chunks")
 data class ChunkEntity(
     @PrimaryKey val id: String,

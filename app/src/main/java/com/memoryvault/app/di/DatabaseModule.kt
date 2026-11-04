@@ -145,7 +145,7 @@ object DatabaseModule {
     internal val MIGRATIONS: Array<Migration>
         get() = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
     )
 
     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
@@ -200,6 +200,20 @@ object DatabaseModule {
                     "PRIMARY KEY(`chunkId`, `day`), FOREIGN KEY(`chunkId`) REFERENCES `chunks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
+        }
+    }
+
+    // v15 -> v16: the fact ledger (see FactEntity). Starts empty; the background re-index fills it in.
+    internal val MIGRATION_15_16 = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `facts` (`id` TEXT NOT NULL, `memoryId` TEXT NOT NULL, `chunkId` TEXT NOT NULL, `role` TEXT NOT NULL, " +
+                    "`docType` TEXT NOT NULL, `valueText` TEXT NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `normalized` INTEGER, " +
+                    "`validFrom` INTEGER NOT NULL, `validTo` INTEGER, `supersededBy` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`memoryId`) REFERENCES `memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_facts_memoryId` ON `facts` (`memoryId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_facts_docType_role` ON `facts` (`docType`, `role`)")
         }
     }
 
@@ -357,6 +371,9 @@ object DatabaseModule {
 
     @Provides
     fun provideAnswerReportDao(db: MemoryVaultDatabase): AnswerReportDao = db.answerReportDao()
+
+    @Provides
+    fun provideFactDao(db: MemoryVaultDatabase): com.memoryvault.app.core.data.room.FactDao = db.factDao()
 
     @Provides
     @Singleton

@@ -183,6 +183,34 @@ interface ModelDao {
 }
 
 @Dao
+interface FactDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(facts: List<FactEntity>)
+
+    @Query("SELECT * FROM facts WHERE memoryId = :memoryId ORDER BY start")
+    suspend fun forMemory(memoryId: String): List<FactEntity>
+
+    @Query("DELETE FROM facts WHERE memoryId = :memoryId")
+    suspend fun deleteForMemory(memoryId: String)
+
+    /** The facts that are still valid for a document type and role, newest document first. */
+    @Query("SELECT * FROM facts WHERE docType = :docType AND role = :role AND validTo IS NULL ORDER BY validFrom DESC")
+    suspend fun current(docType: String, role: String): List<FactEntity>
+
+    @Query("SELECT * FROM facts WHERE docType = :docType AND role = :role AND validTo IS NULL AND memoryId != :memoryId")
+    suspend fun currentOfOthers(docType: String, role: String, memoryId: String): List<FactEntity>
+
+    @Query("UPDATE facts SET validTo = :validTo, supersededBy = :supersededBy WHERE id = :id")
+    suspend fun supersede(id: String, validTo: Long, supersededBy: String)
+
+    @Query("SELECT COUNT(*) FROM facts")
+    suspend fun count(): Int
+
+    @Query("SELECT COUNT(DISTINCT memoryId) FROM facts")
+    suspend fun countItems(): Int
+}
+
+@Dao
 interface AnswerReportDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(report: AnswerReportEntity)
