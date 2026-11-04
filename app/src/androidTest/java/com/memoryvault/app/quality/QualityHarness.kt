@@ -69,6 +69,9 @@ class QualityHarness private constructor(val context: Context, private val docs:
         engine = TextEmbedderEngine(context)
         // -e embedder <file name in the app's files folder> tries another embedding model.
         InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
+        // EmbeddingGemma 2 (a .litertlm file) only: -e dim 768|512|256|128 sets the vector length, -e prefix qa uses the question-answering task text for questions.
+        InstrumentationRegistry.getArguments().getString("dim")?.toIntOrNull()?.let { engine.outputDimension = it }
+        if (InstrumentationRegistry.getArguments().getString("prefix") == "qa") engine.queryPrefix = TextEmbedderEngine.V2_QUERY_PREFIX_QA
         val embeddings = EmbeddingService(engine)
         store = VectorStore(embeddings, db.chunkDao())
         val storage = object : FileStorageRepository {

@@ -13,7 +13,8 @@ import javax.inject.Singleton
 enum class EmbedRole { DOCUMENT, QUERY }
 
 /**
- * Thin wrapper over MediaPipe's TextEmbedder. By default it uses the Universal Sentence Encoder
+ * Thin wrapper over MediaPipe's TextEmbedder, and, for a model file ending in .litertlm (EmbeddingGemma 2), over the
+ * LiteRT-LM embedding engine. By default it uses the Universal Sentence Encoder
  * bundled in assets, so embeddings need no download or setup. Once the better downloaded model
  * (EmbeddingGemma) is in place, [useModel] switches to it. Returns null on any failure so callers
  * can fall back instead of crashing.
@@ -25,13 +26,30 @@ class TextEmbedderEngine @Inject constructor(
     private var modelFile: File? = null
     private var embedder: TextEmbedder? = null
     private var created = false
+    private var liteRt: LiteRtEmbeddingBackend? = null
+
+    /** True when the model in use is a LiteRT-LM file (EmbeddingGemma 2) rather than a MediaPipe .task file. */
+    private val usesLiteRt: Boolean get() = modelFile?.extension.equals("litertlm", ignoreCase = true)
+
+    /**
+     * EmbeddingGemma 2 only: the length of the vectors, one of 768 (native), 512, 256 or 128 (Matryoshka). Part of [modelId], so
+     * vectors of different lengths are never compared. Changing it after items were read makes them be read again.
+     */
+    @Volatile
+    var outputDimension: Int = DEFAULT_V2_DIMENSION
+
+    /** EmbeddingGemma 2 only: the task text put before a question (see the model card), measured as a variant (-e prefix). */
+    @Volatile
+    var queryPrefix: String = V2_QUERY_PREFIX_SEARCH
 
     /** Uses the model in [file], or the bundled one when null. Takes effect for the next embedding. */
     @Synchronized
     fun useModel(file: File?) {
         if (file == modelFile && created) return
         runCatching { embedder?.close() }
+        runCatching { liteRt?.close() }
         embedder = null
+        liteRt = null
         created = false
         modelFile = file
     }
@@ -41,7 +59,11 @@ class TextEmbedderEngine @Inject constructor(
      * model file or the way text is prefixed changes, so old vectors are rebuilt rather than mixed in.
      */
     val modelId: String
-        @Synchronized get() = if (modelFile != null) EMBEDDING_GEMMA_ID else BUNDLED_ID
+        @Synchronized get() = when {
+            usesLiteRt -> "$EMBEDDING_GEMMA2_ID-d$outputDimension-p1"
+            modelFile != null -> EMBEDDING_GEMMA_ID
+            else -> BUNDLED_ID
+        }
 
     /** True when the current model formats text by task and role (EmbeddingGemma). */
     @get:Synchronized
@@ -77,6 +99,7 @@ class TextEmbedderEngine @Inject constructor(
 
     @Synchronized
     fun embed(text: String, role: EmbedRole = EmbedRole.DOCUMENT): FloatArray? {
+        if (usesLiteRt) return embedWithLiteRt(text, role)
         var attempt = text
         repeat(MAX_ATTEMPTS) {
             val engine = ensureEmbedder() ?: return null
@@ -97,6 +120,25 @@ class TextEmbedderEngine @Inject constructor(
             }
         }
         return null
+    }
+
+    /**
+     * EmbeddingGemma 2 through the LiteRT-LM engine. It takes up to 8,192 tokens, so nothing is cut here. The task text is
+     * put in front of the text by this code (the model was trained with it): "task: ... | query: " for a question and
+     * "title: none | text: " for a saved text (a title, when there is one, is part of the text, as with the first model).
+     */
+    @Synchronized
+    private fun embedWithLiteRt(text: String, role: EmbedRole): FloatArray? {
+        val file = modelFile ?: return null
+        val backend = liteRt ?: LiteRtEmbeddingBackend.create(context, file, V2_MAX_INPUT_TOKENS)?.also { liteRt = it } ?: return null
+        val prefixed = (if (role == EmbedRole.QUERY) queryPrefix else V2_DOCUMENT_PREFIX) + text
+        val vector = backend.embed(prefixed, outputDimension)
+        if (vector == null) {
+            // Like the first model: after a failed run the engine is made again for the next text.
+            runCatching { backend.close() }
+            liteRt = null
+        }
+        return vector
     }
 
     /** Throws the embedder away so that the next call builds a new one (the model file is read again). */
@@ -124,5 +166,11 @@ class TextEmbedderEngine @Inject constructor(
         private const val MODEL_ASSET = "universal_sentence_encoder.tflite"
         const val BUNDLED_ID = "use-100-v1"
         const val EMBEDDING_GEMMA_ID = "embeddinggemma-300m-int4-p1"
+        const val EMBEDDING_GEMMA2_ID = "embeddinggemma2-270m-int4"
+        const val DEFAULT_V2_DIMENSION = 768
+        const val V2_MAX_INPUT_TOKENS = 2048
+        const val V2_QUERY_PREFIX_SEARCH = "task: search result | query: "
+        const val V2_QUERY_PREFIX_QA = "task: question answering | query: "
+        const val V2_DOCUMENT_PREFIX = "title: none | text: "
     }
 }
