@@ -14,7 +14,12 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "memoryvault_settings")
+// A settings file that cannot be read (zero-filled after the phone lost power mid-write, seen on a Galaxy S24 in a test app) starts the
+// settings afresh instead of crashing every start of the app; all the settings have defaults.
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "memoryvault_settings",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() },
+)
 
 @Singleton
 class SettingsDataStore @Inject constructor(
