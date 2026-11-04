@@ -1,1 +1,11 @@
 START locked_run1 07:37:39 battery=38 temp=287
+END locked_run1 07:59:19 battery=42 temp=373
+START locked_run2 08:00:50 battery=42 temp=359
+END locked_run2 08:20:05 battery=44 temp=454
+START locked_run3 08:21:36 battery=44 temp=422
+END locked_run3 08:42:04 battery=46 temp=446
+START heldout 08:43:34 battery=47 temp=420
+END heldout 08:53:37 battery=48 temp=415
+START longdoc 08:53:37 battery=48 temp=415
+END longdoc 09:07:25 battery=51 temp=415
+ALLDONE 09:07:25 battery=51 temp=415

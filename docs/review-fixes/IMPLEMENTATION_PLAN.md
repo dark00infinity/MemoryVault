@@ -38,7 +38,7 @@ Commit each one separately on the `review-fixes` branch.
    - Put the flag in `RetrievalPipeline` or `LlmService`, as `@Volatile var` like the existing `topChunks` and `datesInItems`, with the old behaviour available.
    - Add an instrumentation argument to `QualityHarness` so the user can A/B it.
    - The default can flip only after the user reports the locked-set numbers.
-7. **Quality bands.** Locked set ≥ 212/232 (it moves 212–214 between identical runs), held-out within ±3 of 79–81/89, first set within ±2 of 78–82/83. Any change that drops below a band is reverted or kept off.
+7. **Quality bands.** Locked set ≥ 212/232. Measured on 4 Nov 2026 (S24, three identical runs of one build, phone 37–45 °C): 212, 212, 212 with no question answered differently between any two runs (min = max, McNemar p = 1.0), so one build gives the same answers every time. Between builds the score has been 212–213 (213 once, with small code differences). The earlier "212–214" was a guess and is replaced by this: an A/B compares the same questions run by run (McNemar), and a net change of 3 or more questions, or p < 0.05, is a real difference, held-out within ±3 of 79–81/89, first set within ±2 of 78–82/83. Any change that drops below a band is reverted or kept off.
 8. **Schema changes.** Raise `MemoryVaultDatabase.VERSION`, add a `Migration`, export the schema (build once, commit `app/schemas/.../<n>.json`), and add a `MigrationTest` case. Planned versions:
    - 13 = full-text search (FTS) tables (patch 07)
    - 14 = provenance and chunker version (C3/C12)
