@@ -37,6 +37,7 @@ import java.io.FileOutputStream
  *   -e step embedcpu  embedding of that text on the CPU, as the app does
  *   -e step embedgpu  the same on the GPU (not something the app does; it is here to compare)
  *   -e step db        writes only: items, chunks and made-up vectors into an encrypted database file, as the app writes them
+ *   -e step files     no app code: write, sync and delete a file the size of a photo
  *
  * -e items N, default 300. Progress goes to files/index_step_<step>.txt, forced to disk every 10 items, because a restart
  * loses whatever is still in the phone's write cache. Pictures come from files/real and never enter the repository.
@@ -82,10 +83,26 @@ class IndexingStepsTest {
             "embedcpu" -> embed(items, gpu = false)
             "embedgpu" -> embed(items, gpu = true)
             "db" -> write(items)
+            "files" -> churnFiles(items)
             else -> error("unknown step $step")
         }
         say("END $step, $items items in ${(System.currentTimeMillis() - started) / 1000} s, ${state()}")
         report.close()
+    }
+
+    /** No app code at all: writes a file the size of a photo, forces it to disk and deletes it, over and over. */
+    private fun churnFiles(items: Int) {
+        val folder = File(context.cacheDir, "churn").apply { mkdirs() }
+        val bytes = ByteArray(300 * 1024) { it.toByte() }
+        for (i in 0 until items) {
+            val file = File(folder, "item_$i.bin")
+            FileOutputStream(file).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            file.delete()
+            tick(i + 1, items)
+        }
     }
 
     private suspend fun recognise(items: Int) {

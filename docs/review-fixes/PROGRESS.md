@@ -90,6 +90,12 @@ Reruns with the same build: short mixed runs 4 restarts in 8; with the test's po
 
 **Pattern across 24 short runs:** a run started just after a restart never froze (0 of 11); a run started after a clean run nearly always did (10 of 12). A long run started right after a restart also went clean (2 of 2, 12 and 17 minutes). So state left over in the phone matters more than load. The search model's CPU cache file does not change between runs (dated 5 Nov), so it is not rewritten by this.
 
+**Per stage, 300 items, four runs in a row (same cadence as the short runs):** text recognition 0 restarts (170 s), database writes 0 (10-12 s), CPU embedding with 4 threads 0 (61-76 s). The phone stayed up 66 minutes through them. A loop with no app code, writing, syncing and deleting 2,000 photo-sized files, 0 restarts in 6 runs.
+
+**Mixed runs, for comparison:** normal 2 in 6; with the search model removed from the phone, so no LiteRT-LM embedding at all, 3 in 8; deleting no files, 2 in 8.
+
+**Conclusion: no stage to fix or throttle.** No single stage restarts the phone; the full path does, with or without LiteRT-LM. Ruled out by measurement: heat, the GPU, thread count, two engines, the search model, file deletion, file churn. The load average of 14 at rest is TrustZone kernel threads (`tz_worker_thread`), which always show as waiting; it is not a sign of trouble. Storage is 85% full with 17 GB free. All runs so far were under the test runner; none yet through the app's own import.
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.

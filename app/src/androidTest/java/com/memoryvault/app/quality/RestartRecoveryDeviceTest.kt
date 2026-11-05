@@ -34,14 +34,19 @@ class RestartRecoveryDeviceTest {
 
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val phase get() = InstrumentationRegistry.getArguments().getString("phase")
-    private val folder get() = File(context.filesDir, "restart_check").apply { mkdirs() }
+    // -e keepFiles on: every run has its own files and deletes nothing, to see whether deleting takes part in the freeze.
+    private val keepFiles get() = InstrumentationRegistry.getArguments().getString("keepFiles") == "on"
+    private val runId = System.currentTimeMillis()
+    private val database get() = if (keepFiles) "restart_check_$runId.db" else DATABASE
+    private val folder get() = File(context.filesDir, if (keepFiles) "restart_check_$runId" else "restart_check").apply { mkdirs() }
     private val model get() = File(context.filesDir, "models/embeddinggemma-2-text-270m.litertlm").takeIf { it.exists() }
 
     private fun word(i: Int) = "marker${i}zq"
 
-    private suspend fun open() = QualityHarness.create(context, emptyList(), model, DATABASE)
+    private suspend fun open() = QualityHarness.create(context, emptyList(), model, database)
 
     private fun clean() {
+        if (keepFiles) return
         context.deleteDatabase(DATABASE)
         folder.deleteRecursively()
         context.getSharedPreferences(RestartRecovery.PREFS, 0).edit().clear().commit()
