@@ -264,7 +264,11 @@ class QualityHarness private constructor(val context: Context, private val docs:
         answerStarted = System.nanoTime()
         llm.generateStream(request).collect { text.append(it) }
         // The prompt as sent, in characters, next to the time to first token.
-        synchronized(stages) { stages["promptChars"] = StringBuilder(request.prompt.length.toString()) }
+        synchronized(stages) {
+            stages["promptChars"] = StringBuilder(request.prompt.length.toString())
+            // The whole answer, from the start of its generation to its last word (time to first token plus writing).
+            stages["answerMs"] = StringBuilder(((System.nanoTime() - answerStarted) / 1_000_000).toString())
+        }
         return retrieval to text.toString()
     }
 
