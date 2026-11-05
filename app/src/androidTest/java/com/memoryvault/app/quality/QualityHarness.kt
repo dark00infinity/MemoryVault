@@ -177,6 +177,9 @@ class QualityHarness private constructor(val context: Context, private val docs:
         promptBuilder.dataNotice = InstrumentationRegistry.getArguments().getString("notice") != "off"
         // -e header on: each chunk after an item's first carries the item's first line in its source line.
         promptBuilder.headerLine = InstrumentationRegistry.getArguments().getString("header") == "on"
+        // -e ungroup on: amounts without grouping commas in the prompt, grouped again in the shown answer.
+        promptBuilder.ungroupAmounts = InstrumentationRegistry.getArguments().getString("ungroup") == "on"
+        llm.regroupAmounts = promptBuilder.ungroupAmounts
         pipeline = RetrievalPipeline(
             store, db.memoryDao(), db.chunkDao(), keywordSearch,
             promptBuilder, resolver, llm,

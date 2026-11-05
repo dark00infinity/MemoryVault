@@ -165,6 +165,10 @@ class LlmService @Inject constructor(
     @Volatile
     var snapValues: Boolean = false
 
+    /** Groups the amounts of an answer again in the phone's way (see PromptBuilder.ungroupAmounts). Off in the app; -e ungroup on. */
+    @Volatile
+    var regroupAmounts: Boolean = false
+
     /**
      * Whether an answer is labelled "found" or "possibly, please check" (see [SlotCheck]). Off until a quality run shows that
      * it catches wrong answers without turning right ones into "check"; on only to measure it (`-e levels on`).
@@ -330,6 +334,8 @@ class LlmService @Inject constructor(
                     }
                     streamTrace?.invoke("verifier", if (unsupported.isEmpty()) "accepted" else "rejected, values not in the evidence: $unsupported")
                     if (unsupported.isEmpty()) {
+                        // The model read the amounts without grouping (PromptBuilder.ungroupAmounts): group them again for the person.
+                        if (regroupAmounts) shownText = AmountGrouping.regroup(shownText, evidence, context.resources.configuration.locales[0])
                         typed(shownText, sanitizer)
                     } else {
                         // A value the saved text does not contain: do not show the answer, show what the text says.

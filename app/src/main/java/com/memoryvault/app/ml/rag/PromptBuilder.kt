@@ -88,10 +88,19 @@ class PromptBuilder @Inject constructor(
         append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
         if (dateNote != null) append("\n$dateNote")
         append("\n\n")
-        append(contextBlock(chunks, memories, nowMillis))
+        // The model reads amounts without grouping commas when ungroupAmounts is on; the evidence (buildEvidence) keeps them.
+        append(contextBlock(chunks, memories, nowMillis).let { if (ungroupAmounts) AmountGrouping.ungroup(it) else it })
         append("Question: ")
         append(PromptText.sanitize(question))
     }
+
+    /**
+     * Writes amounts without grouping commas in the context the model reads ("19,378.56" as "19378.56"), so it does not
+     * garble them around the commas when it copies them; LlmService.regroupAmounts groups them again in the shown answer.
+     * Off in the app; measured with -e ungroup on.
+     */
+    @Volatile
+    var ungroupAmounts: Boolean = false
 
     /**
      * The part of the prompt that comes from the person's own data: the note about the period, the saved text with its
