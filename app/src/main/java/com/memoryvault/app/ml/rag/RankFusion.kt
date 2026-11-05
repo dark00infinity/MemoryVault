@@ -62,6 +62,7 @@ object ContextSelector {
         charBudget: Int,
         perFileCap: Int? = null,
         skipped: MutableMap<String, String>? = null,
+        cost: (Chunk) -> Int = { it.text.length },
     ): List<Chunk> {
         val chosen = ArrayList<Chunk>()
         val seenTexts = HashSet<String>()
@@ -76,8 +77,9 @@ object ContextSelector {
             if (chunk == null) { skipped?.put(id, "not loaded (too far down)"); continue }
             if (!seenTexts.add(chunk.text.trim())) { skipped?.put(id, "same text as a chunk already chosen"); continue }
             if (perFileCap != null && (perFile[chunk.fileId] ?: 0) >= perFileCap) { skipped?.put(id, "per-file cap of $perFileCap"); continue }
-            if (chosen.isNotEmpty() && chunk.text.length > budget) { skipped?.put(id, "size budget"); continue }
-            budget -= chunk.text.length
+            val size = cost(chunk)
+            if (chosen.isNotEmpty() && size > budget) { skipped?.put(id, "size budget"); continue }
+            budget -= size
             perFile.merge(chunk.fileId, 1, Int::plus)
             chosen.add(chunk)
         }

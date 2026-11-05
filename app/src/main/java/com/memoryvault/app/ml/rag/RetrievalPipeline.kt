@@ -86,6 +86,14 @@ class RetrievalPipeline @Inject constructor(
 
     private val candidateExtractor by lazy { com.memoryvault.app.ml.facts.CandidateExtractor(dateResolver) }
 
+    /**
+     * The context budget in estimated tokens instead of [CONTEXT_CHAR_BUDGET] characters (null: characters, as in the app).
+     * A digit-heavy chunk costs far more tokens per character than prose (Gemma reads every digit as one token), so a
+     * character budget lets a statement crowd out everything else and leaves prose short. Measured with -e contextTokens N.
+     */
+    @Volatile
+    var contextTokenBudget: Int? = null
+
     /** Receives what each search channel and the fusion did for a question (the fusion diagnostic of the quality tests); null in the app. */
     @Volatile
     var fusionTrace: ((FusionTrace) -> Unit)? = null
@@ -195,10 +203,11 @@ class RetrievalPipeline @Inject constructor(
             rankedIds = rankedIds,
             candidates = others + dateFocus,
             maxChunks = if (several) MAX_LIST_ITEMS else if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
-            charBudget = CONTEXT_CHAR_BUDGET,
+            charBudget = contextTokenBudget ?: CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
             perFileCap = if (several) 1 else if (mention != null) 2 else perFileLimit,
             skipped = skips,
+            cost = if (contextTokenBudget != null) { chunk -> PointerReply.estimatedTokens(chunk.text) } else { chunk -> chunk.text.length },
         )
         fusionTrace?.invoke(FusionTrace(channels, inOrder, rankedIds, selected.map { it.id }, skips.orEmpty()))
 

@@ -120,4 +120,21 @@ class PromptBuilderTest {
         val prompt = promptBuilder.buildPrompt("is it overdue", listOf(chunk), emptyList(), nowMillis = fixedNow)
         assertTrue(prompt.contains("Due date: 12 October 2026 (tomorrow)"))
     }
+
+    @Test
+    fun `with the header line on, a later chunk says how its item begins`() {
+        val memory = MemoryItem(
+            id = "f1", filename = "statement.pdf", title = "Statement", uploadDate = 0, modifiedDate = 0, mimeType = "application/pdf",
+            size = 100, type = MemoryType.PDF, status = MemoryStatus.READY,
+            extractedText = listOf("", "  ", "NORTHFIELD BANK - Statement of account, August 2026", "Account 0214 5530 99", "...").joinToString("\n"),
+        )
+        val first = Chunk(id = "c0", text = "NORTHFIELD BANK - Statement of account, August 2026", fileId = "f1", chunkIndex = 0)
+        val later = Chunk(id = "c3", text = "12 Aug LIC PREMIUM Rs 4,250.00", fileId = "f1", chunkIndex = 3)
+        val builder = com.memoryvault.app.testing.TestDates.promptBuilder()
+        assertTrue("off by default", !builder.buildPrompt("lic premium?", listOf(later), listOf(memory)).contains("which begins"))
+        builder.headerLine = true
+        val prompt = builder.buildPrompt("lic premium?", listOf(first, later), listOf(memory))
+        assertEquals("only the later chunk carries it", 1, Regex("which begins").findAll(prompt).count())
+        assertTrue(prompt.contains("which begins: \"NORTHFIELD BANK - Statement of account, August 2026\")"))
+    }
 }

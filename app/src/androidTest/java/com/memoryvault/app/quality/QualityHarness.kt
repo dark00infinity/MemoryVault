@@ -50,6 +50,9 @@ class QualityHarness private constructor(val context: Context, private val docs:
     /** The stages of the last answer: model (raw generator output), answer (after the no-answer check), verifier, snapped. */
     private val stages = LinkedHashMap<String, StringBuilder>()
 
+    @Volatile
+    private var answerStarted = 0L
+
     lateinit var db: MemoryVaultDatabase
     lateinit var pipeline: RetrievalPipeline
     lateinit var llm: LlmService
@@ -160,7 +163,11 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // Every run keeps the stages of the last answer (see OutcomeLog.stageSource); -e trace on also writes them to the log.
         val traceOn = InstrumentationRegistry.getArguments().getString("trace") == "on"
         llm.streamTrace = { stage, text ->
-            if (stage != "typed") synchronized(stages) { stages.getOrPut(stage) { StringBuilder() }.append(text) }
+            if (stage != "typed") synchronized(stages) {
+                // Time to the first token of the answer, from the start of its generation (see answer()).
+                if (stage == "model" && "model" !in stages && answerStarted > 0) stages["ttftMs"] = StringBuilder((System.nanoTime() - answerStarted).div(1_000_000).toString())
+                stages.getOrPut(stage) { StringBuilder() }.append(text)
+            }
             if (traceOn) android.util.Log.i("STREAM", "$stage|" + text.replace("\n", "\\n"))
         }
         OutcomeLog.stageSource = { synchronized(stages) { stages.mapValues { it.value.toString() } } }
@@ -168,6 +175,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))
         // -e notice off: the instructions without the sentence that says the saved text is data (task P3.1).
         promptBuilder.dataNotice = InstrumentationRegistry.getArguments().getString("notice") != "off"
+        // -e header on: each chunk after an item's first carries the item's first line in its source line.
+        promptBuilder.headerLine = InstrumentationRegistry.getArguments().getString("header") == "on"
         pipeline = RetrievalPipeline(
             store, db.memoryDao(), db.chunkDao(), keywordSearch,
             promptBuilder, resolver, llm,
@@ -183,6 +192,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
         // -e pointers on: answers are written through value pointers (the model names values by tag number, the app writes them from the saved text).
         pipeline.useValuePointers = InstrumentationRegistry.getArguments().getString("pointers") == "on"
+        // -e contextTokens N: the context budget in estimated tokens instead of 4,000 characters.
+        pipeline.contextTokenBudget = InstrumentationRegistry.getArguments().getString("contextTokens")?.toIntOrNull()
         // -e perFile off | N: how many chunks of one file may reach the answer (default 2, task P6.2).
         InstrumentationRegistry.getArguments().getString("perFile")?.let { pipeline.perFileLimit = it.toIntOrNull() }
         return this
@@ -247,7 +258,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
                 request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null, evidence = promptBuilder.buildEvidence(trimmed, chosen, memories))
             }
         }
+        answerStarted = System.nanoTime()
         llm.generateStream(request).collect { text.append(it) }
+        // The prompt as sent, in characters, next to the time to first token.
+        synchronized(stages) { stages["promptChars"] = StringBuilder(request.prompt.length.toString()) }
         return retrieval to text.toString()
     }
 
