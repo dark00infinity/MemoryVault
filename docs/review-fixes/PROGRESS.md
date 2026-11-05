@@ -46,6 +46,10 @@ Accuracy experiments are frozen by the owner: no new ones. The S24 is used for w
 
 **1,600-token context budget: on by default** (RetrievalPipeline.contextTokenBudget). The condition was that L232/H89/F83 stay in band: no answer changes on any of them (L232 215 on this build, F83 81/83, H89 78; H89 is one below the 79-81 band set with the first embedder, and the same 78 with the 4,000-character budget). Long-document set on the GPU 44 -> 53 of 88 (p = 0.035); one near-miss swap (a new wrong answer on 'maximum demand charge', a new right refusal on 'roaming in the USA').
 
+**Default backend: GPU, CPU as fallback (unchanged).** The owner's 219 real screenshots with 30 questions (personal data, kept outside the repository in ../real_test; lab app, EmbeddingGemma 2, 1,600-token budget): GPU 19/30, CPU 20/30 (only-GPU 0, only-CPU 1; 20 and 21 once the strict 'zingbus' judgement is counted right); all 4 must-refuse questions right on both; garbled digits 2 on the GPU, 0 on the CPU; time to first word median 3.3 s GPU, 10.9 s CPU (whole answer 4.7 s, 12.8 s). On real short items the CPU's gain is one question at three times the wait, so the GPU stays. Reading 219 screenshots took about 200 s (about 0.9 s each).
+
+**v1.1, found on the real screenshots (the same failures on both backends):** a question naming a date ('train on 3 August 2026') looks for items saved that day and misses the ticket (4 questions); fares in columns come apart in text recognition, so the model pairs the wrong price with the ride (3 Uber questions); text recognition misreads some identifiers (UHID 'RD11507' as 'RDI507').
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.
