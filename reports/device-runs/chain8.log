@@ -8,3 +8,5 @@ END gpu_t0_longdoc 11:57:52 battery=63 temp=412
 START cpu_t0_longdoc 11:57:53 battery=63 temp=412
 END cpu_t0_longdoc 12:27:20 battery=60 temp=430
 START base_locked 12:27:20 battery=60 temp=430
+END base_locked 12:42:43 battery=59 temp=417
+START base_heldout 12:42:43 battery=59 temp=417
