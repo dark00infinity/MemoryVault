@@ -39,8 +39,10 @@ interface TextGenerator {
     fun stop()
 
     companion object {
-        /** File extension of models for each runtime. */
+        /** File extension of the models the app runs (LiteRT-LM). */
         const val LITERT_EXTENSION = "litertlm"
+
+        /** File extension of the GGUF models of the removed llama.cpp runtime; only used to delete old downloads. */
         const val LLAMA_EXTENSION = "gguf"
     }
 }

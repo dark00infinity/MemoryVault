@@ -34,7 +34,7 @@ Everything is stored encrypted on your phone: your files with AES-256-GCM, and t
 ## Requirements
 
 - Android 10 (API 29) or newer
-- 64-bit ARM device (arm64-v8a). The bundled llama.cpp engine has no 32-bit build.
+- 64-bit ARM device (arm64-v8a). The app is built for 64-bit ARM only.
 - About 6 GB of RAM for the AI model (phones with less than about 4.5 GB report this instead of downloading it, and search keeps working), and about 3 GB of free storage for its download
 
 ## Build
@@ -126,7 +126,7 @@ Speed on a real phone (Samsung Galaxy S24, Exynos 2400, 8 GB), one question with
 
 Same Gemma 4 E2B weights; the speed difference is the runtime. LiteRT-LM 0.17 and later are built with Kotlin 2.4, which this project's Kotlin 2.3 and Hilt cannot read (0.16.0 builds), and its Flow-based streaming call needs a newer kotlinx.coroutines than the project uses (the callback form works). Answer quality with LiteRT-LM is below.
 
-The app now answers with LiteRT-LM (GPU first, CPU as fallback; llama.cpp stays available for GGUF models). Quality on the same three question sets, run on the Galaxy S24 itself at about 3 to 5 seconds per question:
+The app now answers with LiteRT-LM (GPU first, CPU as fallback); llama.cpp was removed once the CPU path had been measured (task P9.4). Quality on the same three question sets, run on the Galaxy S24 itself at about 3 to 5 seconds per question:
 
 | Set | LiteRT-LM on the phone | llama.cpp on the emulator (earlier runs) |
 |---|---|---|
@@ -217,7 +217,7 @@ app/src/main/java/com/memoryvault/app/
 
 This is an early version, tested on a Galaxy S24 (SM-S921B, Android 16) and on emulators. The unit tests, lint and the debug and test builds pass in CI; the on-device suites below are run by hand with `adb shell am instrument` (never `connectedAndroidTest`, which uninstalls the app and deletes the downloaded models). In particular:
 
-- Answers are written by Gemma 4 E2B on Google's LiteRT-LM (GPU first, CPU as the fallback). The download is about 2.6 GB (2,588,147,712 bytes), pinned to one commit of the model repository and checked against a SHA-256. An answer takes about 3 to 5 seconds on the S24. llama.cpp stays in the app for GGUF files only; the plan is to remove it once the CPU path of LiteRT-LM has been shown to hold the quality bands (see `docs/review-fixes/IMPLEMENTATION_PLAN.md`, task P9.4).
+- Answers are written by Gemma 4 E2B on Google's LiteRT-LM (GPU first, CPU as the fallback). The download is about 2.6 GB (2,588,147,712 bytes), pinned to one commit of the model repository and checked against a SHA-256. An answer takes about 3 to 5 seconds on the S24. llama.cpp has been removed (task P9.4): on the S24 CPU, LiteRT-LM scored L232 212, H89 78 and F83 78 against 217, 78 and 81 on the GPU (see `docs/review-fixes/PROGRESS.md`, R2.8b). An old GGUF download left on a phone is deleted once the current model is in place.
 - Without the model, search still works and a question shows the closest text from the saved items, with a note that the answer model is not installed.
 - PDF text is read from the file's own text layer where it has one (through Jetpack `androidx.pdf`, which opens the file in a separate, isolated process), and from OCR of the drawn page where it has not (first 20 pages). Password-protected PDFs are reported as an error.
 - Model downloads are checked against a pinned SHA-256, but the model comes from a third-party Hugging Face repository.

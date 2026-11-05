@@ -60,10 +60,10 @@ class QualityHarness private constructor(val context: Context, private val docs:
     private lateinit var repository: MemoryRepositoryImpl
     private lateinit var service: FileProcessingService
 
-    /** -e runtime llama uses the llama.cpp model; anything else uses the LiteRT-LM one the app downloads. */
+    /** The LiteRT-LM model the app downloads (-e answerModel <file in models/> tries another, such as a larger Gemma). */
     val modelFile: File get() {
-        val llama = InstrumentationRegistry.getArguments().getString("runtime") == "llama"
-        return File(context.filesDir, if (llama) "models/gemma-4-e2b-it-q4km.gguf" else "models/$MODEL_ID.litertlm")
+        val other = InstrumentationRegistry.getArguments().getString("answerModel")
+        return File(context.filesDir, if (other != null) "models/$other" else "models/$MODEL_ID.litertlm")
     }
     val modelAvailable: Boolean get() = modelFile.exists() && modelFile.length() > 1_000_000_000L
 

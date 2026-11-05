@@ -16,11 +16,10 @@ class GenerationStalledException(val firstToken: Boolean, val waitedMillis: Long
 data class WatchdogLimits(val firstTokenMillis: Long, val betweenTokensMillis: Long) {
     companion object {
         /**
-         * Measured answers take 1.8 s (GPU) and 3.8 s (CPU) on LiteRT-LM, and 25-53 s in all on llama.cpp's CPU, so these
-         * are several times the normal wait: a limit that fires on a slow but working phone is worse than none.
+         * Measured answers take 1.8 s (GPU) and 3.8 s (CPU) on LiteRT-LM, so these are several times the normal wait: a
+         * limit that fires on a slow but working phone is worse than none.
          */
-        fun forRuntime(gpu: Boolean, llamaCpp: Boolean): WatchdogLimits = when {
-            llamaCpp -> WatchdogLimits(firstTokenMillis = 180_000, betweenTokensMillis = 30_000)
+        fun forRuntime(gpu: Boolean): WatchdogLimits = when {
             gpu -> WatchdogLimits(firstTokenMillis = 20_000, betweenTokensMillis = 10_000)
             else -> WatchdogLimits(firstTokenMillis = 60_000, betweenTokensMillis = 10_000)
         }

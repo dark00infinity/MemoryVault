@@ -187,7 +187,7 @@
 
 One function needs Google Play services: Scan a document uses the ML Kit Document Scanner, which is part of Google Play services, so it only works on phones that have it, and Google Play services may download the scanner module the first time you use it. Everything else works without Google Play services.
 
-This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX (including Jetpack PDF, which reads the text of PDF files), Jetpack Compose, Room, Kotlin, Hilt, WorkManager and OkHttp (Apache License 2.0); llama.cpp (MIT); SQLCipher by Zetetic (BSD-style licence). Their full licence texts are available from their projects.</string>
+This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX (including Jetpack PDF, which reads the text of PDF files), Jetpack Compose, Room, Kotlin, Hilt, WorkManager and OkHttp (Apache License 2.0); SQLCipher by Zetetic (BSD-style licence). Their full licence texts are available from their projects.</string>
     <string name="about_version">Version %1$s</string>
 
     <!-- App lock -->

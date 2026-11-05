@@ -216,7 +216,7 @@ The pipeline lives in `RetrievalPipeline` and `LlmService`. Each step exists bec
 | Search fallback | Universal Sentence Encoder, bundled | small | MediaPipe | 100 dimensions; used until EmbeddingGemma is in place |
 | Text in images | ML Kit text recognition v2, bundled | in the APK | ML Kit | PDFs are drawn page by page first |
 
-**Runtime choice.** The first engine was llama.cpp on the CPU with a GGUF file: 25 to 53 seconds per answer on the S24. LiteRT-LM on the GPU: about 0.9 seconds to the first word and about 1.8 seconds for a whole answer (2.6 seconds of extra load time on start). The same weights; the difference is the runtime. llama.cpp stays available for GGUF files.
+**Runtime choice.** The first engine was llama.cpp on the CPU with a GGUF file: 25 to 53 seconds per answer on the S24. LiteRT-LM on the GPU: about 0.9 seconds to the first word and about 1.8 seconds for a whole answer (2.6 seconds of extra load time on start). The same weights; the difference is the runtime. llama.cpp has since been removed (task P9.4).
 
 **GPU safety.** The first GPU start leaves a marker; if the process dies before it is cleared, the next start uses the CPU and remembers the GPU is unusable on that device.
 

@@ -8,7 +8,6 @@ import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.LiteRtGenerator
-import com.memoryvault.app.ml.llm.LlamaCppGenerator
 import com.memoryvault.app.ml.llm.OutputConstraint
 import com.memoryvault.app.core.domain.model.PointerPrompt
 import com.memoryvault.app.ml.llm.TextGenerator
@@ -27,7 +26,7 @@ import javax.inject.Singleton
 
 /**
  * LLM inference abstraction. Supports streaming token generation.
- * When the model is loaded it runs on the on-device LiteRT-LM (or, for a GGUF model, llama.cpp) runtime; otherwise it answers with
+ * When the model is loaded it runs on the on-device LiteRT-LM runtime (GPU, or CPU when the GPU cannot be used); otherwise it answers with
  * the best matching sentence from the retrieved text, so the app works before the download.
  */
 interface LlmProvider {
@@ -202,9 +201,8 @@ class LlmService @Inject constructor(
     private fun constraint(pattern: String): OutputConstraint? =
         if (constrainedJudgements) OutputConstraint.Regex(pattern) else null
 
-    // The runtime follows the model file: ".litertlm" runs on LiteRT-LM (GPU or CPU), ".gguf" on llama.cpp.
+    // The model runs on LiteRT-LM (GPU, or CPU when the GPU cannot be used).
     private val liteRt: LiteRtGenerator by lazy { LiteRtGenerator(context) }
-    private val llama: LlamaCppGenerator by lazy { LlamaCppGenerator(context) }
 
     @Volatile
     private var active: TextGenerator? = null
@@ -248,11 +246,11 @@ class LlmService @Inject constructor(
     /** How long to wait for a model before giving up on it (see [GenerationWatchdog]); tests make it short. */
     @androidx.annotation.VisibleForTesting
     internal var limitsFor: (TextGenerator) -> WatchdogLimits = { generator ->
-        WatchdogLimits.forRuntime(gpu = (generator as? LiteRtGenerator)?.backendInUse == "gpu", llamaCpp = generator is LlamaCppGenerator)
+        WatchdogLimits.forRuntime(gpu = (generator as? LiteRtGenerator)?.backendInUse == "gpu")
     }
 
     private fun generatorFor(path: String): TextGenerator =
-        generatorOverride ?: if (path.endsWith("." + TextGenerator.LLAMA_EXTENSION)) llama else liteRt
+        generatorOverride ?: liteRt
 
     override val notFoundMessage: String
         get() = context.getString(R.string.answer_not_found)

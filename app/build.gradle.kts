@@ -67,8 +67,7 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // The llama.cpp engine is built for arm64-v8a and x86_64 only, so 32-bit
-            // ABIs would crash on first AI use; ship arm64 only for real devices.
+            // The native engines (LiteRT-LM, SQLCipher) are shipped for arm64-v8a and x86_64; ship arm64 only for real devices.
             // For a release build that must run on the emulator: -Pabis=arm64-v8a,x86_64
             val abis = (project.findProperty("abis") as String?) ?: "arm64-v8a"
             ndk { abiFilters += abis.split(",").map { it.trim() } }
@@ -105,9 +104,8 @@ android {
     }
 
     packaging {
-        // The GGUF engine discovers its ggml CPU backend libraries by scanning the
-        // native library directory, so they must be extracted to disk at install
-        // time instead of being loaded straight from inside the APK.
+        // Native libraries are extracted to disk at install time. Needed first by llama.cpp (removed, task P9.4); every
+        // measurement of LiteRT-LM on the phone was made this way, so it stays until a device run shows the other works.
         jniLibs { useLegacyPackaging = true }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -172,9 +170,6 @@ dependencies {
 
     // SAF folder auto-indexing
     implementation(libs.androidx.documentfile)
-
-    // On-device llama.cpp engine (built from upstream examples/llama.android, see libs/README.md)
-    implementation(files("../libs/llama-android-release.aar"))
 
     // Security
     implementation(libs.tink.android)

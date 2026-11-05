@@ -118,12 +118,10 @@ class GenerationWatchdogTest {
 
     @Test
     fun `the limits are longer for the slower runtimes`() {
-        val gpu = WatchdogLimits.forRuntime(gpu = true, llamaCpp = false)
-        val cpu = WatchdogLimits.forRuntime(gpu = false, llamaCpp = false)
-        val llama = WatchdogLimits.forRuntime(gpu = false, llamaCpp = true)
+        val gpu = WatchdogLimits.forRuntime(gpu = true)
+        val cpu = WatchdogLimits.forRuntime(gpu = false)
         assertEquals(20_000, gpu.firstTokenMillis)
         assertEquals(60_000, cpu.firstTokenMillis)
-        assertTrue(llama.firstTokenMillis > cpu.firstTokenMillis && llama.betweenTokensMillis > cpu.betweenTokensMillis)
         assertEquals(10_000, gpu.betweenTokensMillis)
     }
 
