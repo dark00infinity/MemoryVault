@@ -48,3 +48,7 @@ END tok1600_english 09:48:43 battery=74 temp=415
 START cpu_base_longdoc 09:48:43 battery=74 temp=415
 END cpu_base_longdoc 10:18:11 battery=71 temp=428
 START cpu_tok1200_longdoc 10:18:11 battery=71 temp=428
+END cpu_tok1200_longdoc 10:41:38 battery=69 temp=430
+START cpu_tok1600_longdoc 10:41:38 battery=69 temp=430
+END cpu_tok1600_longdoc 11:08:05 battery=66 temp=430
+ALLDONE 11:08:05 battery=66 temp=430
