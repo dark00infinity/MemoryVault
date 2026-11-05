@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,6 +40,9 @@ class FileStorageRepositoryImpl @Inject constructor(
                     FileLimits.copyCapped(input, output)
                 }
             } ?: throw IllegalStateException("Cannot open URI: $uri")
+            // To disk now: a phone that restarts by itself loses what is still in its write cache, and the item would then
+            // point at a file of zeros (seen on a Galaxy S24 with its first firmware).
+            RandomAccessFile(dest, "rw").use { it.fd.sync() }
         } catch (e: Exception) {
             // Don't leave a half-written encrypted file behind.
             runCatching { dest.delete() }

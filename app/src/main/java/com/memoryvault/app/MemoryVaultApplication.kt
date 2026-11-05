@@ -6,8 +6,10 @@ import androidx.work.WorkManager
 import com.memoryvault.app.core.common.util.TempFiles
 import com.memoryvault.app.ml.model.EmbeddingModelManager
 import com.memoryvault.app.ml.model.EmbeddingModelWorker
+import com.memoryvault.app.ml.storage.FileProcessingWorker
 import com.memoryvault.app.ml.storage.FolderScanWorker
 import com.memoryvault.app.ml.storage.ReindexWorker
+import com.memoryvault.app.ml.storage.RestartRecovery
 import com.memoryvault.app.ml.vector.VectorStore
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +35,12 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var llmService: com.memoryvault.app.ml.rag.LlmService
+
+    @Inject
+    lateinit var restartRecovery: RestartRecovery
+
+    @Inject
+    lateinit var textEmbedder: com.memoryvault.app.ml.embedding.TextEmbedderEngine
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -63,6 +71,7 @@ class MemoryVaultApplication : Application(), Configuration.Provider {
             // Plaintext copies (camera photos, PDFs being read) that a stopped process left behind.
             runCatching { TempFiles.sweep(this@MemoryVaultApplication) }
             runCatching { embeddingModel.restore() }
+            runCatching { restartRecovery.run(textEmbedder.modelId) { FileProcessingWorker.enqueueIfMissing(workManager, it) } }
             ReindexWorker.enqueue(workManager)
             EmbeddingModelWorker.enqueue(workManager)
             // Read the saved vectors into the search index now, not during the first question.

@@ -50,6 +50,9 @@ interface MemoryDao {
     @Query("SELECT COUNT(*) FROM memories")
     suspend fun countMemories(): Int
 
+    @Query("SELECT id FROM memories WHERE status = 'PROCESSING'")
+    suspend fun getProcessingIds(): List<String>
+
     /**
      * Memories whose file name, title, tags or note match a full-text expression from [FtsQuery]: what the user called the
      * item. One MATCH per column, joined with UNION, because FTS4 cannot combine several MATCH terms with OR.
