@@ -201,8 +201,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
         pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
         // -e pointers on: answers are written through value pointers (the model names values by tag number, the app writes them from the saved text).
         pipeline.useValuePointers = InstrumentationRegistry.getArguments().getString("pointers") == "on"
-        // -e contextTokens N: the context budget in estimated tokens instead of 4,000 characters.
-        pipeline.contextTokenBudget = InstrumentationRegistry.getArguments().getString("contextTokens")?.toIntOrNull()
+        // -e contextTokens N | off: another context budget in estimated tokens, or the earlier 4,000 characters.
+        InstrumentationRegistry.getArguments().getString("contextTokens")?.let { pipeline.contextTokenBudget = it.toIntOrNull() }
         // -e perFile off | N: how many chunks of one file may reach the answer (default 2, task P6.2).
         InstrumentationRegistry.getArguments().getString("perFile")?.let { pipeline.perFileLimit = it.toIntOrNull() }
         return this

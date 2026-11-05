@@ -38,6 +38,14 @@ git commit -m "[Pn.m] ..."
 
 Never `--no-verify`. A commit blocked by the guard is fixed, not bypassed.
 
+## Direction since 5 Nov 2026: release first
+
+Accuracy experiments are frozen by the owner: no new ones. The S24 is used for what involves the generator, speed or battery; retrieval and embedding evaluations, if any are needed, run on the PC (RTX 3060). No training.
+
+**Moved to v1.1 (not before the first upload):** fact ledger (P11: role extraction use, field keys in fusion, role-absent refusals, reminders), gold role labels, near-miss set and review, rewriting ablation, any new retrieval or prompt work, header line (-e header on), ungrouped amounts (-e ungroup on), speculative decoding, per-file cap 3. The code behind their flags stays, off.
+
+**1,600-token context budget: on by default** (RetrievalPipeline.contextTokenBudget). The condition was that L232/H89/F83 stay in band: no answer changes on any of them (L232 215 on this build, F83 81/83, H89 78; H89 is one below the 79-81 band set with the first embedder, and the same 78 with the 4,000-character budget). Long-document set on the GPU 44 -> 53 of 88 (p = 0.035); one near-miss swap (a new wrong answer on 'maximum demand charge', a new right refusal on 'roaming in the USA').
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.

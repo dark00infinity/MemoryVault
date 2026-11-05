@@ -87,12 +87,12 @@ class RetrievalPipeline @Inject constructor(
     private val candidateExtractor by lazy { com.memoryvault.app.ml.facts.CandidateExtractor(dateResolver) }
 
     /**
-     * The context budget in estimated tokens instead of [CONTEXT_CHAR_BUDGET] characters (null: characters, as in the app).
-     * A digit-heavy chunk costs far more tokens per character than prose (Gemma reads every digit as one token), so a
-     * character budget lets a statement crowd out everything else and leaves prose short. Measured with -e contextTokens N.
+     * The context budget in estimated tokens (null: [CONTEXT_CHAR_BUDGET] characters). A digit-heavy chunk costs far more tokens
+     * per character than prose (Gemma reads every digit as one token), so a character budget lets a statement crowd out
+     * everything else. Measured on the S24 GPU (R2.10b): long-document set 44 -> 53 of 88, the older sets unchanged.
      */
     @Volatile
-    var contextTokenBudget: Int? = null
+    var contextTokenBudget: Int? = DEFAULT_CONTEXT_TOKENS
 
     /** Receives what each search channel and the fusion did for a question (the fusion diagnostic of the quality tests); null in the app. */
     @Volatile
@@ -345,6 +345,7 @@ class RetrievalPipeline @Inject constructor(
         const val CONTENT_DATED_CHUNKS = 12
         const val MAX_LIST_ITEMS = 12
         const val CONTEXT_CHAR_BUDGET = 4000
+        const val DEFAULT_CONTEXT_TOKENS = 1_600
         const val MAX_OTHER_CHUNKS_WITH_DATE = 2
         const val DEFAULT_PER_FILE_LIMIT = 2
     }
