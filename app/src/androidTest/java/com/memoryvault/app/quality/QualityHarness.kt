@@ -152,6 +152,12 @@ class QualityHarness private constructor(val context: Context, private val docs:
             com.memoryvault.app.ml.llm.LiteRtGenerator.benchmark = args.getString("bench") == "on"
             // -e backend cpu: LiteRT-LM on the CPU only (the path a phone without a usable GPU takes).
             com.memoryvault.app.ml.llm.LiteRtGenerator.forceCpu = args.getString("backend") == "cpu"
+            // -e activation f32 | f16: the number type of the activations (the GPU's precision; see LiteRtGenerator.activationDataType).
+            com.memoryvault.app.ml.llm.LiteRtGenerator.activationDataType = when (args.getString("activation")) {
+                "f32" -> com.google.ai.edge.litertlm.ActivationDataType.FLOAT32
+                "f16" -> com.google.ai.edge.litertlm.ActivationDataType.FLOAT16
+                else -> null
+            }
         }
         // -e levels on: labels answers found / possibly right (task P5.2), to measure what the slot check catches.
         llm.answerLevels = InstrumentationRegistry.getArguments().getString("levels") == "on"

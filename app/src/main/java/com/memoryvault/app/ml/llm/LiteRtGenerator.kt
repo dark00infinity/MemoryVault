@@ -94,12 +94,12 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     private fun create(path: String, backend: Backend, name: String): Engine? {
         return try {
-            val config = EngineConfig(
-                modelPath = path,
-                backend = backend,
-                maxNumTokens = maxContextTokens,
-                cacheDir = context.cacheDir.path,
-            )
+            val type = activationDataType
+            val config = if (type == null) {
+                EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path)
+            } else {
+                EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path, activationDataType = type)
+            }
             // Read when the engine starts, so they are set first. The benchmark is only on in debug builds and for measuring.
             ExperimentalFlags.enableBenchmark = benchmark
             speculativeDecoding?.let { ExperimentalFlags.enableSpeculativeDecoding = it }
@@ -209,6 +209,13 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
         /** Logs time to first token and tokens per second after every reply (tag LiteRtBench). */
         @Volatile var benchmark: Boolean = false
+
+        /**
+         * The number type of the model's activations; null leaves the library's choice. On the S24 GPU the long-document set
+         * lost digits when the model copied them (16 garbled values in 88 answers) and the CPU lost none: measured with
+         * -e activation f32 | f16 to see whether the GPU's half precision is the cause.
+         */
+        @Volatile var activationDataType: com.google.ai.edge.litertlm.ActivationDataType? = null
 
         /** Skips the GPU and runs on the CPU (harness -e backend cpu), to measure the CPU path before llama.cpp goes (task P9.4). */
         @Volatile var forceCpu: Boolean = false
