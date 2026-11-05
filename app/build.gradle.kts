@@ -78,6 +78,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // The release build (R8 and all) under the lab application id and debug key, to run it on the phone next to the real app.
+        create("labRelease") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".lab"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
