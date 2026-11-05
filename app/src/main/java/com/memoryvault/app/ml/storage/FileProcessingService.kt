@@ -48,8 +48,12 @@ class FileProcessingService @Inject constructor(
     private val embeddingService: EmbeddingService,
     private val vectorStore: VectorStore,
     private val chunkDates: ChunkDateIndexer,
+    private val pacer: IndexingPacer,
 ) {
-    suspend fun processFile(memoryId: String) = withContext(Dispatchers.IO) {
+    /** One item at a time, with a short rest after every few (see [IndexingPacer]). */
+    suspend fun processFile(memoryId: String) = pacer.paced { process(memoryId) }
+
+    private suspend fun process(memoryId: String) = withContext(Dispatchers.IO) {
         val memory = memoryRepository.getMemoryById(memoryId) ?: return@withContext
         try {
             val file = File(memory.localPath)
@@ -193,9 +197,11 @@ class FileProcessingService @Inject constructor(
                 }
                 if (label.isEmpty()) chunk.text else "$label. ${chunk.text}"
             }
-            val embeddings = embeddingService.embedLabelled(labelled)
-            batch.zip(embeddings).forEach { (chunk, embedding) ->
-                vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding.vector, embedding.modelId)
+            pacer.paced(items = batch.size) {
+                val embeddings = embeddingService.embedLabelled(labelled)
+                batch.zip(embeddings).forEach { (chunk, embedding) ->
+                    vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding.vector, embedding.modelId)
+                }
             }
         }
     }

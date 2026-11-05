@@ -40,12 +40,13 @@ import com.memoryvault.app.ml.vector.VectorStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
 
 /** A fully wired copy of the app's search and answer path over the [Corpus], using the real engines. */
-class QualityHarness private constructor(val context: Context, private val docs: List<Doc>, private val embedderFile: File?) {
+class QualityHarness private constructor(val context: Context, private val docs: List<Doc>, private val embedderFile: File?, private val databaseName: String?) {
 
     /** The stages of the last answer: model (raw generator output), answer (after the no-answer check), verifier, snapped. */
     private val stages = LinkedHashMap<String, StringBuilder>()
@@ -71,11 +72,22 @@ class QualityHarness private constructor(val context: Context, private val docs:
     val modelAvailable: Boolean get() = modelFile.exists() && modelFile.length() > 1_000_000_000L
 
     private suspend fun build(): QualityHarness {
-        db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
-        engine = TextEmbedderEngine(context)
+        // A name: an encrypted file, as in the app, that outlives the test (restart tests). Otherwise it exists only in memory.
+        db = if (databaseName != null) com.memoryvault.app.di.DatabaseModule.build(context, databaseName) else Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
+        // -e sharedEngine on: the engine of the app itself, as in real use, instead of a second one beside it.
+        val shared = InstrumentationRegistry.getArguments().getString("sharedEngine") == "on"
+        engine = if (shared) {
+            val app = context.applicationContext as com.memoryvault.app.MemoryVaultApplication
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) { app.embeddingModel.state.first { it is com.memoryvault.app.ml.model.EmbeddingModelState.Ready } }
+            app.textEmbedder
+        } else {
+            TextEmbedderEngine(context)
+        }
         // -e embedder <file name in the app's files folder> tries another embedding model.
-        InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
-        embedderFile?.let { engine.useModel(it) }
+        if (!shared) {
+            InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
+            embedderFile?.let { engine.useModel(it) }
+        }
         // EmbeddingGemma 2 (a .litertlm file) only: -e dim 768|512|256|128 sets the vector length, -e prefix qa uses the question-answering task text for questions.
         InstrumentationRegistry.getArguments().getString("dim")?.toIntOrNull()?.let { engine.outputDimension = it }
         if (InstrumentationRegistry.getArguments().getString("prefix") == "qa") engine.queryPrefix = TextEmbedderEngine.V2_QUERY_PREFIX_QA
@@ -95,6 +107,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
             // -e chunker tokens: chunks sized to the search model's token limit (task P4.1).
             Chunker().apply { useTokenBudget = InstrumentationRegistry.getArguments().getString("chunker") == "tokens" }, embeddings, store,
             ChunkDateIndexer(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), db.chunkDao()),
+            // -e pacing off: no rests between items, to compare.
+            if (InstrumentationRegistry.getArguments().getString("pacing") == "off") com.memoryvault.app.ml.storage.IndexingPacer(pauseMillis = 0) else com.memoryvault.app.ml.storage.IndexingPacer(),
         )
 
         val dir = File(context.cacheDir, "quality").apply { deleteRecursively(); mkdirs() }
@@ -211,6 +225,21 @@ class QualityHarness private constructor(val context: Context, private val docs:
     /** The background re-embedding the app runs after the search model changed (FileProcessingService.reindexIfNeeded). */
     suspend fun reindex() = service.reindexIfNeeded()
 
+    /** An item as the app saves it before reading it: [file] kept, status PROCESSING. */
+    suspend fun addPending(file: File, type: MemoryType, mime: String) {
+        val now = System.currentTimeMillis()
+        repository.insertMemory(
+            MemoryItem(
+                id = file.name, filename = file.name, title = file.name.substringBeforeLast('.'), uploadDate = now, modifiedDate = now,
+                mimeType = mime, size = file.length(), userNote = "", localPath = file.absolutePath, status = MemoryStatus.PROCESSING,
+                type = type, capturedDate = now,
+            ),
+        )
+    }
+
+    /** Reads an item that was saved earlier, as the background work does. */
+    suspend fun process(id: String) = service.processFile(id)
+
     /** Saves a real image file as an item, saved at [savedMillis], and reads it as the app does. */
     suspend fun addImage(file: File, savedMillis: Long) {
         repository.insertMemory(
@@ -278,7 +307,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         return retrieval to text.toString()
     }
 
-    private fun png(lines: List<String>): ByteArray {
+    fun png(lines: List<String>): ByteArray {
         val bitmap = Bitmap.createBitmap(1200, 150 + lines.size * 90, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
@@ -294,7 +323,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     companion object {
         const val MODEL_ID = "gemma-4-e2b-it-litertlm"
 
-        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs, embedderFile: File? = null): QualityHarness = QualityHarness(context, docs, embedderFile).build()
+        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs, embedderFile: File? = null, databaseName: String? = null): QualityHarness = QualityHarness(context, docs, embedderFile, databaseName).build()
 
         /**
          * Does [answer] contain what [expected] says, however it is written? Amounts and times are compared
