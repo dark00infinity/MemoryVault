@@ -52,6 +52,38 @@ Accuracy experiments are frozen by the owner: no new ones. The S24 is used for w
 
 **v1.1, found on the real screenshots (the same failures on both backends):** a question naming a date ('train on 3 August 2026') looks for items saved that day and misses the ticket (4 questions); fares in columns come apart in text recognition, so the model pairs the wrong price with the ride (3 Uber questions); text recognition misreads some identifiers (UHID 'RD11507' as 'RDI507').
 
+## Phone restarts during indexing (6 Nov 2026)
+
+The "USB drops" of the earlier runs were hardware watchdog restarts of the test Galaxy S24 (13 in about 26 hours; every kernel log read says `RESET CAUSE - WATCHDOG RESET`; battery 29-35C). Its firmware is the first one (`S921BXXU1AWM9`, December 2023) and cannot be updated, so it stands for the worst old-firmware phone. A restart undoes recent writes: unsynced files came back as zeros, and once a just-installed test package was gone. Vault data on this phone is dummy, so the export was skipped (owner's decision).
+
+**Cause: not found.** Restarts per test, all on the lab build:
+
+| Test | Runs | Restarts |
+|---|---|---|
+| Text recognition only, 300 items (170 s) | 1 | 0 |
+| Embedding on CPU, engine's own thread count, 300 items (71 s) | 2 | 1 |
+| Embedding on CPU, 4 threads (74 s) | 1 | 0 |
+| Embedding on CPU, 2 threads (111 s) | 1 | 0 |
+| Embedding on GPU (40-49 s) | 2 | 0 |
+| Database writes only, encrypted file (8 s) | 1 | 0 |
+| RestartRecoveryDeviceTest, a second engine beside the app's | 7 | 4 |
+| The same with the app's own single engine and 4 threads | 8 | 4 |
+
+The single-step runs are too few to clear any step. Two guesses were tested and failed: that CPU embedding alone does it (the repeat ran clean), and that two engines loaded at once do it (one engine restarts as often). Mixed work (reading, embedding and writing together) restarts far more often than any step alone. The kernel's own logs cannot be read on this phone.
+
+**Done regardless:**
+- Indexing runs on the CPU. Embedding always did; text recognition does too (ML Kit logs the XNNPACK delegate, and it has no setting for this). Embedding now uses 4 threads.
+- `IndexingPacer`: one item at a time, 2 s rest after every 10 items.
+- `RestartRecovery`: after a restart, integrity check (SQLCipher, SQLite pages, full-text indexes, doubled chunks), damage shown on the home screen; on every start, unfinished items go back to the background work. Saved files are forced to disk.
+
+**1,000 items, CPU, paced, encrypted file, plugged in:** 1 restart at about item 289, resumed by itself; 1,000 items, none lost or doubled, database sound after the restart and at the end. 17 minutes of indexing (about 1 s per item), 20.5 minutes with the restart. 38-39C. Battery: see below when measured.
+
+**Recovery drills (`scripts/restart_check.sh`):** process killed: 16 items left, finished, 40 of 40. `adb reboot`: 17 items left, finished, 40 of 40. Sound in both.
+
+**Real-vault migration (R2.5):** on the phone's existing vault, by installing the new build over it: database upgraded, EmbeddingGemma 2 active, old model file deleted, health check clean. The vault has only 2 items and 2 chunks, and the model file was pushed by hand because the phone had no network, so the app's own download was not part of this.
+
+**Firebase Test Lab:** ready but not run; needs the owner's Google sign-in and project (`docs/test_lab.md`).
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.

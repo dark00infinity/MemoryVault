@@ -33,6 +33,17 @@ class LiteRtEmbeddingBackend private constructor(private val engine: EmbeddingEn
     companion object {
         private const val TAG = "LiteRtEmbedding"
 
+        /** Device tests only (IndexingStepsTest): the app always embeds on the CPU. */
+        @Volatile
+        var useGpuForTest: Boolean = false
+
+        /**
+         * How many CPU threads embedding may use. Four keeps part of the phone free at no cost in time: 300 items took 74 s,
+         * against 71 s with the engine's own choice and 111 s with two threads (Galaxy S24).
+         */
+        @Volatile
+        var cpuThreads: Int? = 4
+
         private val TOO_LONG = Regex("""Input sequence length \((\d+)\) exceeds maximum supported signature length \((\d+)\)""")
 
         /** (tokens, limit) when [message] is the engine's "input too long" error; the engine is still usable after it. */
@@ -40,7 +51,7 @@ class LiteRtEmbeddingBackend private constructor(private val engine: EmbeddingEn
             message?.let { TOO_LONG.find(it) }?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
 
         fun create(context: Context, model: File, maxInputTokens: Int): LiteRtEmbeddingBackend? = runCatching {
-            val config = EmbeddingEngineConfig(modelPath = model.absolutePath, backend = Backend.CPU(), cacheDir = context.cacheDir.path, maxInputLength = maxInputTokens)
+            val config = EmbeddingEngineConfig(modelPath = model.absolutePath, backend = if (useGpuForTest) Backend.GPU() else Backend.CPU(cpuThreads, cpuThreads), cacheDir = context.cacheDir.path, maxInputLength = maxInputTokens)
             LiteRtEmbeddingBackend(EmbeddingEngine(config).also { it.initialize() })
         }.onFailure { Log.e(TAG, "Failed to create the LiteRT-LM embedding engine", it) }.getOrNull()
     }

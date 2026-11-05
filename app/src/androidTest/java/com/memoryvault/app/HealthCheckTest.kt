@@ -27,7 +27,13 @@ class HealthCheckTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = DatabaseModule.openSafely(context, MemoryVaultDatabase.DATABASE_NAME)
         try {
-            val model = if (java.io.File(context.filesDir, "models/embedding_gemma.task").exists()) TextEmbedderEngine.EMBEDDING_GEMMA_ID else TextEmbedderEngine.BUNDLED_ID
+            val models = java.io.File(context.filesDir, "models")
+            val model = when {
+                java.io.File(models, com.memoryvault.app.ml.model.EmbeddingModelCatalog.FILE_NAME).exists() ->
+                    "${TextEmbedderEngine.EMBEDDING_GEMMA2_ID}-d${TextEmbedderEngine.DEFAULT_V2_DIMENSION}-p1"
+                java.io.File(models, "embedding_gemma.task").exists() -> TextEmbedderEngine.EMBEDDING_GEMMA_ID
+                else -> TextEmbedderEngine.BUNDLED_ID
+            }
             val report = DatabaseHealth.check(db, model)
             Log.i("HEALTH", report.toString())
             assertEquals("SQLCipher integrity check: $report", 0, report.integrityProblems)
