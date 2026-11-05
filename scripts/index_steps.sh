@@ -26,6 +26,7 @@ back() {
 
 back
 for step in $STEPS; do
+  adb shell pm list instrumentation | grep -q lab || { adb install -r "${APKS:-app/build/outputs/apk/androidTest/lab}/app-lab-androidTest.apk" >/dev/null; adb shell sync; python -c "import time; time.sleep(30)"; }
   before=$(boots)
   started=$(date +%s)
   echo "== $step started $(date +%H:%M:%S), boot count $before" | tee -a "$OUT"

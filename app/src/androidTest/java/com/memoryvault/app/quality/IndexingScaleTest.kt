@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.memoryvault.app.core.data.room.DatabaseHealth
 import com.memoryvault.app.core.domain.model.MemoryStatus
+import com.memoryvault.app.ml.embedding.LiteRtEmbeddingBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -81,6 +82,7 @@ class IndexingScaleTest {
         val pictures = pictures(harness)
         val copies = File(context.cacheDir, "index_scale").apply { deleteRecursively(); mkdirs() }
         val started = System.currentTimeMillis()
+        val gpu = GpuBusy.Sampler()
         say("START $items items, $already already saved, ${battery()}")
         var done = 0
         for (i in 0 until items) {
@@ -90,11 +92,12 @@ class IndexingScaleTest {
             harness.addImage(copy, System.currentTimeMillis())
             copy.delete()
             done++
-            if (done % 100 == 0) say("$done more items in ${(System.currentTimeMillis() - started) / 1000} s, ${battery()}")
+            if (done % 100 == 0) say("$done more items in ${(System.currentTimeMillis() - started) / 1000} s, ${battery()}, ${gpu.summary()}")
         }
         val report = DatabaseHealth.check(harness.db, harness.engine.modelId)
-        say("END $done more items in ${(System.currentTimeMillis() - started) / 1000} s, ${battery()}, $report")
+        say("END $done more items in ${(System.currentTimeMillis() - started) / 1000} s, ${battery()}, ${gpu.stop()}, embedding on ${LiteRtEmbeddingBackend.activeBackend}, $report")
         assertEquals(items, report.items)
+        assertEquals("indexing never uses the GPU", "CPU", LiteRtEmbeddingBackend.activeBackend)
         assertTrue(report.toString(), report.sound)
         harness.db.close()
     }

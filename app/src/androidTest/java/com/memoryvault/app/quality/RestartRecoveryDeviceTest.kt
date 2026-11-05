@@ -94,7 +94,8 @@ class RestartRecoveryDeviceTest {
         val harness = open()
         saveAll(harness)
         val work = launch(Dispatchers.Default) { for (i in 0 until ITEMS) harness.process("item_$i.txt") }
-        while (harness.db.memoryDao().getProcessingIds().size > ITEMS / 2) delay(5)
+        val poll = InstrumentationRegistry.getArguments().getString("pollMillis")?.toLongOrNull() ?: 5L
+        while (harness.db.memoryDao().getProcessingIds().size > ITEMS / 2) delay(poll)
         work.cancel()
         work.join()
         harness.db.close()

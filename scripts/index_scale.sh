@@ -11,7 +11,7 @@ OUT=${1:-index_scale_run.txt}
 ITEMS=${2:-1000}
 LAB=com.memoryvault.app.lab
 RUNNER=$LAB.test/androidx.test.runner.AndroidJUnitRunner
-TEST_APK=app/build/outputs/apk/androidTest/lab/app-lab-androidTest.apk
+TEST_APK=${APKS:-app/build/outputs/apk/androidTest/lab}/app-lab-androidTest.apk
 
 wait_s() { python -c "import time; time.sleep($1)"; }
 boots() { adb shell settings get global boot_count 2>/dev/null | tr -d '\r'; }

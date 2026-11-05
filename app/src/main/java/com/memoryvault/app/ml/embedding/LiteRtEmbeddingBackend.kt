@@ -37,6 +37,11 @@ class LiteRtEmbeddingBackend private constructor(private val engine: EmbeddingEn
         @Volatile
         var useGpuForTest: Boolean = false
 
+        /** What the engine last started runs on: "CPU" in the app. Checked by IndexingScaleTest. */
+        @Volatile
+        var activeBackend: String? = null
+            private set
+
         /**
          * How many CPU threads embedding may use. Four keeps part of the phone free at no cost in time: 300 items took 74 s,
          * against 71 s with the engine's own choice and 111 s with two threads (Galaxy S24).
@@ -51,8 +56,12 @@ class LiteRtEmbeddingBackend private constructor(private val engine: EmbeddingEn
             message?.let { TOO_LONG.find(it) }?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
 
         fun create(context: Context, model: File, maxInputTokens: Int): LiteRtEmbeddingBackend? = runCatching {
-            val config = EmbeddingEngineConfig(modelPath = model.absolutePath, backend = if (useGpuForTest) Backend.GPU() else Backend.CPU(cpuThreads, cpuThreads), cacheDir = context.cacheDir.path, maxInputLength = maxInputTokens)
-            LiteRtEmbeddingBackend(EmbeddingEngine(config).also { it.initialize() })
+            val gpu = useGpuForTest
+            val config = EmbeddingEngineConfig(modelPath = model.absolutePath, backend = if (gpu) Backend.GPU() else Backend.CPU(cpuThreads, cpuThreads), cacheDir = context.cacheDir.path, maxInputLength = maxInputTokens)
+            LiteRtEmbeddingBackend(EmbeddingEngine(config).also { it.initialize() }).also {
+                activeBackend = if (gpu) "GPU" else "CPU"
+                Log.i(TAG, "Embedding engine started on the $activeBackend" + if (gpu) "" else ", $cpuThreads threads")
+            }
         }.onFailure { Log.e(TAG, "Failed to create the LiteRT-LM embedding engine", it) }.getOrNull()
     }
 }

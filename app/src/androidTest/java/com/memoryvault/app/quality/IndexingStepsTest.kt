@@ -63,7 +63,7 @@ class IndexingStepsTest {
         val temperature = (status?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
         val available = File("/proc/meminfo").readLines().firstOrNull { it.startsWith("MemAvailable") }
             ?.filter(Char::isDigit)?.toLongOrNull()?.div(1024)
-        return "${temperature}C, $available MB free"
+        return "${temperature}C, $available MB free, GPU ${GpuBusy.now()}%"
     }
 
     private fun tick(done: Int, total: Int) {

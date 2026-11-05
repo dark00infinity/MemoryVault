@@ -84,6 +84,12 @@ The single-step runs are too few to clear any step. Two guesses were tested and 
 
 **Firebase Test Lab:** ready but not run; needs the owner's Google sign-in and project (`docs/test_lab.md`).
 
+**Release prompt, task 1 (6 Nov):** background indexing confirmed CPU-only and paced. Proof: `IndexingScaleTest` fails unless the embedding engine started on the CPU, and it reads the kernel's GPU figure once a second: 1,000 items, GPU busy mean 0%, peak 11% (the screen draws with it), 1,010 samples. Text recognition logs the XNNPACK (CPU) delegate.
+
+Reruns with the same build: short mixed runs 4 restarts in 8; with the test's polling slowed from 5 to 200 ms, 3 in 8; 1,000 items 1 restart (item 35), then 965 items in 1,029 s, none lost or doubled. The earlier rate holds (about half; 1 in the 1,000-item run).
+
+**Pattern across 24 short runs:** a run started just after a restart never froze (0 of 11); a run started after a clean run nearly always did (10 of 12). A long run started right after a restart also went clean (2 of 2, 12 and 17 minutes). So state left over in the phone matters more than load. The search model's CPU cache file does not change between runs (dated 5 Nov), so it is not rewritten by this.
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.
