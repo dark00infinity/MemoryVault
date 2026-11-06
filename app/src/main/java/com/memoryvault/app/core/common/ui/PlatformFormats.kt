@@ -53,5 +53,5 @@ object PlatformFormats {
     fun fileSize(context: Context, bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 
     /** Gigabytes with one decimal, in the user's number format. */
-    fun gigabytes(bytes: Long): String = String.format(java.util.Locale.getDefault(), "%.1f", bytes / 1_073_741_824.0)
+    fun gigabytes(bytes: Long): String = String.format(java.util.Locale.getDefault(), "%.1f", bytes / 1_000_000_000.0)
 }

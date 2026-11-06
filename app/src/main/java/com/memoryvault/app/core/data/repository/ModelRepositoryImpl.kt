@@ -43,8 +43,28 @@ class ModelRepositoryImpl @Inject constructor(
 
 object ModelCatalog {
     const val GEMMA_ID = "gemma-4-e2b-it-litertlm"
+    const val GEMMA_GPU_ID = "gemma-4-e2b-it-gpu-litertlm"
 
-    /** Gemma 4 E2B packaged for Google's LiteRT-LM runtime (about 2.6 GB), which runs on the GPU or CPU. */
+    /** A file that holds no CPU version of the model: a phone whose GPU cannot run it has to use [GEMMA] instead. */
+    fun isGpuOnly(path: String): Boolean = java.io.File(path).name.contains("-gpu", ignoreCase = true)
+
+    /**
+     * Gemma 4 E2B packaged for the GPU (about 2 GB): the default. On a Galaxy S24 it copies digits correctly where [GEMMA] on the
+     * GPU garbles some (long-document answers 53 -> 64 of 88), but it cannot run on the CPU.
+     */
+    val GEMMA_GPU = ModelInfo(
+        id = GEMMA_GPU_ID,
+        name = "On-device AI (Gemma 4 E2B)",
+        description = "Answers your questions from your own memories, fully offline once downloaded.",
+        ramRequirement = "6 GB RAM recommended",
+        sizeBytes = 2_008_432_640L,
+        // Pinned like GEMMA below. Checked by HEAD request on 6 November 2026: at this commit the file has this size and this
+        // SHA-256 (X-Linked-Size, X-Linked-ETag), ranged requests work, and the SHA-256 of the downloaded file is the same.
+        downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/ec14a83775e46685aad47bff6bbb647f6c3d1c4f/gemma-4-E2B-it-gpu.litertlm",
+        expectedSha256 = "a53a59001894c58e6bdb5b9b227709f91a2e3e556baa7d85acf9c55402ba5cf5",
+    )
+
+    /** Gemma 4 E2B packaged for Google's LiteRT-LM runtime (about 2.6 GB), which runs on the GPU or CPU: the fallback. */
     val GEMMA = ModelInfo(
         id = GEMMA_ID,
         name = "On-device AI (Gemma 4 E2B)",
@@ -59,5 +79,5 @@ object ModelCatalog {
         expectedSha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
     )
 
-    val CATALOG = listOf(GEMMA)
+    val CATALOG = listOf(GEMMA_GPU, GEMMA)
 }

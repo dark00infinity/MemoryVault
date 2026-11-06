@@ -53,6 +53,22 @@ fun SettingsScreen(navController: NavController) {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> pendingImport = uri }
     val downloadAi = rememberWithNotificationPermission(viewModel::downloadAiModel)
+    val useGpuFile = rememberWithNotificationPermission(viewModel::useGpuModelFile)
+    val useGeneralFile = rememberWithNotificationPermission(viewModel::useGeneralModelFile)
+    val aiOptions by viewModel.aiModelOptions.collectAsStateWithLifecycle()
+    val simulateGpu by viewModel.simulateGpuFailure.collectAsStateWithLifecycle()
+    var showDeleteUnusedDialog by remember { mutableStateOf(false) }
+    if (showDeleteUnusedDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteUnusedDialog = false },
+            title = { Text(stringResource(R.string.delete_unused_model_title)) },
+            text = { Text(stringResource(R.string.delete_unused_model_text, PlatformFormats.gigabytes(aiOptions.unusedFileBytes))) },
+            confirmButton = {
+                TextButton(onClick = { showDeleteUnusedDialog = false; viewModel.deleteUnusedModelFile() }) { Text(stringResource(R.string.action_remove)) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteUnusedDialog = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -81,7 +97,22 @@ fun SettingsScreen(navController: NavController) {
                     onDownload = downloadAi,
                     onRemove = { showRemoveAiDialog = true },
                     onRetryGpu = viewModel::retryGpu,
+                    options = aiOptions,
+                    onUseGpuFile = useGpuFile,
+                    onUseGeneralFile = useGeneralFile,
+                    onDeleteUnused = { showDeleteUnusedDialog = true },
                 )
+            }
+            if (com.memoryvault.app.BuildConfig.DEBUG) {
+                item {
+                    SwitchRow(
+                        icon = Icons.Filled.Info,
+                        title = "Debug: simulate GPU failure",
+                        subtitle = "The GPU acts as if it cannot start, from the next model load",
+                        checked = simulateGpu,
+                        onCheckedChange = viewModel::setSimulateGpuFailure,
+                    )
+                }
             }
 
             item {
@@ -270,6 +301,10 @@ private fun AiAssistantCard(
     onDownload: () -> Unit,
     onRemove: () -> Unit,
     onRetryGpu: () -> Unit = {},
+    options: com.memoryvault.app.ml.model.AnswerModelOptions = com.memoryvault.app.ml.model.AnswerModelOptions(),
+    onUseGpuFile: () -> Unit = {},
+    onUseGeneralFile: () -> Unit = {},
+    onDeleteUnused: () -> Unit = {},
 ) {
     Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -281,6 +316,7 @@ private fun AiAssistantCard(
                     Text(
                         when (state) {
                             AiModelState.Ready -> stringResource(R.string.ai_ready)
+                            AiModelState.SearchOnly -> stringResource(R.string.ai_search_only)
                             AiModelState.NotDownloaded -> stringResource(R.string.ai_not_downloaded, PlatformFormats.gigabytes(sizeBytes))
                             is AiModelState.Downloading -> stringResource(R.string.ai_downloading, state.progress)
                             is AiModelState.Failed -> stringResource(state.error.res, state.detail.orEmpty())
@@ -299,10 +335,24 @@ private fun AiAssistantCard(
                         OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
                         TextButton(onClick = onRetryGpu) { Text(stringResource(R.string.action_retry_gpu)) }
                     }
+                AiModelState.SearchOnly ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onUseGeneralFile) { Text(stringResource(R.string.gpu_fallback_use_general_short)) }
+                        TextButton(onClick = onUseGpuFile) { Text(stringResource(R.string.action_retry_gpu)) }
+                    }
                 else ->
                     Button(onClick = onDownload) {
                         Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))
                     }
+            }
+            if (state is AiModelState.Ready && options.canSwitchToGpuFile) {
+                Text(stringResource(R.string.ai_gpu_file_offer), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onUseGpuFile) { Text(stringResource(R.string.ai_gpu_file_switch)) }
+            }
+            if (options.unusedFileBytes > 0 && state !is AiModelState.Downloading) {
+                TextButton(onClick = onDeleteUnused) {
+                    Text(stringResource(R.string.ai_delete_unused, PlatformFormats.gigabytes(options.unusedFileBytes)))
+                }
             }
         }
     }

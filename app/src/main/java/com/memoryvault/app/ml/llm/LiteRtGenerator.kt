@@ -17,6 +17,7 @@ import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.ml.model.DeviceSupport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import com.memoryvault.app.core.data.repository.ModelCatalog
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -51,7 +52,13 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
     var backendInUse: String = ""
         private set
 
+    /** True after a load that failed because a GPU-only file could not start on the GPU. */
+    @Volatile
+    var gpuFileFailed: Boolean = false
+        private set
+
     override suspend fun load(path: String): Boolean = withContext(Dispatchers.IO) {
+        gpuFileFailed = false
         if (!deviceCanRun || !File(path).exists()) return@withContext false
         if (isLoaded) return@withContext true
         val version = BuildConfig.VERSION_CODE
@@ -69,7 +76,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         )
         if (tryGpu) {
             prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
-            val gpu = create(path, Backend.GPU(), "gpu")
+            val gpu = if (simulatesGpuFailure()) null else create(path, Backend.GPU(), "gpu")
             val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
             if (gpu == null) {
                 editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
@@ -79,7 +86,19 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             editor.commit()
             if (gpu != null) return@withContext true
         }
+        if (ModelCatalog.isGpuOnly(path)) {
+            // This file holds nothing the CPU can run. The person chooses what happens next (AiModelManager).
+            gpuFileFailed = true
+            return@withContext false
+        }
         create(path, Backend.CPU(), "cpu") != null
+    }
+
+    /** Debug builds only: the GPU acts as if it failed to start, to test the fallback screen on a phone whose GPU works. */
+    fun simulatesGpuFailure(): Boolean = BuildConfig.DEBUG && prefs.getBoolean(KEY_SIMULATE_GPU_FAILURE, false)
+
+    fun setSimulateGpuFailure(on: Boolean) {
+        prefs.edit().putBoolean(KEY_SIMULATE_GPU_FAILURE, on).commit()
     }
 
     /** Forgets that the GPU failed on this phone, so the next load tries it again (Settings, after a driver update). */
@@ -189,6 +208,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         const val KEY_GPU_CRASHED_VERSION = "gpu_crashed_on_version"
         const val KEY_GPU_FAILED_AT = "gpu_failed_at"
         const val KEY_GPU_FAILED_VERSION = "gpu_failed_on_version"
+        const val KEY_SIMULATE_GPU_FAILURE = "simulate_gpu_failure"
 
         /** Room for the question, the retrieved text and the answer; a smaller window loads and runs faster. */
         const val MAX_CONTEXT_TOKENS = 4096

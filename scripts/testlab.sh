@@ -28,7 +28,7 @@ run)
     --test-targets "class com.memoryvault.app.quality.TestLabRun" \
     --device "model=${samsung%,*},version=${samsung#*,}" \
     --device "model=${other%,*},version=${other#*,}" \
-    --environment-variables "items=300,fresh=on,embedder=models/embeddinggemma-2-text-270m.litertlm" \
+    --environment-variables "items=300,fresh=on,sharedEngine=on,answerModel=gemma-4-e2b-it-gpu-litertlm.litertlm,embedder=models/embeddinggemma-2-text-270m.litertlm" \
     --directories-to-pull "/sdcard/Android/data/$LAB/files/testlab" \
     --timeout 45m --num-flaky-test-attempts 0 --results-dir "$dir"
   ;;

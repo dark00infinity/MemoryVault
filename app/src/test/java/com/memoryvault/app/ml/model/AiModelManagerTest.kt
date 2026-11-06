@@ -10,6 +10,7 @@ import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.TextGenerator
 import com.memoryvault.app.ml.rag.LlmService
 import androidx.work.WorkManager
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
@@ -83,7 +84,7 @@ class AiModelManagerTest {
 
     @Test
     fun `download addresses are pinned, not main or latest`() {
-        val urls = listOf(ModelCatalog.GEMMA.downloadUrl, EmbeddingModelCatalog.DOWNLOAD_URL)
+        val urls = listOf(ModelCatalog.GEMMA.downloadUrl, ModelCatalog.GEMMA_GPU.downloadUrl, EmbeddingModelCatalog.DOWNLOAD_URL)
         for (url in urls) {
             assertFalse("$url follows a moving target", url.contains("/main/") || url.contains("/latest/"))
         }
@@ -120,7 +121,8 @@ class AiModelManagerTest {
         val manager = startManager()
         waitUntil { manager.state.value == AiModelState.NotDownloaded }
         manager.download()
-        assertTrue("the download should have started, but the state is ${manager.state.value}", manager.state.value is AiModelState.Downloading)
+        val state = manager.state.value
+        assertTrue("the download should have started, but the state is $state", state is AiModelState.Downloading)
         verify { workManager.enqueueUniqueWork(AiModelDownloadWorker.NAME, any(), any<androidx.work.OneTimeWorkRequest>()) }
     }
 
@@ -144,7 +146,7 @@ class AiModelManagerTest {
 
     @Test
     fun `removing the model stops the download and deletes the partial file`() {
-        val part = File(modelsDir, "${ModelCatalog.GEMMA.id}.${TextGenerator.LITERT_EXTENSION}.part").apply { writeBytes(ByteArray(8)) }
+        val part = File(modelsDir, "${ModelCatalog.GEMMA_GPU.id}.${TextGenerator.LITERT_EXTENSION}.part").apply { writeBytes(ByteArray(8)) }
         val validator = File(part.path + ModelDownloader.VALIDATOR_SUFFIX).apply { writeText("\"etag\"") }
         val manager = startManager()
         manager.delete()
@@ -163,4 +165,102 @@ class AiModelManagerTest {
         assertTrue(installed)
         assertEquals(AiModelState.Ready, manager.state.value)
     }
+
+    private val gpuFile get() = File(modelsDir, "${ModelCatalog.GEMMA_GPU.id}.${TextGenerator.LITERT_EXTENSION}")
+
+    /** The call LlmService makes when the GPU file cannot start. */
+    private fun startManagerAndCaptureGpuFailure(): Pair<AiModelManager, () -> Unit> {
+        val failure = ArrayList<(() -> Unit)?>()
+        io.mockk.every { llm.onGpuFileFailed = captureNullable(failure) } just io.mockk.Runs
+        val manager = startManager()
+        return manager to { failure.last()!!.invoke() }
+    }
+
+    @Test
+    fun `a new install gets the GPU file`() {
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.NotDownloaded }
+        assertEquals(ModelCatalog.GEMMA_GPU.sizeBytes, manager.sizeBytes)
+        assertEquals(AnswerModelChoice.GPU_FILE, manager.options.value.choice)
+    }
+
+    @Test
+    fun `the GPU file is pinned to its size and checksum`() {
+        assertEquals(2_008_432_640L, ModelCatalog.GEMMA_GPU.sizeBytes)
+        assertEquals(64, ModelCatalog.GEMMA_GPU.expectedSha256.length)
+        assertTrue(ModelCatalog.isGpuOnly(gpuFile.path))
+        assertFalse(ModelCatalog.isGpuOnly(current.path))
+    }
+
+    @Test
+    fun `an install with the general file keeps it and is offered the switch`() {
+        current.writeBytes(ByteArray(8))
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.Ready && manager.options.value.canSwitchToGpuFile }
+        assertEquals(AiModelState.Ready, manager.state.value)
+        assertEquals(AnswerModelChoice.GENERAL_FILE, manager.options.value.choice)
+        assertTrue(manager.options.value.canSwitchToGpuFile)
+        assertTrue("the file stays", current.exists())
+    }
+
+    @Test
+    fun `moving to the GPU file never deletes the general file`() {
+        current.writeBytes(ByteArray(8))
+        gpuFile.writeBytes(ByteArray(4))
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.Ready }
+        manager.useGpuFile()
+        waitUntil { manager.options.value.choice == AnswerModelChoice.GPU_FILE && manager.options.value.unusedFileBytes > 0 }
+        assertEquals(8L, manager.options.value.unusedFileBytes)
+        assertTrue(current.exists())
+        manager.deleteUnusedFile()
+        waitUntil { !current.exists() }
+        assertFalse("only when asked", current.exists())
+        assertTrue(gpuFile.exists())
+    }
+
+    @Test
+    fun `a GPU failure asks for a choice, and the choice is remembered`() {
+        gpuFile.writeBytes(ByteArray(8))
+        val (manager, gpuFails) = startManagerAndCaptureGpuFailure()
+        waitUntil { manager.state.value == AiModelState.Ready }
+        gpuFails()
+        assertTrue(manager.options.value.needsFallbackChoice)
+        manager.useSearchOnly()
+        waitUntil { manager.state.value == AiModelState.SearchOnly }
+        assertEquals(AiModelState.SearchOnly, manager.state.value)
+        assertFalse(manager.options.value.needsFallbackChoice)
+
+        val again = startManager()
+        waitUntil { again.state.value == AiModelState.SearchOnly }
+        assertEquals("kept after a restart", AiModelState.SearchOnly, again.state.value)
+        assertFalse(again.options.value.needsFallbackChoice)
+    }
+
+    @Test
+    fun `an unanswered choice comes back after a restart`() {
+        gpuFile.writeBytes(ByteArray(8))
+        val (manager, gpuFails) = startManagerAndCaptureGpuFailure()
+        waitUntil { manager.state.value == AiModelState.Ready }
+        gpuFails()
+        val again = startManager()
+        waitUntil { again.options.value.needsFallbackChoice }
+        assertTrue(again.options.value.needsFallbackChoice)
+    }
+
+    @Test
+    fun `the general file already on the phone needs no download after a GPU failure`() {
+        current.writeBytes(ByteArray(8))
+        gpuFile.writeBytes(ByteArray(8))
+        context.getSharedPreferences("answer_model", Context.MODE_PRIVATE).edit().putString("choice", "GPU_FILE").commit()
+        val (manager, gpuFails) = startManagerAndCaptureGpuFailure()
+        waitUntil { manager.state.value == AiModelState.Ready }
+        gpuFails()
+        manager.useGeneralFile()
+        waitUntil { manager.options.value.choice == AnswerModelChoice.GENERAL_FILE }
+        waitUntil { manager.state.value == AiModelState.Ready }
+        assertEquals(AiModelState.Ready, manager.state.value)
+        verify(exactly = 0) { workManager.enqueueUniqueWork(any(), any(), any<androidx.work.OneTimeWorkRequest>()) }
+    }
+
 }

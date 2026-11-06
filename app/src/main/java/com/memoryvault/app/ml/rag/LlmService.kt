@@ -480,6 +480,7 @@ class LlmService @Inject constructor(
             try {
                 isLoaded = generator.load(path)
                 if (isLoaded) active = generator
+                if ((generator as? LiteRtGenerator)?.gpuFileFailed == true) onGpuFileFailed?.invoke()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -495,6 +496,18 @@ class LlmService @Inject constructor(
             active = null
             isLoaded = false
         }
+    }
+
+    /** Called when the GPU-only model file could not start (AiModelManager then offers the choices). */
+    @Volatile
+    var onGpuFileFailed: (() -> Unit)? = null
+
+    /** Debug builds only, see [LiteRtGenerator.simulatesGpuFailure]. */
+    fun simulatesGpuFailure(): Boolean = liteRt.simulatesGpuFailure()
+
+    suspend fun setSimulateGpuFailure(on: Boolean) {
+        unloadModel()
+        liteRt.setSimulateGpuFailure(on)
     }
 
     /** Lets the next model load try the GPU again, even if it failed on this phone before. */

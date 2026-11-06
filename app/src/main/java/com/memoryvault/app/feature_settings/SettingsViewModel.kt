@@ -145,6 +145,24 @@ class SettingsViewModel @Inject constructor(
 
     fun removeAiModel() = aiModelManager.delete()
 
+    val aiModelOptions = aiModelManager.options
+
+    fun useGpuModelFile() = aiModelManager.useGpuFile()
+
+    fun useGeneralModelFile() = aiModelManager.useGeneralFile()
+
+    fun deleteUnusedModelFile() = aiModelManager.deleteUnusedFile()
+
+    private val _simulateGpuFailure = kotlinx.coroutines.flow.MutableStateFlow(llmService.simulatesGpuFailure())
+
+    /** Debug builds only: the GPU acts as if it cannot start, to test the fallback screen. */
+    val simulateGpuFailure: StateFlow<Boolean> = _simulateGpuFailure
+
+    fun setSimulateGpuFailure(on: Boolean) {
+        _simulateGpuFailure.value = on
+        viewModelScope.launch { llmService.setSimulateGpuFailure(on) }
+    }
+
     /** The next answer tries the phone's GPU again, even if it failed before (for example after a system update). */
     fun retryGpu() {
         viewModelScope.launch { llmService.retryGpu() }

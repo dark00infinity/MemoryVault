@@ -55,6 +55,15 @@ fun HomeScreen(navController: NavController) {
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
     val downloadAi = rememberWithNotificationPermission(viewModel::downloadAiModel)
+    val aiOptions by viewModel.aiModelOptions.collectAsStateWithLifecycle()
+    val useGeneralFile = rememberWithNotificationPermission(viewModel::useGeneralModelFile)
+    if (aiOptions.needsFallbackChoice) {
+        GpuFallbackDialog(
+            generalFilePresent = aiOptions.generalFilePresent,
+            onGeneralFile = useGeneralFile,
+            onSearchOnly = viewModel::useSearchOnly,
+        )
+    }
     
     var showUploadMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -250,7 +259,7 @@ fun HomeScreen(navController: NavController) {
                 }
             } else {
                 // Home UI
-                if (aiState !is AiModelState.Ready) {
+                if (aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
                     AiModelBanner(
                         state = aiState,
                         sizeBytes = viewModel.aiModelSizeBytes,
@@ -331,6 +340,24 @@ fun HomeScreen(navController: NavController) {
             },
         )
     }
+}
+
+/** The GPU-only model file could not start on this phone. There is no way out but a choice, and it is remembered. */
+@Composable
+private fun GpuFallbackDialog(generalFilePresent: Boolean, onGeneralFile: () -> Unit, onSearchOnly: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.gpu_fallback_title)) },
+        text = { Text(stringResource(R.string.gpu_fallback_text)) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onGeneralFile) {
+                Text(stringResource(if (generalFilePresent) R.string.gpu_fallback_use_general else R.string.gpu_fallback_download_general))
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onSearchOnly) { Text(stringResource(R.string.gpu_fallback_search_only)) }
+        },
+    )
 }
 
 @Composable

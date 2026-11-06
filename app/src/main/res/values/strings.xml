@@ -68,7 +68,7 @@
     <string name="report_save">Save report</string>
     <string name="report_saved_hint">The report stays on this phone. You can send all reports from Settings; nothing is sent automatically.</string>
     <string name="download_mobile_data">Download over mobile data</string>
-    <string name="download_mobile_data_hint">Off: the answer model (about 2.5 GB) waits for Wi-Fi. Applies to downloads you start from now on.</string>
+    <string name="download_mobile_data_hint">Off: the answer model waits for Wi-Fi. Applies to downloads you start from now on.</string>
     <string name="backup_export">Export vault</string>
     <string name="backup_export_hint">Saves everything you added, with notes and tags, in one file protected by a passphrase. Keep the passphrase: it cannot be recovered.</string>
     <string name="backup_import">Import vault</string>
@@ -220,4 +220,16 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="notification_channel_downloads">Downloads</string>
     <string name="notification_ai_download_title">Downloading the on-device AI</string>
     <string name="action_retry_gpu">Try the GPU again</string>
+    <string name="gpu_fallback_title">This phone can\'t run the fast AI model</string>
+    <string name="gpu_fallback_text">Its graphics chip could not start the model. You can use a larger version that also runs without it, which answers more slowly, or keep MemoryVault for search only. You can change this later in Settings.</string>
+    <string name="gpu_fallback_download_general">Download larger version (2.6 GB)</string>
+    <string name="gpu_fallback_use_general">Use larger version</string>
+    <string name="gpu_fallback_use_general_short">Use larger version (2.6 GB)</string>
+    <string name="gpu_fallback_search_only">Search only</string>
+    <string name="ai_search_only">Search only, answers are off</string>
+    <string name="ai_gpu_file_offer">A faster, smaller version of the model is available (2 GB). Your current file stays until you delete it.</string>
+    <string name="ai_gpu_file_switch">Switch to the faster version</string>
+    <string name="ai_delete_unused">Delete unused model file (%1$s GB)</string>
+    <string name="delete_unused_model_title">Delete the unused model file?</string>
+    <string name="delete_unused_model_text">Frees about %1$s GB. The model in use is not touched.</string>
 </resources>

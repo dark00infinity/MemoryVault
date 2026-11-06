@@ -57,7 +57,7 @@ class TestLabRun {
         say("${Build.MANUFACTURER} ${Build.MODEL} ${Build.HARDWARE} SoC ${Build.SOC_MODEL}, Android ${Build.VERSION.RELEASE}, build ${Build.DISPLAY}, boot count $boots")
         val models = File(context.filesDir, "models")
         fetch(EmbeddingModelCatalog.DOWNLOAD_URL, File(models, EmbeddingModelCatalog.FILE_NAME), EmbeddingModelCatalog.SIZE_BYTES, EmbeddingModelCatalog.SHA256)
-        val answer = ModelCatalog.GEMMA
+        val answer = ModelCatalog.GEMMA_GPU
         fetch(answer.downloadUrl, File(models, "${answer.id}.litertlm"), answer.sizeBytes, answer.expectedSha256)
         say("models ready")
         run(IndexingScaleTest::class.java, "indexAThousandItems")

@@ -96,6 +96,23 @@ Reruns with the same build: short mixed runs 4 restarts in 8; with the test's po
 
 **Conclusion: no stage to fix or throttle.** No single stage restarts the phone; the full path does, with or without LiteRT-LM. Ruled out by measurement: heat, the GPU, thread count, two engines, the search model, file deletion, file churn. The load average of 14 at rest is TrustZone kernel threads (`tz_worker_thread`), which always show as waiting; it is not a sign of trouble. Storage is 85% full with 17 GB free. All runs so far were under the test runner; none yet through the app's own import.
 
+## Model file A (6 Nov 2026)
+
+The GPU file (`gemma-4-E2B-it-gpu.litertlm`) is the default; the general file is the fallback; search only is the last resort. Catalog: both files pinned to a commit, size and SHA-256. GPU file checked by HEAD request on 6 Nov: commit `ec14a83775e46685aad47bff6bbb647f6c3d1c4f`, X-Linked-Size 2,008,432,640, X-Linked-ETag `a53a5900...5cf5`, ranged requests answer 206.
+
+Checked on the S24, lab build:
+- An install with the general file keeps it and Settings offers the switch. After the switch the old file stays, with a "Delete unused model file" button.
+- GPU file downloaded by the app, SHA-256 matches the catalog, loads on the GPU in 11.6 s.
+- Debug switch (Settings, debug builds only) simulates a GPU failure: Ask shows the fallback screen. Search only is remembered after a force stop. The larger file then answers on the CPU.
+
+**Memory, one load and one answer:** GPU file app PSS peak 2,870 MB, general file 2,908 MB. Same size, so the RAM tiers of P7.4 hold (below 4.5 GB search only; 4.5-7 GB on demand; 7 GB and up warm). Measured on one 8 GB phone only.
+
+**Bands with the GPU file, this build, phone restarted before each run:** L232 212 (214 before, 5 vs 3, p = 0.727; the three-run spread was 212), H89 80 (no change), F83 81 of 83 by the set's own count (no answer lost against the earlier run). All in band. No restart during these runs.
+
+A first band run gave L232 139: invalid. The simulated failure had left a "GPU failed" record, which blocks the GPU for 7 days, so no answer came from the model. Kept in `real_test/task1/invalid`, outside the repository.
+
+Known limit: a passing GPU failure also shows the fallback screen, which has no "try again"; Settings has it.
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.

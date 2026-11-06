@@ -6,6 +6,7 @@ import com.memoryvault.app.core.common.error.UserFacingException
 import com.memoryvault.app.core.common.error.UserMessage
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.data.repository.ModelCatalog
+import com.memoryvault.app.core.domain.model.ModelInfo
 import com.memoryvault.app.core.domain.model.ModelStatus
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.TextGenerator
@@ -31,11 +32,33 @@ sealed interface AiModelState {
     data object NotDownloaded : AiModelState
     data class Downloading(val progress: Int) : AiModelState
     data object Ready : AiModelState
+
+    /** The person chose to do without answers on this phone; search works as always. */
+    data object SearchOnly : AiModelState
     data class Failed(val error: UserMessage, val detail: String? = null) : AiModelState
 }
 
+/** Which answer model this phone uses. */
+enum class AnswerModelChoice { GPU_FILE, GENERAL_FILE, SEARCH_ONLY }
+
+/** What the app can offer about the model files, besides [AiModelState]. */
+data class AnswerModelOptions(
+    /** The GPU-only file failed here: the person has to choose between the general file and search only. */
+    val needsFallbackChoice: Boolean = false,
+    /** The general file is already on the phone, so choosing it needs no download. */
+    val generalFilePresent: Boolean = false,
+    /** An install that has the general file, which may move to the faster GPU file. */
+    val canSwitchToGpuFile: Boolean = false,
+    /** Bytes of a model file on the phone that is not in use; it is only ever deleted when the person says so. */
+    val unusedFileBytes: Long = 0L,
+    val choice: AnswerModelChoice = AnswerModelChoice.GPU_FILE,
+)
+
 /**
- * Owns the single on-device language model (Gemma 4 E2B): download with resume, integrity check, and removal.
+ * Owns the on-device language model (Gemma 4 E2B): which of its two files this phone uses, download with resume, integrity
+ * check, and removal. The GPU file is the default. A phone whose GPU cannot run it is offered the general file (larger,
+ * slower, runs on the CPU too) or search only, and the choice is remembered. An install that already has the general file
+ * keeps it until the person moves to the GPU file. A file is never deleted without being asked.
  *
  * The download runs as foreground work ([AiModelDownloadWorker]) so it survives the person leaving the app. Only one
  * download can write the partial file at a time ([fileLock]), and removing the model first stops a running download
@@ -64,10 +87,45 @@ class AiModelManager internal constructor(
     /** Held by whoever writes or removes the model files. */
     private val fileLock = Mutex()
 
-    private val model = ModelCatalog.GEMMA
     private val modelsDir get() = File(context.filesDir, "models").apply { mkdirs() }
-    private val finalFile get() = File(modelsDir, "${model.id}.${TextGenerator.LITERT_EXTENSION}")
-    private val partFile get() = File(modelsDir, "${model.id}.${TextGenerator.LITERT_EXTENSION}.part")
+    private fun fileOf(info: ModelInfo) = File(modelsDir, "${info.id}.${TextGenerator.LITERT_EXTENSION}")
+    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+
+    @Volatile
+    private var choice: AnswerModelChoice = loadChoice()
+
+    private val model get() = if (choice == AnswerModelChoice.GENERAL_FILE) ModelCatalog.GEMMA else ModelCatalog.GEMMA_GPU
+    private val finalFile get() = fileOf(model)
+    private val partFile get() = File(finalFile.path + ".part")
+
+    /** The stored choice; an install from before the GPU file keeps the general file it has. */
+    private fun loadChoice(): AnswerModelChoice {
+        prefs.getString(KEY_CHOICE, null)?.let { stored -> return runCatching { AnswerModelChoice.valueOf(stored) }.getOrDefault(AnswerModelChoice.GPU_FILE) }
+        val hasGeneral = fileOf(ModelCatalog.GEMMA).let { it.exists() && it.length() > 0 }
+        return if (hasGeneral) AnswerModelChoice.GENERAL_FILE else AnswerModelChoice.GPU_FILE
+    }
+
+    private fun setChoice(new: AnswerModelChoice) {
+        choice = new
+        prefs.edit().putString(KEY_CHOICE, new.name).putBoolean(KEY_NEEDS_CHOICE, false).apply()
+    }
+
+    private val _options = MutableStateFlow(AnswerModelOptions())
+    val options: StateFlow<AnswerModelOptions> = _options.asStateFlow()
+
+    private fun refreshOptions() {
+        val general = fileOf(ModelCatalog.GEMMA)
+        val gpu = fileOf(ModelCatalog.GEMMA_GPU)
+        val unused = listOf(general, gpu).filter { it.exists() && (choice == AnswerModelChoice.SEARCH_ONLY || it != finalFile) }
+        _options.value = AnswerModelOptions(
+            needsFallbackChoice = prefs.getBoolean(KEY_NEEDS_CHOICE, false),
+            generalFilePresent = general.exists() && general.length() > 0,
+            // Not to a phone where it has already failed; "Try the GPU again" is there for that.
+            canSwitchToGpuFile = choice == AnswerModelChoice.GENERAL_FILE && !prefs.getBoolean(KEY_GPU_FILE_FAILED, false),
+            unusedFileBytes = unused.sumOf { it.length() },
+            choice = choice,
+        )
+    }
 
     private val _state = MutableStateFlow<AiModelState>(AiModelState.NotDownloaded)
     val state: StateFlow<AiModelState> = _state.asStateFlow()
@@ -75,7 +133,18 @@ class AiModelManager internal constructor(
     val sizeBytes: Long get() = model.sizeBytes
 
     init {
+        llmService.onGpuFileFailed = {
+            if (choice == AnswerModelChoice.GPU_FILE) {
+                prefs.edit().putBoolean(KEY_NEEDS_CHOICE, true).putBoolean(KEY_GPU_FILE_FAILED, true).apply()
+                refreshOptions()
+            }
+        }
         scope.launch {
+            refreshOptions()
+            if (choice == AnswerModelChoice.SEARCH_ONLY) {
+                _state.value = AiModelState.SearchOnly
+                return@launch
+            }
             val present = finalFile.exists() && finalFile.length() > 0
             if (present) {
                 registerExistingFile()
@@ -112,6 +181,56 @@ class AiModelManager internal constructor(
         )
         modelRepository.setActiveModel(model.id)
         settingsDataStore.setActiveModel(model.id)
+    }
+
+    /** The answer model file in use changes to the one [new] names: it is used if it is here, otherwise offered for download. */
+    private fun moveTo(new: AnswerModelChoice) {
+        AiModelDownloadWorker.cancel(workManager)
+        scope.launch {
+            fileLock.withLock {
+                llmService.unloadModel()
+                setChoice(new)
+                if (new == AnswerModelChoice.SEARCH_ONLY) {
+                    settingsDataStore.setActiveModel(null)
+                    _state.value = AiModelState.SearchOnly
+                } else if (finalFile.exists() && finalFile.length() > 0) {
+                    registerExistingFile()
+                    _state.value = AiModelState.Ready
+                } else {
+                    settingsDataStore.setActiveModel(null)
+                    _state.value = AiModelState.NotDownloaded
+                }
+                refreshOptions()
+            }
+            if (_state.value == AiModelState.NotDownloaded) download()
+        }
+    }
+
+    /** After the GPU failed: the larger file, which also runs on the CPU. */
+    fun useGeneralFile() = moveTo(AnswerModelChoice.GENERAL_FILE)
+
+    /** After the GPU failed: no answers on this phone; search keeps working. */
+    fun useSearchOnly() = moveTo(AnswerModelChoice.SEARCH_ONLY)
+
+    /** The GPU file, for an install that has the general file or that chose search only. The GPU gets a new chance. */
+    fun useGpuFile() {
+        scope.launch {
+            llmService.retryGpu()
+            prefs.edit().remove(KEY_GPU_FILE_FAILED).apply()
+            moveTo(AnswerModelChoice.GPU_FILE)
+        }
+    }
+
+    /** Deletes model files that are not in use; only when the person asks. */
+    fun deleteUnusedFile() {
+        scope.launch {
+            fileLock.withLock {
+                listOf(ModelCatalog.GEMMA, ModelCatalog.GEMMA_GPU).map(::fileOf)
+                    .filter { choice == AnswerModelChoice.SEARCH_ONLY || it != finalFile }
+                    .forEach { it.delete() }
+                refreshOptions()
+            }
+        }
     }
 
     fun allowsMobileData(): Boolean = DownloadNetwork.allowsMobileData(context)
@@ -185,6 +304,7 @@ class AiModelManager internal constructor(
                 modelRepository.updateModel(model.copy(status = ModelStatus.AVAILABLE, localPath = "", downloadProgress = 0))
                 settingsDataStore.setActiveModel(null)
                 _state.value = AiModelState.NotDownloaded
+                refreshOptions()
             }
         }
     }
@@ -214,9 +334,18 @@ class AiModelManager internal constructor(
         settingsDataStore.setActiveModel(model.id)
         removeLegacyModels()
         _state.value = AiModelState.Ready
+        refreshOptions()
+        // Find out now whether this phone's GPU can run it, not at the first question.
+        scope.launch {
+            if (llmService.ensureModelLoaded() && !llmService.keepsModelWarm()) llmService.unloadModel()
+        }
     }
 
     private companion object {
         const val SHA256_LENGTH = 64
+        const val PREFS = "answer_model"
+        const val KEY_CHOICE = "choice"
+        const val KEY_NEEDS_CHOICE = "needs_fallback_choice"
+        const val KEY_GPU_FILE_FAILED = "gpu_file_failed"
     }
 }
