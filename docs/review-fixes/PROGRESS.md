@@ -113,6 +113,25 @@ A first band run gave L232 139: invalid. The simulated failure had left a "GPU f
 
 Known limit: a passing GPU failure also shows the fallback screen, which has no "try again"; Settings has it.
 
+## First-run download (6 Nov 2026)
+
+Wi-Fi only by default. A download without a network it may use shows "Waiting for Wi-Fi", with "Use mobile data" and Cancel. Onboarding card reworded: search works now, the download is optional, size shown. The notification permission is asked at the first download and not before (seen on the S24).
+
+Drill on the S24, real 2 GB file through the app:
+
+| Step | Result |
+|---|---|
+| Wi-Fi off mid-download | stopped at 126,179,148 bytes, "Waiting for Wi-Fi" |
+| Wi-Fi on | went on from there by itself |
+| Airplane mode on | stopped at 227,259,483 bytes, "Waiting for Wi-Fi" |
+| Airplane mode off | went on from there by itself |
+| App killed (kill -9) | went on from the partial file after reopening |
+| Force stop | went on from the partial file after reopening |
+| Cancel | stopped, partial file kept; Download went on from it (787,755,031 bytes) |
+| End | 2,008,432,640 bytes, SHA-256 matches the catalog, partial file gone, old file kept |
+
+The first attempt at this drill tested nothing: the script tapped the prompt's text instead of its Allow button. Not tested: the "Use mobile data" button on a real mobile network (no SIM data on this phone); unit tests cover it.
+
 ## Release checklist (Play Store)
 
 Kept here so that nothing is forgotten before the first closed test. Items marked (owner) are done in the Play Console or by the project owner.

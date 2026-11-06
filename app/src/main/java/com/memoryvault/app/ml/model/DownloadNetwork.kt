@@ -1,6 +1,8 @@
 package com.memoryvault.app.ml.model
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.NetworkType
 
 /**
@@ -19,4 +21,12 @@ object DownloadNetwork {
     }
 
     fun networkType(allowMobile: Boolean): NetworkType = if (allowMobile) NetworkType.CONNECTED else NetworkType.UNMETERED
+
+    /** Whether a download allowed to use [allowMobile] networks could run right now. */
+    fun available(context: Context, allowMobile: Boolean): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return allowMobile || capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
 }

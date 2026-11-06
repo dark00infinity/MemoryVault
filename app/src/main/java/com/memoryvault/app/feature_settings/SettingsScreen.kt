@@ -101,6 +101,7 @@ fun SettingsScreen(navController: NavController) {
                     onUseGpuFile = useGpuFile,
                     onUseGeneralFile = useGeneralFile,
                     onDeleteUnused = { showDeleteUnusedDialog = true },
+                    onCancel = viewModel::cancelAiDownload,
                 )
             }
             if (com.memoryvault.app.BuildConfig.DEBUG) {
@@ -305,6 +306,7 @@ private fun AiAssistantCard(
     onUseGpuFile: () -> Unit = {},
     onUseGeneralFile: () -> Unit = {},
     onDeleteUnused: () -> Unit = {},
+    onCancel: () -> Unit = {},
 ) {
     Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -317,6 +319,7 @@ private fun AiAssistantCard(
                         when (state) {
                             AiModelState.Ready -> stringResource(R.string.ai_ready)
                             AiModelState.SearchOnly -> stringResource(R.string.ai_search_only)
+                            is AiModelState.WaitingForNetwork -> stringResource(R.string.ai_waiting_network, state.progress)
                             AiModelState.NotDownloaded -> stringResource(R.string.ai_not_downloaded, PlatformFormats.gigabytes(sizeBytes))
                             is AiModelState.Downloading -> stringResource(R.string.ai_downloading, state.progress)
                             is AiModelState.Failed -> stringResource(state.error.res, state.detail.orEmpty())
@@ -328,8 +331,11 @@ private fun AiAssistantCard(
                 }
             }
             when (state) {
-                is AiModelState.Downloading ->
+                is AiModelState.Downloading -> {
                     LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                }
+                is AiModelState.WaitingForNetwork -> TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                 AiModelState.Ready ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }

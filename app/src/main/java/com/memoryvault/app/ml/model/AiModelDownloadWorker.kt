@@ -40,7 +40,12 @@ class AiModelDownloadWorker @AssistedInject constructor(
                 runCatching { setForegroundAsync(foregroundInfo(progress)) }
             }
         }
-        return if (ok) Result.success() else Result.failure()
+        return when {
+            ok -> Result.success()
+            // The network went away: WorkManager starts this again when it is back, and the download resumes.
+            manager.waitingForNetwork() && runAttemptCount < MAX_ATTEMPTS -> Result.retry()
+            else -> Result.failure()
+        }
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(0)
@@ -68,8 +73,10 @@ class AiModelDownloadWorker @AssistedInject constructor(
         const val NAME = "ai_model_download"
         private const val CHANNEL = "downloads"
         private const val NOTIFICATION_ID = 4101
+        private const val MAX_ATTEMPTS = 50
 
-        fun enqueue(workManager: WorkManager, allowMobileData: Boolean = false) {
+        /** [replace]: the running request gives way, because the network it may use has changed. */
+        fun enqueue(workManager: WorkManager, allowMobileData: Boolean = false, replace: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<AiModelDownloadWorker>()
                 .setConstraints(
                     Constraints.Builder()
@@ -78,7 +85,7 @@ class AiModelDownloadWorker @AssistedInject constructor(
                         .build(),
                 )
                 .build()
-            workManager.enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, request)
+            workManager.enqueueUniqueWork(NAME, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
 
         fun cancel(workManager: WorkManager) {

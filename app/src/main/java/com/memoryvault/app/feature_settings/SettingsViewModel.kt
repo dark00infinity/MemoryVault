@@ -147,6 +147,8 @@ class SettingsViewModel @Inject constructor(
 
     val aiModelOptions = aiModelManager.options
 
+    fun cancelAiDownload() = aiModelManager.cancelDownload()
+
     fun useGpuModelFile() = aiModelManager.useGpuFile()
 
     fun useGeneralModelFile() = aiModelManager.useGeneralFile()

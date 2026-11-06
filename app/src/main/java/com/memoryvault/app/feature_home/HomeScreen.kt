@@ -264,6 +264,8 @@ fun HomeScreen(navController: NavController) {
                         state = aiState,
                         sizeBytes = viewModel.aiModelSizeBytes,
                         onDownload = downloadAi,
+                        onCancel = viewModel::cancelAiDownload,
+                        onUseMobileData = viewModel::useMobileDataNow,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
@@ -365,6 +367,8 @@ private fun AiModelBanner(
     state: AiModelState,
     sizeBytes: Long,
     onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onUseMobileData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -391,6 +395,19 @@ private fun AiModelBanner(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                    androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                }
+                is AiModelState.WaitingForNetwork -> {
+                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        stringResource(R.string.ai_waiting_network, state.progress),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onUseMobileData) { Text(stringResource(R.string.action_use_mobile_data)) }
+                        androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                    }
                 }
                 else -> {
                     Text(

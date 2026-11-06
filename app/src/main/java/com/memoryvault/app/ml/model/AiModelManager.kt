@@ -31,6 +31,9 @@ import javax.inject.Singleton
 sealed interface AiModelState {
     data object NotDownloaded : AiModelState
     data class Downloading(val progress: Int) : AiModelState
+
+    /** A download is under way but has no network it may use; it goes on by itself when there is one. */
+    data class WaitingForNetwork(val progress: Int) : AiModelState
     data object Ready : AiModelState
 
     /** The person chose to do without answers on this phone; search works as always. */
@@ -110,6 +113,17 @@ class AiModelManager internal constructor(
         prefs.edit().putString(KEY_CHOICE, new.name).putBoolean(KEY_NEEDS_CHOICE, false).apply()
     }
 
+    /** Set while a stop comes from the person, so that it is not taken for the system pausing the download. */
+    @Volatile
+    private var stopRequested = false
+
+    fun waitingForNetwork(): Boolean = _state.value is AiModelState.WaitingForNetwork
+
+    /** A download that is meant to go on has this set, so that it can be picked up after the app was stopped. */
+    private fun markDownloading(active: Boolean) {
+        prefs.edit().putBoolean(KEY_DOWNLOAD_ACTIVE, active).apply()
+    }
+
     private val _options = MutableStateFlow(AnswerModelOptions())
     val options: StateFlow<AnswerModelOptions> = _options.asStateFlow()
 
@@ -153,6 +167,8 @@ class AiModelManager internal constructor(
             // A download that is running already reports its own progress.
             if (_state.value !is AiModelState.Downloading) {
                 _state.value = if (present) AiModelState.Ready else AiModelState.NotDownloaded
+                // The app was stopped in the middle of a download: it goes on from the partial file.
+                if (!present && prefs.getBoolean(KEY_DOWNLOAD_ACTIVE, false)) startWork()
             }
         }
     }
@@ -185,7 +201,7 @@ class AiModelManager internal constructor(
 
     /** The answer model file in use changes to the one [new] names: it is used if it is here, otherwise offered for download. */
     private fun moveTo(new: AnswerModelChoice) {
-        AiModelDownloadWorker.cancel(workManager)
+        stopDownload()
         scope.launch {
             fileLock.withLock {
                 llmService.unloadModel()
@@ -239,13 +255,38 @@ class AiModelManager internal constructor(
 
     /** Checks that the download can start, then hands it to [AiModelDownloadWorker]. */
     fun download() {
-        if (_state.value is AiModelState.Downloading || _state.value is AiModelState.Ready) return
+        if (_state.value is AiModelState.Downloading || _state.value is AiModelState.WaitingForNetwork || _state.value is AiModelState.Ready) return
         preflightError()?.let {
             _state.value = it
             return
         }
-        _state.value = AiModelState.Downloading(initialProgress())
-        AiModelDownloadWorker.enqueue(workManager, DownloadNetwork.allowsMobileData(context))
+        startWork()
+    }
+
+    private fun startWork(replace: Boolean = false) {
+        stopRequested = false
+        markDownloading(true)
+        val mobile = DownloadNetwork.allowsMobileData(context)
+        _state.value = if (DownloadNetwork.available(context, mobile)) AiModelState.Downloading(initialProgress()) else AiModelState.WaitingForNetwork(initialProgress())
+        AiModelDownloadWorker.enqueue(workManager, mobile, replace)
+    }
+
+    /** The person allows mobile data for a download that is waiting for Wi-Fi. */
+    fun useMobileDataNow() {
+        DownloadNetwork.setAllowsMobileData(context, true)
+        startWork(replace = true)
+    }
+
+    private fun stopDownload() {
+        stopRequested = true
+        markDownloading(false)
+        AiModelDownloadWorker.cancel(workManager)
+    }
+
+    /** Stops the download; the partial file stays, so that the next start goes on from it. */
+    fun cancelDownload() {
+        stopDownload()
+        _state.value = AiModelState.NotDownloaded
     }
 
     /** Why a download cannot start on this phone now, or null. */
@@ -279,23 +320,34 @@ class AiModelManager internal constructor(
                 onProgress(progress)
             })
             verifyAndInstall()
+            markDownloading(false)
             true
         } catch (e: CancellationException) {
-            // Stopped on purpose (removed, or the system ended the work); the partial file stays for a later resume.
-            if (_state.value is AiModelState.Downloading) _state.value = AiModelState.NotDownloaded
+            // Stopped by the person, or paused by the system because the network it may use went away. Either way the
+            // partial file stays for a later resume.
+            if (_state.value is AiModelState.Downloading) {
+                _state.value = if (stopRequested) AiModelState.NotDownloaded else AiModelState.WaitingForNetwork(initialProgress())
+            }
             throw e
+        } catch (e: java.io.IOException) {
+            // The retries ran out with the network still gone.
+            _state.value = AiModelState.WaitingForNetwork(initialProgress())
+            false
         } catch (e: Exception) {
-            _state.value = when (e) {
-                is UserFacingException -> AiModelState.Failed(e.kind, e.detail)
+            val interrupted = e is UserFacingException && e.kind == UserMessage.DOWNLOAD_INTERRUPTED
+            _state.value = when {
+                interrupted -> AiModelState.WaitingForNetwork(initialProgress())
+                e is UserFacingException -> AiModelState.Failed(e.kind, e.detail)
                 else -> AiModelState.Failed(UserMessage.DOWNLOAD_FAILED)
             }
+            if (!interrupted) markDownloading(false)
             false
         }
     }
 
     /** Stops any download, waits until it has let go of the files, then removes the model. */
     fun delete() {
-        AiModelDownloadWorker.cancel(workManager)
+        stopDownload()
         scope.launch {
             fileLock.withLock {
                 llmService.unloadModel()
@@ -346,6 +398,7 @@ class AiModelManager internal constructor(
         const val PREFS = "answer_model"
         const val KEY_CHOICE = "choice"
         const val KEY_NEEDS_CHOICE = "needs_fallback_choice"
+        const val KEY_DOWNLOAD_ACTIVE = "download_active"
         const val KEY_GPU_FILE_FAILED = "gpu_file_failed"
     }
 }

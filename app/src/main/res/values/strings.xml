@@ -43,11 +43,13 @@
     <string name="scan_not_available">The document scanner is not available on this phone</string>
     <string name="add_choose_file">Choose a photo or file</string>
     <string name="cd_upload">Upload</string>
-    <string name="ai_banner_title">Get smart answers</string>
+    <string name="ai_banner_title">Search works now. Want written answers too?</string>
     <string name="database_problem_title">Your saved items are safe</string>
     <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library, and adding new items is paused so nothing is saved where you cannot see it.</string>
-    <string name="ai_banner_offer">Download the on-device AI once (%1$s GB, Wi-Fi recommended). Search already works without it.</string>
+    <string name="ai_banner_offer">Optional: download the on-device AI once (%1$s GB). It waits for Wi-Fi unless you allow mobile data.</string>
     <string name="ai_downloading">Downloading… %1$d%%</string>
+    <string name="ai_waiting_network">Waiting for Wi-Fi… %1$d%% done</string>
+    <string name="action_use_mobile_data">Use mobile data</string>
     <string name="splash_tagline">Your offline memory assistant</string>
 
     <!-- Answers -->

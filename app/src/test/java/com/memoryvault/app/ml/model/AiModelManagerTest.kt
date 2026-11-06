@@ -122,7 +122,7 @@ class AiModelManagerTest {
         waitUntil { manager.state.value == AiModelState.NotDownloaded }
         manager.download()
         val state = manager.state.value
-        assertTrue("the download should have started, but the state is $state", state is AiModelState.Downloading)
+        assertTrue("the download should have started, but the state is $state", state is AiModelState.Downloading || state is AiModelState.WaitingForNetwork)
         verify { workManager.enqueueUniqueWork(AiModelDownloadWorker.NAME, any(), any<androidx.work.OneTimeWorkRequest>()) }
     }
 
@@ -263,4 +263,34 @@ class AiModelManagerTest {
         verify(exactly = 0) { workManager.enqueueUniqueWork(any(), any(), any<androidx.work.OneTimeWorkRequest>()) }
     }
 
+    @Test
+    fun `cancelling keeps the partial file for a later resume`() {
+        pretendToBeAnArm64Phone(totalMem = 8_000_000_000L)
+        val part = File(gpuFile.path + ".part").apply { writeBytes(ByteArray(8)) }
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.NotDownloaded }
+        manager.cancelDownload()
+        verify { workManager.cancelUniqueWork(AiModelDownloadWorker.NAME) }
+        assertEquals(AiModelState.NotDownloaded, manager.state.value)
+        assertTrue(part.exists())
+    }
+
+    @Test
+    fun `a download cut off by a stopped app goes on at the next start`() {
+        pretendToBeAnArm64Phone(totalMem = 8_000_000_000L)
+        context.getSharedPreferences("answer_model", Context.MODE_PRIVATE).edit().putBoolean("download_active", true).commit()
+        val manager = startManager()
+        waitUntil { manager.state.value != AiModelState.NotDownloaded }
+        verify { workManager.enqueueUniqueWork(AiModelDownloadWorker.NAME, any(), any<androidx.work.OneTimeWorkRequest>()) }
+    }
+
+    @Test
+    fun `choosing mobile data replaces the request that waits for Wi-Fi`() {
+        pretendToBeAnArm64Phone(totalMem = 8_000_000_000L)
+        val manager = startManager()
+        waitUntil { manager.state.value == AiModelState.NotDownloaded }
+        manager.useMobileDataNow()
+        assertTrue(manager.allowsMobileData())
+        verify { workManager.enqueueUniqueWork(AiModelDownloadWorker.NAME, androidx.work.ExistingWorkPolicy.REPLACE, any<androidx.work.OneTimeWorkRequest>()) }
+    }
 }

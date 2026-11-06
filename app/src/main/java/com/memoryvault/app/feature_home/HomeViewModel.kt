@@ -28,6 +28,10 @@ class HomeViewModel @Inject constructor(
 
     val aiModelOptions = aiModelManager.options
 
+    fun cancelAiDownload() = aiModelManager.cancelDownload()
+
+    fun useMobileDataNow() = aiModelManager.useMobileDataNow()
+
     fun useGeneralModelFile() = aiModelManager.useGeneralFile()
 
     fun useSearchOnly() = aiModelManager.useSearchOnly()
