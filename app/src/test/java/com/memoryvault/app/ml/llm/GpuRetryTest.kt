@@ -36,4 +36,10 @@ class GpuRetryTest {
     fun `a clock that went backwards does not block the GPU for ever`() {
         assertTrue(GpuRetry.shouldTry(none, now + 30 * day, 5, currentVersion = 5, now = now))
     }
+
+    @Test
+    fun `one interrupted GPU start is not held against the GPU`() {
+        assertFalse(GpuRetry.givesUpAfter(1))
+        assertTrue(GpuRetry.givesUpAfter(2))
+    }
 }

@@ -113,6 +113,10 @@ A first band run gave L232 139: invalid. The simulated failure had left a "GPU f
 
 Known limit: a passing GPU failure also shows the fallback screen, which has no "try again"; Settings has it.
 
+**Through the app itself, no test runner (6 Nov):** 300 made-up receipts in a watched folder, imported four times in one boot, 1,200 items: **0 restarts**, about 5 to 10 minutes per import, 1,200 items and 1,200 chunks, every check sound. Short runs under the test runner restarted about 4 in 10, so this points at the test runner as part of the trigger. Four runs are not proof.
+
+**Bug found by the R8 check, fixed:** the app was stopped during the 12-second model load, and the next start took the leftover marker for a GPU crash, which blocks the GPU until the next app version. With the GPU file that showed "This phone can't run the fast AI model" on a phone that can. Now it takes two unfinished starts in a row. Checked on the S24: killed during the load, next start loaded on the GPU in 13.7 s, no fallback screen.
+
 ## Release material (6 Nov 2026)
 
 `docs/privacy_policy.md` and `docs/play_console.md` updated: data safety answers field by field, foreground-service text and video script, upload key command. **Correction:** the earlier drafts said no analytics and no data collected. Google's ML Kit text recognition sends device information and usage metrics to Google (its Android data disclosure), and `com.google.android.datatransport` is in the merged manifest. Both documents now disclose this. Signing reads `keystore.properties` or `MEMORYVAULT_*` environment variables. Version 1.0.0, versionCode 3.

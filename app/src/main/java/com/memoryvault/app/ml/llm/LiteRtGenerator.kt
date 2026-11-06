@@ -63,9 +63,13 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         if (isLoaded) return@withContext true
         val version = BuildConfig.VERSION_CODE
         val now = System.currentTimeMillis()
-        // The start marker still set means the last GPU attempt took the whole process down: remember on which version.
+        // The start marker still set means the last GPU attempt never finished: it took the process down, or the person or the
+        // system stopped the app during the load, which takes about 12 seconds. Only repeated cases count as the GPU's fault.
         if (prefs.getBoolean(KEY_GPU_CRASHED, false)) {
-            prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_CRASHED_VERSION, version).commit()
+            val interrupted = prefs.getInt(KEY_GPU_INTERRUPTED, 0) + 1
+            val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_INTERRUPTED, interrupted)
+            if (GpuRetry.givesUpAfter(interrupted)) editor.putInt(KEY_GPU_CRASHED_VERSION, version).remove(KEY_GPU_INTERRUPTED)
+            editor.commit()
         }
         val tryGpu = !forceCpu && GpuRetry.shouldTry(
             crashedOnVersion = prefs.getInt(KEY_GPU_CRASHED_VERSION, GpuRetry.NONE),
@@ -81,7 +85,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             if (gpu == null) {
                 editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
             } else {
-                editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION)
+                editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION).remove(KEY_GPU_INTERRUPTED)
             }
             editor.commit()
             if (gpu != null) return@withContext true
@@ -107,6 +111,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             .remove(KEY_GPU_CRASHED_VERSION)
             .remove(KEY_GPU_FAILED_AT)
             .remove(KEY_GPU_FAILED_VERSION)
+            .remove(KEY_GPU_INTERRUPTED)
             .remove(LEGACY_KEY_GPU_UNUSABLE)
             .commit()
     }
@@ -209,6 +214,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         const val KEY_GPU_FAILED_AT = "gpu_failed_at"
         const val KEY_GPU_FAILED_VERSION = "gpu_failed_on_version"
         const val KEY_SIMULATE_GPU_FAILURE = "simulate_gpu_failure"
+        const val KEY_GPU_INTERRUPTED = "gpu_start_interrupted"
 
         /** Room for the question, the retrieved text and the answer; a smaller window loads and runs faster. */
         const val MAX_CONTEXT_TOKENS = 4096
@@ -262,6 +268,11 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 object GpuRetry {
     const val NONE = -1
     const val RETRY_AFTER_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+    /** GPU starts in a row that never finished before it counts as a crash of the GPU. */
+    const val INTERRUPTIONS_BEFORE_GIVING_UP = 2
+
+    fun givesUpAfter(interruptions: Int): Boolean = interruptions >= INTERRUPTIONS_BEFORE_GIVING_UP
 
     fun shouldTry(crashedOnVersion: Int, failedAt: Long, failedOnVersion: Int, currentVersion: Int, now: Long): Boolean {
         if (crashedOnVersion == currentVersion) return false
