@@ -119,7 +119,7 @@ Known limit: a passing GPU failure also shows the fallback screen, which has no 
 
 **Final checks on commit 68edf6d (R8 build under the lab id, debug key; the upload key does not exist yet):** starts in 0.3 s; model on the GPU in 10.7 s; correct answer (invoice total Rs 12,629.00); 3,000 random UI events, 0 crashes, 0 ANRs; 16 KB check passes for all 7 libraries. `bundleRelease` builds (62.7 MB) but is unsigned, so these checks must be repeated on the signed bundle.
 
-**Battery: not measured.** The owner dropped it on 6 Nov. Temperature during indexing, plugged in: 38-40C.
+**Battery: not measured.** The owner dropped it on 6 Nov, but the waiting test started when the cable came out at 10:59:46. It stopped at item 43, under a minute in: `RESET CAUSE - WATCHDOG RESET`, phone back at 11:02. Battery stayed at 100%, so there is no figure. This restart happened unplugged, so USB is not needed for the freeze; it was under the test runner, like all the others. Temperature during indexing, plugged in: 38-40C.
 
 **Firebase Test Lab: not run.** Waiting for the project id; `scripts/testlab.sh` has never been run. If this stalls, the Play pre-launch report is the multi-device check.
 
