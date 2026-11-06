@@ -117,6 +117,12 @@ Known limit: a passing GPU failure also shows the fallback screen, which has no 
 
 **Bug found by the R8 check, fixed:** the app was stopped during the 12-second model load, and the next start took the leftover marker for a GPU crash, which blocks the GPU until the next app version. With the GPU file that showed "This phone can't run the fast AI model" on a phone that can. Now it takes two unfinished starts in a row. Checked on the S24: killed during the load, next start loaded on the GPU in 13.7 s, no fallback screen.
 
+**Final checks on commit 68edf6d (R8 build under the lab id, debug key; the upload key does not exist yet):** starts in 0.3 s; model on the GPU in 10.7 s; correct answer (invoice total Rs 12,629.00); 3,000 random UI events, 0 crashes, 0 ANRs; 16 KB check passes for all 7 libraries. `bundleRelease` builds (62.7 MB) but is unsigned, so these checks must be repeated on the signed bundle.
+
+**Battery: not measured.** The owner dropped it on 6 Nov. Temperature during indexing, plugged in: 38-40C.
+
+**Firebase Test Lab: not run.** Waiting for the project id; `scripts/testlab.sh` has never been run. If this stalls, the Play pre-launch report is the multi-device check.
+
 ## Release material (6 Nov 2026)
 
 `docs/privacy_policy.md` and `docs/play_console.md` updated: data safety answers field by field, foreground-service text and video script, upload key command. **Correction:** the earlier drafts said no analytics and no data collected. Google's ML Kit text recognition sends device information and usage metrics to Google (its Android data disclosure), and `com.google.android.datatransport` is in the merged manifest. Both documents now disclose this. Signing reads `keystore.properties` or `MEMORYVAULT_*` environment variables. Version 1.0.0, versionCode 3.
