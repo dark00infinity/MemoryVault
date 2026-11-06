@@ -19,6 +19,9 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+fun signingValue(property: String, environment: String): String? =
+    keystoreProperties.getProperty(property) ?: System.getenv(environment)
+
 android {
     namespace = "com.memoryvault.app"
     // 36.1 (SDK extension level 20): androidx.pdf needs a compile SDK of extension level 19 or higher. The app still targets 36.
@@ -30,19 +33,20 @@ android {
         applicationId = "com.memoryvault.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        // The upload key comes from keystore.properties (git-ignored) or MEMORYVAULT_* environment variables, never from a committed file.
+        if (signingValue("storeFile", "MEMORYVAULT_STORE_FILE") != null) {
             create("release") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(signingValue("storeFile", "MEMORYVAULT_STORE_FILE")!!)
+                storePassword = signingValue("storePassword", "MEMORYVAULT_STORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "MEMORYVAULT_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "MEMORYVAULT_KEY_PASSWORD")
             }
         }
     }
@@ -64,7 +68,7 @@ android {
             matchingFallbacks += "debug"
         }
         release {
-            if (keystorePropertiesFile.exists()) {
+            if (signingValue("storeFile", "MEMORYVAULT_STORE_FILE") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
             // The native engines (LiteRT-LM, SQLCipher) are shipped for arm64-v8a and x86_64; ship arm64 only for real devices.

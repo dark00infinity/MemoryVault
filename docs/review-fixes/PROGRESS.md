@@ -107,11 +107,15 @@ Checked on the S24, lab build:
 
 **Memory, one load and one answer:** GPU file app PSS peak 2,870 MB, general file 2,908 MB. Same size, so the RAM tiers of P7.4 hold (below 4.5 GB search only; 4.5-7 GB on demand; 7 GB and up warm). Measured on one 8 GB phone only.
 
-**Bands with the GPU file, this build, phone restarted before each run:** L232 212 (214 before, 5 vs 3, p = 0.727; the three-run spread was 212), H89 80 (no change), F83 81 of 83 by the set's own count (no answer lost against the earlier run). All in band. No restart during these runs.
+**Bands with the GPU file, this build, phone restarted before each run:** L232 212 (214 before, 5 vs 3, p = 0.727; the three-run spread was 212), H89 80 (no change), F83 82 of 83 (no answer lost against the earlier run). All in band. No restart during these runs.
 
 A first band run gave L232 139: invalid. The simulated failure had left a "GPU failed" record, which blocks the GPU for 7 days, so no answer came from the model. Kept in `real_test/task1/invalid`, outside the repository.
 
 Known limit: a passing GPU failure also shows the fallback screen, which has no "try again"; Settings has it.
+
+## Release material (6 Nov 2026)
+
+`docs/privacy_policy.md` and `docs/play_console.md` updated: data safety answers field by field, foreground-service text and video script, upload key command. **Correction:** the earlier drafts said no analytics and no data collected. Google's ML Kit text recognition sends device information and usage metrics to Google (its Android data disclosure), and `com.google.android.datatransport` is in the merged manifest. Both documents now disclose this. Signing reads `keystore.properties` or `MEMORYVAULT_*` environment variables. Version 1.0.0, versionCode 3.
 
 ## First-run download (6 Nov 2026)
 

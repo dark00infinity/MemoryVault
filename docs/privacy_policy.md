@@ -6,19 +6,20 @@ MemoryVault keeps your saved items and answers questions about them on your phon
 
 ## What stays on your phone
 
-Everything you save in MemoryVault stays on your phone: photos, PDFs, text, notes, the text read from them, the search index, your questions and the answers. The app's database is encrypted, and saved files are encrypted on the phone. Answers are written by an AI model that runs on the phone. MemoryVault has no account, no server of its own, no advertising and no analytics. We never receive your items or your questions.
+Everything you save in MemoryVault stays on your phone: photos, PDFs, text, notes, the text read from them, the search index, your questions and the answers. The app's database is encrypted, and saved files are encrypted on the phone. Answers are written by an AI model that runs on the phone. MemoryVault has no account, no server of its own and no advertising. We never receive your items or your questions.
 
 ## When the app uses the internet
 
 The app uses the internet only for these things:
 
 - **Model downloads.** The search model and the answer model are downloaded once from Hugging Face. These services see an ordinary download request, including your IP address, under their own privacy policies. No saved item or question is sent.
+- **Text recognition statistics.** The app reads text in pictures with Google's ML Kit, on the phone. ML Kit sends Google technical data about its own use: the phone's model, system version and hardware, how long recognition took, and which feature ran. It does not send your pictures or the text in them. This is described in [Google's ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
 - **Scan a document.** This feature uses Google's ML Kit document scanner through Google Play services. The module may be downloaded by Google Play services the first time it is used. The scan itself is processed on the phone.
 - **Answer reports, only if you choose.** If you report a wrong answer, the app prepares an e-mail draft that you read first. Nothing is sent unless you send it from your own mail app.
 
 ## Permissions
 
-- Internet: the model downloads above.
+- Internet: the uses above.
 - Notifications and foreground service: to show the progress of a model download.
 - Biometrics: for the optional app lock.
 - Folders you pick yourself: only if you turn on watched folders; the app reads only those folders.
