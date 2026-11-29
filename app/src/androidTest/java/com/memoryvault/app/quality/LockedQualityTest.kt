@@ -21,6 +21,7 @@ import java.io.File
 class LockedQualityTest {
 
     private val report = StringBuilder()
+    private val outcomes by lazy { OutcomeLog.forSet("locked", harness.context) }
 
     private fun say(line: String) {
         Log.i("QUALITY", line)
@@ -98,7 +99,7 @@ class LockedQualityTest {
             val rest = dense.drop(4).take(10).map { it.score }
             val gap = d1 - (rest.average().takeIf { !it.isNaN() } ?: 0.0).toFloat()
             val frequencies = LinkedHashMap<String, Int>()
-            for (word in words) frequencies[word] = chunkDao.countMatching(com.memoryvault.app.core.data.room.LikePattern.contains(word))
+            for (word in words) frequencies[word] = com.memoryvault.app.core.data.room.FtsQuery.term(word)?.let { chunkDao.countMatching(it) } ?: 0
             val keywords = com.memoryvault.app.core.common.text.KeywordWeighting.select(frequencies, total)
             val maxWeight = com.memoryvault.app.core.common.text.KeywordWeighting.weight(0, total)
             val unmatched = frequencies.filter { it.value == 0 && it.key.length > 1 }.keys
@@ -167,6 +168,7 @@ class LockedQualityTest {
             val started = System.currentTimeMillis()
             val (retrieval, answer) = harness.answer(case.question)
             val problems = QualityHarness.judge(case, answer, harness.llm.notFoundMessage)
+            outcomes.record(case, problems.isEmpty(), answer, retrieval.sources.map { it.filename }, problems, evidence = retrieval.evidence)
             val seconds = (System.currentTimeMillis() - started) / 1000
             total++
             val counts = byCategory.getOrPut(case.category) { IntArray(2) }
@@ -181,6 +183,7 @@ class LockedQualityTest {
         }
         say("")
         byCategory.forEach { (category, counts) -> say("CATEGORY $category: ${counts[0]}/${counts[1]}") }
+        say(outcomes.mustPassSummary())
         say("ANSWERS: $passed/$total correct (${100 * passed / total}%)")
         failures.forEach { say("FAILED $it") }
         saveReport("quality_locked_answers.txt")

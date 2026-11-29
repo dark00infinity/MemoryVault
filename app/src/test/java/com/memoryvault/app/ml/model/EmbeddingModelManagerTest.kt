@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -36,6 +37,7 @@ class EmbeddingModelManagerTest {
     private val vectors = mockk<VectorStore>(relaxed = true)
     private lateinit var manager: EmbeddingModelManager
     private lateinit var modelFile: File
+    private lateinit var legacyFile: File
 
     private var currentModel = "old-model"
 
@@ -50,14 +52,18 @@ class EmbeddingModelManagerTest {
         every { engine.useModel(any()) } answers { currentModel = if (firstArg<File?>() == null) "old-model" else "new-model" }
         manager = EmbeddingModelManager(context, settings, engine, db.chunkDao(), vectors)
         manager.expectedSize = 16
+        manager.legacyExpectedSize = 24
         modelFile = File(File(context.filesDir, "models").apply { mkdirs() }, EmbeddingModelCatalog.FILE_NAME)
         modelFile.delete()
+        legacyFile = File(modelFile.parentFile, EmbeddingModelCatalog.LEGACY_FILE_NAME)
+        legacyFile.delete()
         db.chunkDao().insertChunks(listOf(ChunkEntity("c1", "text", "f", 0, ByteArray(4), "old-model")))
     }
 
     @After
     fun tearDown() {
         modelFile.delete()
+        legacyFile.delete()
         db.close()
     }
 
@@ -122,9 +128,67 @@ class EmbeddingModelManagerTest {
     }
 
     @Test
+    fun `a person who has the first EmbeddingGemma keeps using it until the new model arrives`() = runTest {
+        legacyFile.writeBytes(ByteArray(24))
+        manager.restore()
+        assertEquals(EmbeddingModelState.Ready, manager.state.value)
+        verify { engine.useModel(legacyFile) }
+        assertEquals(EmbeddingModelCatalog.LEGACY_ID, settings.embeddingModel.first())
+    }
+
+    @Test
+    fun `when the new model is on the phone it replaces the first one and the old file stays until the rebuild is done`() = runTest {
+        legacyFile.writeBytes(ByteArray(24))
+        settings.setEmbeddingModel(EmbeddingModelCatalog.LEGACY_ID)
+        modelFile.writeBytes(ByteArray(16))
+        manager.restore()
+        verify { engine.useModel(modelFile) }
+        assertEquals(EmbeddingModelCatalog.ID, settings.embeddingModel.first())
+        assertTrue("the way back is still there", legacyFile.exists())
+        // chunk c1 still has the old model's vector: not finished
+        manager.finishMigration()
+        assertTrue(legacyFile.exists())
+        // after the rebuild every chunk has a vector of the new model
+        db.chunkDao().updateEmbedding("c1", ByteArray(4), "new-model")
+        manager.finishMigration()
+        assertFalse(legacyFile.exists())
+    }
+
+    @Test
+    fun `the old file is not deleted while the first model is the one in use`() = runTest {
+        legacyFile.writeBytes(ByteArray(24))
+        settings.setEmbeddingModel(EmbeddingModelCatalog.LEGACY_ID)
+        manager.finishMigration()
+        assertTrue(legacyFile.exists())
+    }
+
+    @Test
+    fun `if the new model cannot make a vector the app goes back to the first model and drops the bad file`() = runTest {
+        legacyFile.writeBytes(ByteArray(24))
+        modelFile.writeBytes(ByteArray(16))
+        every { engine.embed(any(), any()) } returns null
+        manager.restore()
+        assertEquals(EmbeddingModelState.Ready, manager.state.value)
+        assertEquals(EmbeddingModelCatalog.LEGACY_ID, settings.embeddingModel.first())
+        assertFalse(modelFile.exists())
+        assertTrue(legacyFile.exists())
+    }
+
+    @Test
+    fun `if the new model cannot make a vector and there is no old file the bundled model is used`() = runTest {
+        modelFile.writeBytes(ByteArray(16))
+        every { engine.embed(any(), any()) } returns null
+        manager.restore()
+        assertEquals(EmbeddingModelState.NotDownloaded, manager.state.value)
+        assertNull(settings.embeddingModel.first())
+        assertFalse(modelFile.exists())
+    }
+
+    @Test
     fun `the catalog entry looks sane`() {
         assertTrue(EmbeddingModelCatalog.DOWNLOAD_URL.startsWith("https://"))
         assertEquals(64, EmbeddingModelCatalog.SHA256.length)
         assertTrue(EmbeddingModelCatalog.SIZE_BYTES > 100_000_000)
+        assertTrue(EmbeddingModelCatalog.FILE_NAME.endsWith(".litertlm"))
     }
 }

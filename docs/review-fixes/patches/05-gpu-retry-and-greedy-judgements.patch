@@ -1,0 +1,359 @@
+From: MemoryVault review <noreply@localhost>
+Subject: [PATCH] Retry the GPU after a failure; take one-word judgements greedily
+
+One failed GPU start set gpu_unusable for good, so a phone stayed on the slower CPU path after a passing
+problem. GpuRetry now retries after a clean failure once a week or on a new app version. A start that
+crashed the process is retried only by a new version. The old flag is ignored, so affected phones try
+again once. Settings gets a "Try the GPU again" action (LlmService.retryGpu).
+
+The routing judgements (list or not, one or many, is this item one of them) and query expansion now
+pass greedy = true to TextGenerator.generate, which LiteRT-LM maps to top-k 1, so they don't vary
+between runs. Answers keep temperature 0.3 / top-k 40. llama.cpp ignores the flag. LlmService.complete
+defaults to greedy = false, so the quality-test harness calls behave as before.
+---
+ app/src/main/java/com/memoryvault/app/feature_settings/SettingsScreen.kt
+ app/src/main/java/com/memoryvault/app/feature_settings/SettingsViewModel.kt
+ app/src/main/java/com/memoryvault/app/ml/llm/LiteRtGenerator.kt
+ app/src/main/java/com/memoryvault/app/ml/llm/LlamaCppGenerator.kt
+ app/src/main/java/com/memoryvault/app/ml/llm/TextGenerator.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
+ app/src/main/res/values/strings.xml
+ app/src/test/java/com/memoryvault/app/ml/llm/GpuRetryTest.kt
+
+diff --git a/app/src/main/java/com/memoryvault/app/feature_settings/SettingsScreen.kt b/app/src/main/java/com/memoryvault/app/feature_settings/SettingsScreen.kt
+--- a/app/src/main/java/com/memoryvault/app/feature_settings/SettingsScreen.kt
++++ b/app/src/main/java/com/memoryvault/app/feature_settings/SettingsScreen.kt
+@@ -65,6 +65,7 @@
+                     sizeBytes = viewModel.aiModelSizeBytes,
+                     onDownload = downloadAi,
+                     onRemove = { showRemoveAiDialog = true },
++                    onRetryGpu = viewModel::retryGpu,
+                 )
+             }
+ 
+@@ -170,6 +171,7 @@
+     sizeBytes: Long,
+     onDownload: () -> Unit,
+     onRemove: () -> Unit,
++    onRetryGpu: () -> Unit = {},
+ ) {
+     Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+@@ -195,7 +197,10 @@
+                 is AiModelState.Downloading ->
+                     LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                 AiModelState.Ready ->
+-                    OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
++                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
++                        TextButton(onClick = onRetryGpu) { Text(stringResource(R.string.action_retry_gpu)) }
++                    }
+                 else ->
+                     Button(onClick = onDownload) {
+                         Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))
+diff --git a/app/src/main/java/com/memoryvault/app/feature_settings/SettingsViewModel.kt b/app/src/main/java/com/memoryvault/app/feature_settings/SettingsViewModel.kt
+--- a/app/src/main/java/com/memoryvault/app/feature_settings/SettingsViewModel.kt
++++ b/app/src/main/java/com/memoryvault/app/feature_settings/SettingsViewModel.kt
+@@ -8,6 +8,7 @@
+ import com.memoryvault.app.ml.model.AiModelManager
+ import com.memoryvault.app.ml.model.EmbeddingModelCatalog
+ import com.memoryvault.app.ml.model.EmbeddingModelManager
++import com.memoryvault.app.ml.rag.LlmService
+ import dagger.hilt.android.lifecycle.HiltViewModel
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+@@ -21,6 +22,7 @@
+     private val memoryRepository: MemoryRepository,
+     private val aiModelManager: AiModelManager,
+     private val embeddingModelManager: EmbeddingModelManager,
++    private val llmService: LlmService,
+ ) : ViewModel() {
+ 
+     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
+@@ -60,6 +62,11 @@
+ 
+     fun removeAiModel() = aiModelManager.delete()
+ 
++    /** The next answer tries the phone's GPU again, even if it failed before (for example after a system update). */
++    fun retryGpu() {
++        viewModelScope.launch { llmService.retryGpu() }
++    }
++
+     fun deleteAllMemories() {
+         viewModelScope.launch { memoryRepository.deleteAllMemories() }
+     }
+diff --git a/app/src/main/java/com/memoryvault/app/ml/llm/LiteRtGenerator.kt b/app/src/main/java/com/memoryvault/app/ml/llm/LiteRtGenerator.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/llm/LiteRtGenerator.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/llm/LiteRtGenerator.kt
+@@ -11,6 +11,7 @@
+ import com.google.ai.edge.litertlm.Message
+ import com.google.ai.edge.litertlm.MessageCallback
+ import com.google.ai.edge.litertlm.SamplerConfig
++import com.memoryvault.app.BuildConfig
+ import com.memoryvault.app.ml.model.DeviceSupport
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+@@ -50,14 +51,42 @@
+     override suspend fun load(path: String): Boolean = withContext(Dispatchers.IO) {
+         if (!deviceCanRun || !File(path).exists()) return@withContext false
+         if (isLoaded) return@withContext true
+-        val tryGpu = !prefs.getBoolean(KEY_GPU_CRASHED, false) && !prefs.getBoolean(KEY_GPU_UNUSABLE, false)
++        val version = BuildConfig.VERSION_CODE
++        val now = System.currentTimeMillis()
++        // The start marker still set means the last GPU attempt took the whole process down: remember on which version.
++        if (prefs.getBoolean(KEY_GPU_CRASHED, false)) {
++            prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_CRASHED_VERSION, version).commit()
++        }
++        val tryGpu = GpuRetry.shouldTry(
++            crashedOnVersion = prefs.getInt(KEY_GPU_CRASHED_VERSION, GpuRetry.NONE),
++            failedAt = prefs.getLong(KEY_GPU_FAILED_AT, 0L),
++            failedOnVersion = prefs.getInt(KEY_GPU_FAILED_VERSION, GpuRetry.NONE),
++            currentVersion = version,
++            now = now,
++        )
+         if (tryGpu) {
+             prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
+             val gpu = create(path, Backend.GPU(), "gpu")
+-            prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putBoolean(KEY_GPU_UNUSABLE, gpu == null).apply()
++            val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
++            if (gpu == null) {
++                editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
++            } else {
++                editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION)
++            }
++            editor.commit()
+             if (gpu != null) return@withContext true
+         }
+         create(path, Backend.CPU(), "cpu") != null
++    }
++
++    /** Forgets that the GPU failed on this phone, so the next load tries it again (Settings, after a driver update). */
++    fun forgetGpuFailures() {
++        prefs.edit()
++            .remove(KEY_GPU_CRASHED_VERSION)
++            .remove(KEY_GPU_FAILED_AT)
++            .remove(KEY_GPU_FAILED_VERSION)
++            .remove(LEGACY_KEY_GPU_UNUSABLE)
++            .commit()
+     }
+ 
+     private fun create(path: String, backend: Backend, name: String): Engine? {
+@@ -91,12 +120,17 @@
+         backendInUse = ""
+     }
+ 
+-    override fun generate(system: String, prompt: String, maxTokens: Int): Flow<String> = callbackFlow {
++    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean): Flow<String> = callbackFlow {
+         val loaded = engine ?: throw IllegalStateException("The language model is not loaded")
+         val chat = loaded.createConversation(
+             ConversationConfig(
+                 systemInstruction = Contents.of(system),
+-                samplerConfig = SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0),
++                // A judgement (a one-word verdict) takes the most likely token every time; only answers are sampled.
++                samplerConfig = if (greedy) {
++                    SamplerConfig(topK = 1, topP = 1.0, temperature = TEMPERATURE, seed = 0)
++                } else {
++                    SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0)
++                },
+                 maxOutputToken = maxTokens,
+             ),
+         )
+@@ -133,7 +167,11 @@
+         const val TAG = "LiteRtGenerator"
+         const val PREFS = "litert_runtime"
+         const val KEY_GPU_CRASHED = "gpu_start_in_progress"
+-        const val KEY_GPU_UNUSABLE = "gpu_unusable"
++        /** Earlier versions turned the GPU off for good after one failure; that flag is ignored and removed. */
++        const val LEGACY_KEY_GPU_UNUSABLE = "gpu_unusable"
++        const val KEY_GPU_CRASHED_VERSION = "gpu_crashed_on_version"
++        const val KEY_GPU_FAILED_AT = "gpu_failed_at"
++        const val KEY_GPU_FAILED_VERSION = "gpu_failed_on_version"
+ 
+         /** Room for the question, the retrieved text and the answer; a smaller window loads and runs faster. */
+         const val MAX_CONTEXT_TOKENS = 4096
+@@ -142,3 +180,20 @@
+         const val TEMPERATURE = 0.3
+     }
+ }
++
++/**
++ * When to try the GPU again after it failed on this phone. One failure used to turn it off for good, which left a phone
++ * on the slower CPU path for ever after a passing problem (another app holding GPU memory). A start that crashed the
++ * whole process is retried only by a new version of the app; a start that failed cleanly is retried by a new version or
++ * after [RETRY_AFTER_MILLIS].
++ */
++object GpuRetry {
++    const val NONE = -1
++    const val RETRY_AFTER_MILLIS = 7L * 24 * 60 * 60 * 1000
++
++    fun shouldTry(crashedOnVersion: Int, failedAt: Long, failedOnVersion: Int, currentVersion: Int, now: Long): Boolean {
++        if (crashedOnVersion == currentVersion) return false
++        if (failedAt > 0 && failedOnVersion == currentVersion && now - failedAt in 0 until RETRY_AFTER_MILLIS) return false
++        return true
++    }
++}
+diff --git a/app/src/main/java/com/memoryvault/app/ml/llm/LlamaCppGenerator.kt b/app/src/main/java/com/memoryvault/app/ml/llm/LlamaCppGenerator.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/llm/LlamaCppGenerator.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/llm/LlamaCppGenerator.kt
+@@ -55,7 +55,8 @@
+     }
+ 
+     /** Setting the system prompt resets the native conversation, which keeps every call stateless. */
+-    override fun generate(system: String, prompt: String, maxTokens: Int): Flow<String> =
++    /** This engine samples the same way for every call; [greedy] is not available here. */
++    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean): Flow<String> =
+         kotlinx.coroutines.flow.flow {
+             engine.setSystemPrompt(system)
+             engine.sendUserPrompt(prompt, maxTokens).collect { emit(it) }
+diff --git a/app/src/main/java/com/memoryvault/app/ml/llm/TextGenerator.kt b/app/src/main/java/com/memoryvault/app/ml/llm/TextGenerator.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/llm/TextGenerator.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/llm/TextGenerator.kt
+@@ -18,8 +18,12 @@
+     /** Frees the model. */
+     suspend fun unload()
+ 
+-    /** Streams the reply to [prompt] as pieces of text, at most [maxTokens] long. Not thread safe: the caller serialises calls. */
+-    fun generate(system: String, prompt: String, maxTokens: Int): Flow<String>
++    /**
++     * Streams the reply to [prompt] as pieces of text, at most [maxTokens] long. With [greedy] the most likely token is
++     * taken every time (for one-word judgements, which should not vary between runs); otherwise the reply is sampled.
++     * Not thread safe: the caller serialises calls.
++     */
++    fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean = false): Flow<String>
+ 
+     /** Interrupts a running [generate]. Safe to call at any time. */
+     fun stop()
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt b/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
+@@ -73,7 +73,7 @@
+             "\"which restaurant did I visit last month\" is OTHER\n" +
+             "\"how much was the receipt I saved on Friday\" is OTHER\n" +
+             "Question: \"${question.trim()}\" is"
+-        val reply = complete(prompt, LIST_INTENT_TOKENS) ?: return true
++        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = true) ?: return true
+         return !reply.trim().startsWith("OTHER", ignoreCase = true)
+     }
+ 
+@@ -96,7 +96,7 @@
+             "\"who is my landlord\" is ONE\n" +
+             "\"what appointments do I have\" is MANY\n" +
+             "Question: \"${question.trim()}\" is"
+-        val reply = complete(prompt, SEVERAL_INTENT_TOKENS) ?: return false
++        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = true) ?: return false
+         return reply.trim().startsWith("MANY", ignoreCase = true)
+     }
+ 
+@@ -113,7 +113,7 @@
+             "Question: \"what do I have tomorrow\" Item: \"Dentist appointment tomorrow at 9 AM.\" Answer: YES\n" +
+             "Question: \"list my insurance policies\" Item: \"Gym membership expires in March.\" Answer: NO\n" +
+             "Question: \"${question.trim()}\" Item: \"${itemText.trim().replace('\n', ' ').take(SET_ITEM_CHARS)}\" Answer:"
+-        val reply = complete(prompt, SET_VERDICT_TOKENS) ?: return true
++        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = true) ?: return true
+         return !reply.trim().startsWith("NO", ignoreCase = true)
+     }
+ 
+@@ -242,7 +242,7 @@
+         val reply = StringBuilder()
+         try {
+             engineMutex.withLock {
+-                generateWithModel(prompt, EXPANSION_TOKENS).collect { reply.append(it) }
++                generateWithModel(prompt, EXPANSION_TOKENS, greedy = true).collect { reply.append(it) }
+             }
+         } catch (e: CancellationException) {
+             throw e
+@@ -257,12 +257,12 @@
+      * One short, stateless completion for checks that are not answers to the user. Null when no
+      * model is loaded or the call fails.
+      */
+-    suspend fun complete(prompt: String, maxTokens: Int): String? {
++    suspend fun complete(prompt: String, maxTokens: Int, greedy: Boolean = false): String? {
+         if (!isLoaded) return null
+         val reply = StringBuilder()
+         try {
+             engineMutex.withLock {
+-                generateWithModel(prompt, maxTokens).collect { reply.append(it) }
++                generateWithModel(prompt, maxTokens, greedy).collect { reply.append(it) }
+             }
+         } catch (e: CancellationException) {
+             throw e
+@@ -304,6 +304,12 @@
+         }
+     }
+ 
++    /** Lets the next model load try the GPU again, even if it failed on this phone before. */
++    suspend fun retryGpu() {
++        unloadModel()
++        liteRt.forgetGpuFailures()
++    }
++
+     override fun stopGeneration() {
+         stopRequested = true
+         active?.stop()
+@@ -326,10 +332,10 @@
+      * Streams text from the loaded model. Every call is stateless: earlier questions never leak
+      * into this one. Caller must hold [engineMutex].
+      */
+-    private fun generateWithModel(prompt: String, maxTokens: Int): Flow<String> = flow {
++    private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false): Flow<String> = flow {
+         val generator = active ?: return@flow
+         try {
+-            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens).collect { raw ->
++            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy).collect { raw ->
+                 val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
+                 if (txt.isNotEmpty()) emit(txt)
+             }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -169,4 +169,5 @@
+     <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
+     <string name="notification_channel_downloads">Downloads</string>
+     <string name="notification_ai_download_title">Downloading the on-device AI</string>
++    <string name="action_retry_gpu">Try the GPU again</string>
+ </resources>
+diff --git a/app/src/test/java/com/memoryvault/app/ml/llm/GpuRetryTest.kt b/app/src/test/java/com/memoryvault/app/ml/llm/GpuRetryTest.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/com/memoryvault/app/ml/llm/GpuRetryTest.kt
+@@ -0,0 +1,39 @@
++package com.memoryvault.app.ml.llm
++
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class GpuRetryTest {
++
++    private val day = 24 * 60 * 60 * 1000L
++    private val now = 1_800_000_000_000L
++    private val none = GpuRetry.NONE
++
++    @Test
++    fun `a phone where the GPU never failed tries it`() {
++        assertTrue(GpuRetry.shouldTry(none, 0L, none, currentVersion = 5, now = now))
++    }
++
++    @Test
++    fun `a clean failure waits a week on the same version`() {
++        assertFalse(GpuRetry.shouldTry(none, now - 2 * day, 5, currentVersion = 5, now = now))
++        assertTrue(GpuRetry.shouldTry(none, now - 8 * day, 5, currentVersion = 5, now = now))
++    }
++
++    @Test
++    fun `a new app version tries again at once`() {
++        assertTrue(GpuRetry.shouldTry(none, now - day, 5, currentVersion = 6, now = now))
++        assertTrue(GpuRetry.shouldTry(5, 0L, none, currentVersion = 6, now = now))
++    }
++
++    @Test
++    fun `a crash is not retried on the version that crashed, however long ago`() {
++        assertFalse(GpuRetry.shouldTry(5, 0L, none, currentVersion = 5, now = now))
++    }
++
++    @Test
++    fun `a clock that went backwards does not block the GPU for ever`() {
++        assertTrue(GpuRetry.shouldTry(none, now + 30 * day, 5, currentVersion = 5, now = now))
++    }
++}
+-- 

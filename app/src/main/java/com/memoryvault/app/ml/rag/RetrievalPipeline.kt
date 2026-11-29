@@ -42,9 +42,52 @@ class RetrievalPipeline @Inject constructor(
     @Volatile
     var topChunks: Int = FINAL_TOP_N
 
+    /**
+     * At most this many chunks of one item go into the prompt for a question that names no date. One long item cannot then
+     * fill the context, which also limits what a single planted file can do. Null removes the limit (the earlier behaviour).
+     */
+    @Volatile
+    var perFileLimit: Int? = DEFAULT_PER_FILE_LIMIT
+
+    private val hubness = Hubness()
+
+    /**
+     * How far to stand behind [answer], given the kind of value the question asked for (see [SlotCheck]): found, possibly
+     * right (check the source), or not found. [refused] is true when the model had no answer.
+     */
+    fun answerLevel(slot: Slot, answer: String, evidence: String, refused: Boolean): AnswerLevel =
+        SlotCheck.level(
+            refused = refused,
+            valuesInEvidence = AnswerVerifier.unsupportedValues(answer, evidence).isEmpty(),
+            slotSupported = SlotCheck.supported(slot, answer, evidence, dateResolver),
+        )
+
     /** Whether a period in a question is also looked up in the items' own dates (on in the app; off only to measure what it adds). */
     @Volatile
     var datesInItems: Boolean = true
+
+    /**
+     * Whether a question with no rare word in common with the saved text is rewritten by the model into the words an
+     * answering document would use (on in the app; off only to measure whether the rewriting makes near misses worse).
+     */
+    @Volatile
+    var useExpansion: Boolean = true
+
+    /** Whether a spell-corrected question also gets its own semantic search (on in the app; off only to measure it). */
+    @Volatile
+    var useCorrectedDense: Boolean = true
+
+    /**
+     * The context budget in estimated tokens (null: [CONTEXT_CHAR_BUDGET] characters). A digit-heavy chunk costs far more tokens
+     * per character than prose (Gemma reads every digit as one token), so a character budget lets a statement crowd out
+     * everything else. Measured on the S24 GPU (R2.10b): long-document set 44 -> 53 of 88, the older sets unchanged.
+     */
+    @Volatile
+    var contextTokenBudget: Int? = DEFAULT_CONTEXT_TOKENS
+
+    /** Receives what each search channel and the fusion did for a question (the fusion diagnostic of the quality tests); null in the app. */
+    @Volatile
+    var fusionTrace: ((FusionTrace) -> Unit)? = null
 
     suspend fun retrieve(asked: String): RetrievalResult = withContext(Dispatchers.Default) {
         val question = QueryNormalizer.normalize(asked)
@@ -79,7 +122,7 @@ class RetrievalPipeline @Inject constructor(
         // saved text is often a fine word the user chose ("plane"), not a typo. The corrected
         // question is searched as well and the two rankings are fused.
         val dense = vectorStore.search(question, topK = DENSE_CANDIDATES)
-        val correctedDense = if (searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = DENSE_CANDIDATES)
+        val correctedDense = if (!useCorrectedDense || searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = DENSE_CANDIDATES)
         // Identifiers the text recognition may have misread ("AI-101" saved as "Al-1O1") are searched
         // for under their saved spellings too.
         val misreads = contentWords.flatMap { vocab.confusables.variants(it) }
@@ -89,7 +132,7 @@ class RetrievalPipeline @Inject constructor(
         // No rare word in common with anything saved (only words like "my" or "where"): ask the
         // model what an answering document would say, and search for those words too. Skipped for
         // day questions and when the plain keyword search found real evidence.
-        val expansion = if (!keywordResult.strong && mention == null) expander.expand(question) else emptyList()
+        val expansion = if (useExpansion && !keywordResult.strong && mention == null) expander.expand(question) else emptyList()
         val expandedDense = if (expansion.isEmpty()) emptyList() else vectorStore.search(expansion.joinToString(" "), topK = DENSE_CANDIDATES)
         val expandedKeyword = if (expansion.isEmpty()) emptyList() else keywordSearch.search(expansion).chunks
 
@@ -107,17 +150,18 @@ class RetrievalPipeline @Inject constructor(
         // Everything the date points at, whichever way it points.
         val dateFocus = inRangeChunks + contentChunks
 
+        val channels = linkedMapOf(
+            "dense" to dense.map { it.chunkId },
+            "correctedDense" to correctedDense.map { it.chunkId },
+            "keyword" to keywordHits.map { it.id },
+            "expansionKeyword" to expandedKeyword.map { it.id },
+            "expansionDense" to expandedDense.map { it.chunkId },
+            // Lets items from the mentioned day surface even when nothing else matched them.
+            "dateSaved" to inRangeChunks.keys.toList(),
+            "dateContent" to contentIds,
+        )
         val fused = RankFusion.fuse(
-            rankings = listOfNotNull(
-                dense.map { it.chunkId },
-                correctedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
-                keywordHits.map { it.id },
-                expandedKeyword.map { it.id }.takeIf { it.isNotEmpty() },
-                expandedDense.map { it.chunkId }.takeIf { it.isNotEmpty() },
-                // Lets items from the mentioned day surface even when nothing else matched them.
-                inRangeChunks.keys.toList().takeIf { it.isNotEmpty() },
-                contentIds.takeIf { it.isNotEmpty() },
-            ),
+            rankings = channels.values.filter { it.isNotEmpty() },
             boostedIds = dateFocus.keys,
         )
 
@@ -141,17 +185,22 @@ class RetrievalPipeline @Inject constructor(
         // a list was tried for all questions and made ordinary answers worse, so it is only asked here, where the dates have
         // already picked the items.
         val several = contentChunks.size >= 2 && expander.asksForSeveral(question)
-        val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 2
+        // More candidates than are used: chunks skipped for repeating text, for the per-item limit or for the size budget are replaced by later ones.
+        val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 4
         val others = chunkDao.getChunksByIds(rankedIds.take(loadCount).filter { it !in dateFocus })
             .associate { it.id to it.toDomain() }
+        val skips = if (fusionTrace != null) LinkedHashMap<String, String>() else null
         val selected = ContextSelector.select(
             rankedIds = rankedIds,
             candidates = others + dateFocus,
             maxChunks = if (several) MAX_LIST_ITEMS else if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
-            charBudget = CONTEXT_CHAR_BUDGET,
+            charBudget = contextTokenBudget ?: CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
-            perFileCap = if (several) 1 else if (mention != null) 2 else null,
+            perFileCap = if (several) 1 else if (mention != null) 2 else perFileLimit,
+            skipped = skips,
+            cost = if (contextTokenBudget != null) { chunk -> TokenEstimate.of(chunk.text) } else { chunk -> chunk.text.length },
         )
+        fusionTrace?.invoke(FusionTrace(channels, inOrder, rankedIds, selected.map { it.id }, skips.orEmpty()))
 
         val datedItems = contentChunks.values.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.filename }
         val dateNote = mention?.let {
@@ -193,15 +242,25 @@ class RetrievalPipeline @Inject constructor(
 
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
+        // Of several items of the same kind (a bill saved every month) the newest is the one to answer from. A question that
+        // names a period has already picked its items by date, so their order is left alone.
+        val byRecency = if (mention != null) chunks else {
+            RecencyOrder.newestFirst(chunks, memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate })
+        }
+        // A chunk that comes back for an implausible share of all questions, and arrived on its own, goes behind the others.
+        hubness.record(question, byRecency.map { it.id })
+        val automatic = memories.filter { it.origin == com.memoryvault.app.core.domain.model.MemoryOrigin.AUTO_IMPORTED }.map { it.id }.toSet()
+        val ordered = hubness.demote(byRecency) { it.fileId in automatic }
 
         // The question's own informative words (chosen from the saved text, so no list), for
         // marking them on screen.
         val highlightWords = keywordResult.keywords.map { it.word }
 
         RetrievalResult(
-            chunks = chunks,
-            sources = if (noEvidence) emptyList() else promptBuilder.buildSources(chunks, memories, highlightWords),
-            augmentedPrompt = promptBuilder.buildPrompt(question, chunks, memories, dateNote),
+            chunks = ordered,
+            sources = if (noEvidence) emptyList() else promptBuilder.buildSources(ordered, memories, highlightWords),
+            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote, now),
+            evidence = promptBuilder.buildEvidence(question, ordered, memories, dateNote, now),
             listing = listing,
             highlightWords = highlightWords,
             dateNote = dateNote,
@@ -248,11 +307,14 @@ class RetrievalPipeline @Inject constructor(
         const val DENSE_CANDIDATES = 20
         // Three chunks scored better than five on the PC (+7 of 386) but worse on the phone (-5 of 386), so five stay.
         const val FINAL_TOP_N = 5
+
         const val FINAL_TOP_N_WITH_DATE = 5
         const val DATE_MEMORIES = 10
         const val CONTENT_DATED_CHUNKS = 12
         const val MAX_LIST_ITEMS = 12
         const val CONTEXT_CHAR_BUDGET = 4000
+        const val DEFAULT_CONTEXT_TOKENS = 1_600
         const val MAX_OTHER_CHUNKS_WITH_DATE = 2
+        const val DEFAULT_PER_FILE_LIMIT = 2
     }
 }

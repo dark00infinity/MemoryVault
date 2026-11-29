@@ -1,5 +1,6 @@
 package com.memoryvault.app
 
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class AppLock(
     private val graceMillis: Long = GRACE_MILLIS,
-    private val clock: () -> Long = System::currentTimeMillis,
+    // Time since the phone started, sleep included: changing the date or time of the phone does not move it.
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val _unlocked = MutableStateFlow(false)
     val unlocked: StateFlow<Boolean> = _unlocked.asStateFlow()

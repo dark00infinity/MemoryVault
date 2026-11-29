@@ -1,0 +1,18 @@
+START default 21:09:38
+END default 21:17:29
+START alloff 21:17:29
+END alloff 21:26:43
+ALLDONE
+START default2 22:11:09
+END default2 22:19:20
+START perfile_off 22:19:20
+END perfile_off 22:28:41
+ALLDONE2
+START full 22:29:22
+END full 22:53:28
+FULLDONE
+START heldout 23:04:48
+END heldout 23:14:44
+START english 23:14:45
+END english 23:22:31
+SETSDONE

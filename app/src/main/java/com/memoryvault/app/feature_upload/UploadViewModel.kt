@@ -5,12 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.memoryvault.app.core.common.error.UserFacingException
 import com.memoryvault.app.core.common.error.UserMessage
+import com.memoryvault.app.core.data.room.DatabaseSafety
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.core.domain.repository.MemoryRepository
-import com.memoryvault.app.core.domain.usecase.UploadMemoryUseCase
 import com.memoryvault.app.ml.storage.FileProcessingWorker
 import androidx.work.WorkManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,6 +42,10 @@ class UploadViewModel @Inject constructor(
         // lands while the first upload's coroutine hasn't yet flipped isUploading
         // can't start a concurrent upload that clobbers the first one's UI state.
         if (_uiState.value.isUploading) return
+        if (DatabaseSafety.runningOnRecovery) {
+            _uiState.value = UploadUiState(error = UserMessage.RECOVERY_MODE_READ_ONLY)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = UploadUiState(isUploading = true)
             try {

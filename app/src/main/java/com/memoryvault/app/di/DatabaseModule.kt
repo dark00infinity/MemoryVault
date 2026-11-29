@@ -13,6 +13,7 @@ import com.memoryvault.app.core.data.room.DatabaseKey
 import com.memoryvault.app.core.data.room.DatabaseSafety
 import com.memoryvault.app.core.data.room.CorruptFiles
 import com.memoryvault.app.core.data.room.EncryptedOpenHelperFactory
+import com.memoryvault.app.core.data.room.KeyUnavailableException
 import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException
 import com.memoryvault.app.core.data.room.KeepCorruptFilesFactory
 
@@ -20,6 +21,7 @@ import com.memoryvault.app.core.data.repository.FileStorageRepositoryImpl
 import com.memoryvault.app.core.data.repository.IndexedFolderRepositoryImpl
 import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
 import com.memoryvault.app.core.data.repository.ModelRepositoryImpl
+import com.memoryvault.app.core.data.room.AnswerReportDao
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.IndexedFolderDao
 import com.memoryvault.app.core.data.room.MemoryDao
@@ -143,7 +145,7 @@ object DatabaseModule {
     internal val MIGRATIONS: Array<Migration>
         get() = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
     )
 
     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
@@ -155,6 +157,13 @@ object DatabaseModule {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
                     db.execSQL(SOURCE_URI_TRIGGER_SQL)
+                }
+
+                override fun onOpen(db: SupportSQLiteDatabase) {
+                    super.onOpen(db)
+                    // A REPLACE insert deletes the row it replaces without firing delete triggers unless this is on, which would
+                    // leave the full-text index pointing at text that is gone.
+                    db.execSQL("PRAGMA recursive_triggers = ON")
                 }
             })
             .build()
@@ -179,7 +188,7 @@ object DatabaseModule {
     private fun openHelperFactory(context: Context): SupportSQLiteOpenHelper.Factory {
         if (onTestJvm) return KeepCorruptFilesFactory(context)
         DatabaseEncryption.load()
-        return EncryptedOpenHelperFactory(context, DatabaseKey.forApp(context).passphrase())
+        return EncryptedOpenHelperFactory(context, DatabaseKey.appPassphrase(context))
     }
 
     // v11 -> v12: the dates written in each chunk's text, so "which bills are due this week" can find them. The table
@@ -192,6 +201,73 @@ object DatabaseModule {
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
         }
+    }
+
+    // v15 -> v16: the fact ledger (see FactEntity). Starts empty; the background re-index fills it in.
+    internal val MIGRATION_15_16 = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `facts` (`id` TEXT NOT NULL, `memoryId` TEXT NOT NULL, `chunkId` TEXT NOT NULL, `role` TEXT NOT NULL, " +
+                    "`docType` TEXT NOT NULL, `valueText` TEXT NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `normalized` INTEGER, " +
+                    "`validFrom` INTEGER NOT NULL, `validTo` INTEGER, `supersededBy` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`memoryId`) REFERENCES `memories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_facts_memoryId` ON `facts` (`memoryId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_facts_docType_role` ON `facts` (`docType`, `role`)")
+        }
+    }
+
+    // v14 -> v15: reports of wrong answers, kept until the person sends them (see AnswerReports).
+    internal val MIGRATION_14_15 = object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `answer_reports` (`id` TEXT NOT NULL, `question` TEXT NOT NULL, `answer` TEXT NOT NULL, " +
+                    "`sourceIds` TEXT NOT NULL, `reason` TEXT NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                    "`appVersion` TEXT NOT NULL, PRIMARY KEY(`id`))",
+            )
+        }
+    }
+
+    // v13 -> v14: where each item came from, and which chunker made its chunks. Files that came from a watched folder are
+    // recognised by their source address; everything else already there was added by the person.
+    internal val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `memories` ADD COLUMN `origin` TEXT NOT NULL DEFAULT 'CAPTURED'")
+            db.execSQL("ALTER TABLE `memories` ADD COLUMN `chunkerVersion` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("UPDATE `memories` SET `origin` = 'AUTO_IMPORTED' WHERE `sourceUri` != ''")
+        }
+    }
+
+    // v12 -> v13: full-text indexes for keyword search (see ChunkFtsEntity, MemoryFtsEntity), with the same tables and
+    // content-sync triggers Room makes for a new database, filled from the rows already there.
+    internal val MIGRATION_12_13 = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `chunks_fts` USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`chunks`)")
+            ftsSyncTriggers("chunks_fts", "chunks", listOf("text")).forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO `chunks_fts`(`chunks_fts`) VALUES ('rebuild')")
+            db.execSQL(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS `memories_fts` USING FTS4(`filename` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                    "`tags` TEXT NOT NULL, `userNote` TEXT NOT NULL, `ocrText` TEXT NOT NULL, `extractedText` TEXT NOT NULL, " +
+                    "tokenize=unicode61, content=`memories`)",
+            )
+            ftsSyncTriggers("memories_fts", "memories", listOf("filename", "title", "tags", "userNote", "ocrText", "extractedText"))
+                .forEach { db.execSQL(it) }
+            db.execSQL("INSERT INTO `memories_fts`(`memories_fts`) VALUES ('rebuild')")
+        }
+    }
+
+    /** The four triggers Room creates to keep an external-content FTS table in step with its content table. */
+    internal fun ftsSyncTriggers(fts: String, content: String, columns: List<String>): List<String> {
+        val names = columns.joinToString(", ") { "`$it`" }
+        val values = columns.joinToString(", ") { "NEW.`$it`" }
+        val delete = "DELETE FROM `$fts` WHERE `docid`=OLD.`rowid`;"
+        val insert = "INSERT INTO `$fts`(`docid`, $names) VALUES (NEW.`rowid`, $values);"
+        return listOf(
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_BEFORE_UPDATE BEFORE UPDATE ON `$content` BEGIN $delete END",
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_BEFORE_DELETE BEFORE DELETE ON `$content` BEGIN $delete END",
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_AFTER_UPDATE AFTER UPDATE ON `$content` BEGIN $insert END",
+            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_AFTER_INSERT AFTER INSERT ON `$content` BEGIN $insert END",
+        )
     }
 
     @Provides
@@ -210,10 +286,22 @@ object DatabaseModule {
         name: String,
         builder: (Context, String) -> MemoryVaultDatabase = { c, n -> build(c, n) },
     ): MemoryVaultDatabase {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        // First of all: an interrupted encryption leaves no file under the database's name until this puts one back.
+        DatabaseEncryption.recoverInterrupted(context, name)
         val upgradedFrom = if (onTestJvm) {
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
         } else {
-            val passphrase = DatabaseKey.forApp(context).passphrase()
+            val passphrase = try {
+                DatabaseKey.appPassphrase(context)
+            } catch (e: KeyUnavailableException) {
+                // The Keystore did not answer. The key and the database are left exactly as they are; the app runs on a
+                // temporary database for now and the next start tries again.
+                Log.e("DatabaseModule", "The database key could not be read", e)
+                DatabaseSafety.recordFailure(context, "Your saved items could not be opened this time because the phone's key store did not respond. Nothing was changed. Close and reopen the app to try again.")
+                DatabaseSafety.runningOnRecovery = true
+                return temporary(context)
+            }
             // A database from a build before encryption is converted first; if that fails it stays as it
             // was and the failure is shown, the same as a failed upgrade.
             try {
@@ -221,6 +309,7 @@ object DatabaseModule {
             } catch (e: Exception) {
                 Log.e("DatabaseModule", "The database could not be encrypted", e)
                 DatabaseSafety.recordFailure(context, "Encrypting the saved items failed: ${e.message ?: e.javaClass.simpleName}")
+                DatabaseSafety.runningOnRecovery = true
                 return build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME)
             }
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION) { DatabaseEncryption.storedVersion(it, passphrase) }
@@ -235,11 +324,16 @@ object DatabaseModule {
             check(opened.version == MemoryVaultDatabase.VERSION) { "The database is at version ${opened.version}, not ${MemoryVaultDatabase.VERSION}" }
             if (upgradedFrom != null) DatabaseSafety.clearFailure(context)
             DatabaseSafety.noteCleanStart(context, name)
+            // Debug builds only: how long the key, the upgrade checks and the open took (a raw key skips the key derivation).
+            if (com.memoryvault.app.BuildConfig.DEBUG) {
+                Log.i("DatabaseModule", "database '$name' opened in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
+            }
             database
         } catch (e: Exception) {
             runCatching { database.close() }
             Log.e("DatabaseModule", "The saved items could not be opened", e)
             DatabaseSafety.recordFailure(context, e.message ?: e.javaClass.simpleName)
+            DatabaseSafety.runningOnRecovery = true
             if (upgradedFrom != null) {
                 DatabaseSafety.restoreSnapshot(context, name)
             } else if (generateSequence<Throwable>(e) { it.cause }.any { it is SQLiteNotADatabaseException }) {
@@ -250,6 +344,20 @@ object DatabaseModule {
             build(context, MemoryVaultDatabase.RECOVERY_DATABASE_NAME).also { it.openHelper.writableDatabase }
         }
     }
+
+    /**
+     * An empty database in memory, for a start on which the real one cannot be opened at all (its key could not be read).
+     * Nothing written to it is kept, and nothing on disk is touched.
+     */
+    internal fun temporary(context: Context): MemoryVaultDatabase =
+        Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java)
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    super.onCreate(db)
+                    db.execSQL(SOURCE_URI_TRIGGER_SQL)
+                }
+            })
+            .build()
 
     @Provides
     fun provideMemoryDao(db: MemoryVaultDatabase): MemoryDao = db.memoryDao()
@@ -262,6 +370,12 @@ object DatabaseModule {
 
     @Provides
     fun provideIndexedFolderDao(db: MemoryVaultDatabase): IndexedFolderDao = db.indexedFolderDao()
+
+    @Provides
+    fun provideAnswerReportDao(db: MemoryVaultDatabase): AnswerReportDao = db.answerReportDao()
+
+    @Provides
+    fun provideFactDao(db: MemoryVaultDatabase): com.memoryvault.app.core.data.room.FactDao = db.factDao()
 
     @Provides
     @Singleton

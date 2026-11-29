@@ -8,12 +8,16 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.ml.model.DeviceSupport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import com.memoryvault.app.core.data.repository.ModelCatalog
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -29,6 +33,7 @@ import java.io.File
  * after it; if the marker is still there at the next start, the GPU crashed the app and is never
  * tried again on this phone.
  */
+@OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
 class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     private val deviceCanRun: Boolean by lazy { DeviceSupport.evaluate(context) == DeviceSupport.Result.OK }
@@ -47,27 +52,81 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
     var backendInUse: String = ""
         private set
 
+    /** True after a load that failed because a GPU-only file could not start on the GPU. */
+    @Volatile
+    var gpuFileFailed: Boolean = false
+        private set
+
     override suspend fun load(path: String): Boolean = withContext(Dispatchers.IO) {
+        gpuFileFailed = false
         if (!deviceCanRun || !File(path).exists()) return@withContext false
         if (isLoaded) return@withContext true
-        val tryGpu = !prefs.getBoolean(KEY_GPU_CRASHED, false) && !prefs.getBoolean(KEY_GPU_UNUSABLE, false)
+        val version = BuildConfig.VERSION_CODE
+        val now = System.currentTimeMillis()
+        // The start marker still set means the last GPU attempt never finished: it took the process down, or the person or the
+        // system stopped the app during the load, which takes about 12 seconds. Only repeated cases count as the GPU's fault.
+        if (prefs.getBoolean(KEY_GPU_CRASHED, false)) {
+            val interrupted = prefs.getInt(KEY_GPU_INTERRUPTED, 0) + 1
+            val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_INTERRUPTED, interrupted)
+            if (GpuRetry.givesUpAfter(interrupted)) editor.putInt(KEY_GPU_CRASHED_VERSION, version).remove(KEY_GPU_INTERRUPTED)
+            editor.commit()
+        }
+        val tryGpu = !forceCpu && GpuRetry.shouldTry(
+            crashedOnVersion = prefs.getInt(KEY_GPU_CRASHED_VERSION, GpuRetry.NONE),
+            failedAt = prefs.getLong(KEY_GPU_FAILED_AT, 0L),
+            failedOnVersion = prefs.getInt(KEY_GPU_FAILED_VERSION, GpuRetry.NONE),
+            currentVersion = version,
+            now = now,
+        )
         if (tryGpu) {
             prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
-            val gpu = create(path, Backend.GPU(), "gpu")
-            prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putBoolean(KEY_GPU_UNUSABLE, gpu == null).apply()
+            val gpu = if (simulatesGpuFailure()) null else create(path, Backend.GPU(), "gpu")
+            val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
+            if (gpu == null) {
+                editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
+            } else {
+                editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION).remove(KEY_GPU_INTERRUPTED)
+            }
+            editor.commit()
             if (gpu != null) return@withContext true
+        }
+        if (ModelCatalog.isGpuOnly(path)) {
+            // This file holds nothing the CPU can run. The person chooses what happens next (AiModelManager).
+            gpuFileFailed = true
+            return@withContext false
         }
         create(path, Backend.CPU(), "cpu") != null
     }
 
+    /** Debug builds only: the GPU acts as if it failed to start, to test the fallback screen on a phone whose GPU works. */
+    fun simulatesGpuFailure(): Boolean = BuildConfig.DEBUG && prefs.getBoolean(KEY_SIMULATE_GPU_FAILURE, false)
+
+    fun setSimulateGpuFailure(on: Boolean) {
+        prefs.edit().putBoolean(KEY_SIMULATE_GPU_FAILURE, on).commit()
+    }
+
+    /** Forgets that the GPU failed on this phone, so the next load tries it again (Settings, after a driver update). */
+    fun forgetGpuFailures() {
+        prefs.edit()
+            .remove(KEY_GPU_CRASHED_VERSION)
+            .remove(KEY_GPU_FAILED_AT)
+            .remove(KEY_GPU_FAILED_VERSION)
+            .remove(KEY_GPU_INTERRUPTED)
+            .remove(LEGACY_KEY_GPU_UNUSABLE)
+            .commit()
+    }
+
     private fun create(path: String, backend: Backend, name: String): Engine? {
         return try {
-            val config = EngineConfig(
-                modelPath = path,
-                backend = backend,
-                maxNumTokens = MAX_CONTEXT_TOKENS,
-                cacheDir = context.cacheDir.path,
-            )
+            val type = activationDataType
+            val config = if (type == null) {
+                EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path)
+            } else {
+                EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path, activationDataType = type)
+            }
+            // Read when the engine starts, so they are set first. The benchmark is only on in debug builds and for measuring.
+            ExperimentalFlags.enableBenchmark = benchmark
+            speculativeDecoding?.let { ExperimentalFlags.enableSpeculativeDecoding = it }
             val started = System.currentTimeMillis()
             Engine(config).also {
                 it.initialize()
@@ -91,25 +150,40 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         backendInUse = ""
     }
 
-    override fun generate(system: String, prompt: String, maxTokens: Int): Flow<String> = callbackFlow {
+    override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean, constraint: OutputConstraint?): Flow<String> = callbackFlow {
         val loaded = engine ?: throw IllegalStateException("The language model is not loaded")
         val chat = loaded.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(system),
-                samplerConfig = SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = TEMPERATURE, seed = 0),
+                // A judgement (a one-word verdict) takes the most likely token every time; only answers are sampled.
+                samplerConfig = if (greedy) {
+                    SamplerConfig(topK = 1, topP = 1.0, temperature = temperature, seed = 0)
+                } else {
+                    SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = temperature, seed = 0)
+                },
                 maxOutputToken = maxTokens,
+                // The library only sets up its constrained decoding when asked to, which costs a little at start.
+                enableResponseFormat = constraint != null,
             ),
         )
         conversation = chat
+        val format = when (constraint) {
+            is OutputConstraint.Regex -> ResponseFormat.regex(constraint.pattern)
+            null -> null
+        }
         // The callback form: the Flow form of this library needs a newer kotlinx.coroutines than the app uses.
         chat.sendMessageAsync(
             prompt,
-            object : MessageCallback {
+            callback = object : MessageCallback {
                 override fun onMessage(message: Message) {
-                    trySend(message.toString())
+                    val text = message.toString()
+                    val sent = trySend(text).isSuccess
+                    trace?.invoke("onMessage sent=$sent length=${text.length}")
                 }
 
                 override fun onDone() {
+                    trace?.invoke("onDone")
+                    if (benchmark) logBenchmark(chat)
                     close()
                 }
 
@@ -117,6 +191,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                     close(throwable)
                 }
             },
+            responseFormat = format,
         )
         awaitClose {
             runCatching { chat.cancelProcess() }
@@ -129,16 +204,79 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         runCatching { conversation?.cancelProcess() }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "LiteRtGenerator"
         const val PREFS = "litert_runtime"
         const val KEY_GPU_CRASHED = "gpu_start_in_progress"
-        const val KEY_GPU_UNUSABLE = "gpu_unusable"
+        /** Earlier versions turned the GPU off for good after one failure; that flag is ignored and removed. */
+        const val LEGACY_KEY_GPU_UNUSABLE = "gpu_unusable"
+        const val KEY_GPU_CRASHED_VERSION = "gpu_crashed_on_version"
+        const val KEY_GPU_FAILED_AT = "gpu_failed_at"
+        const val KEY_GPU_FAILED_VERSION = "gpu_failed_on_version"
+        const val KEY_SIMULATE_GPU_FAILURE = "simulate_gpu_failure"
+        const val KEY_GPU_INTERRUPTED = "gpu_start_interrupted"
 
         /** Room for the question, the retrieved text and the answer; a smaller window loads and runs faster. */
         const val MAX_CONTEXT_TOKENS = 4096
         const val TOP_K = 40
         const val TOP_P = 0.9
         const val TEMPERATURE = 0.3
+
+        // Knobs for measuring (harness arguments -e temperature, -e maxTokens, -e speculative, -e bench). The app's own
+        // values are the defaults; none of these is changed by the app itself.
+        @Volatile var temperature: Double = TEMPERATURE
+        @Volatile var maxContextTokens: Int = MAX_CONTEXT_TOKENS
+
+        /** Speculative decoding (a small draft model guesses ahead); null leaves the library's default. Some GPUs get slower with it. */
+        @Volatile var speculativeDecoding: Boolean? = null
+
+        /** For finding lost text: told when the library delivers a piece (and whether it was passed on) and when it is done. Null in the app. */
+        @Volatile var trace: ((String) -> Unit)? = null
+
+        /** Logs time to first token and tokens per second after every reply (tag LiteRtBench). */
+        @Volatile var benchmark: Boolean = false
+
+        /**
+         * The number type of the model's activations; null leaves the library's choice. On the S24 GPU the long-document set
+         * lost digits when the model copied them (16 garbled values in 88 answers) and the CPU lost none: measured with
+         * -e activation f32 | f16 to see whether the GPU's half precision is the cause.
+         */
+        @Volatile var activationDataType: com.google.ai.edge.litertlm.ActivationDataType? = null
+
+        /** Skips the GPU and runs on the CPU (harness -e backend cpu), to measure the CPU path before llama.cpp goes (task P9.4). */
+        @Volatile var forceCpu: Boolean = false
+    }
+
+    private fun logBenchmark(chat: com.google.ai.edge.litertlm.Conversation) {
+        runCatching {
+            val info = chat.getBenchmarkInfo()
+            Log.i(
+                "LiteRtBench",
+                "backend=$backendInUse ttft=${"%.2f".format(info.timeToFirstTokenInSecond)}s prefill=${info.lastPrefillTokenCount} tokens " +
+                    "at ${"%.0f".format(info.lastPrefillTokensPerSecond)}/s decode=${info.lastDecodeTokenCount} tokens at ${"%.1f".format(info.lastDecodeTokensPerSecond)}/s",
+            )
+        }
+    }
+}
+
+/**
+ * When to try the GPU again after it failed on this phone. One failure used to turn it off for good, which left a phone
+ * on the slower CPU path for ever after a passing problem (another app holding GPU memory). A start that crashed the
+ * whole process is retried only by a new version of the app; a start that failed cleanly is retried by a new version or
+ * after [RETRY_AFTER_MILLIS].
+ */
+object GpuRetry {
+    const val NONE = -1
+    const val RETRY_AFTER_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+    /** GPU starts in a row that never finished before it counts as a crash of the GPU. */
+    const val INTERRUPTIONS_BEFORE_GIVING_UP = 2
+
+    fun givesUpAfter(interruptions: Int): Boolean = interruptions >= INTERRUPTIONS_BEFORE_GIVING_UP
+
+    fun shouldTry(crashedOnVersion: Int, failedAt: Long, failedOnVersion: Int, currentVersion: Int, now: Long): Boolean {
+        if (crashedOnVersion == currentVersion) return false
+        if (failedAt > 0 && failedOnVersion == currentVersion && now - failedAt in 0 until RETRY_AFTER_MILLIS) return false
+        return true
     }
 }

@@ -20,7 +20,7 @@ import java.io.File
 object DatabaseSafety {
 
     private const val TAG = "DatabaseSafety"
-    private const val DIRECTORY = "pre-migration"
+    internal const val DIRECTORY = "pre-migration"
     private const val PREFS = "database_safety"
     private const val KEY_CLEAN_STARTS = "clean_starts_since_snapshot"
     private const val KEY_FAILURE = "last_upgrade_failure"
@@ -28,6 +28,14 @@ object DatabaseSafety {
 
     /** The files that make up an SQLite database in WAL mode. */
     private val SUFFIXES = listOf("", "-wal", "-shm")
+
+    /**
+     * True when this run uses the recovery database or a temporary one instead of the person's own (the upgrade or the
+     * key failed). Their items are untouched on disk, so nothing new is added while this is set: it would be saved
+     * somewhere they cannot see it at the next normal start. Set while the database is opened, before any screen.
+     */
+    @Volatile
+    var runningOnRecovery: Boolean = false
 
     /** What went wrong the last time an upgrade failed, or null. Shown to the person; kept until an upgrade works. */
     fun lastFailure(context: Context): String? =
@@ -80,6 +88,12 @@ object DatabaseSafety {
         }
         Log.w(TAG, "Restored the database from the copy made before the upgrade")
         return true
+    }
+
+    /** Removes the copy from before an upgrade: it is keyed with a key that is no longer in use, so it could not be opened. */
+    fun discardSnapshot(context: Context, name: String) {
+        SUFFIXES.forEach { File(snapshotFolder(context), name + it).delete() }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_CLEAN_STARTS).commit()
     }
 
     /** Whether a copy from before an upgrade is being kept. */

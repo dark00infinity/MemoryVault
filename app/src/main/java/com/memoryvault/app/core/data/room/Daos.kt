@@ -43,16 +43,32 @@ interface MemoryDao {
     @Query("DELETE FROM memories")
     suspend fun deleteAllMemories()
 
-    /** Memories whose title, note, text, file name or tags match a [LikePattern]. */
-    @Query("SELECT * FROM memories WHERE title LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\' OR ocrText LIKE :pattern ESCAPE '\\' OR extractedText LIKE :pattern ESCAPE '\\' OR filename LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' ORDER BY uploadDate DESC")
-    suspend fun searchMemories(pattern: String): List<MemoryEntity>
+    /** The ids of the memories whose title, note, text, file name or tags match a full-text expression from [FtsQuery], newest first. */
+    @Query("SELECT id FROM memories WHERE rowid IN (SELECT docid FROM memories_fts WHERE memories_fts MATCH :match) ORDER BY uploadDate DESC")
+    suspend fun searchMemoryIds(match: String): List<String>
+
+    /** The items with these ids, in no particular order. At most 999 ids. */
+    @Query("SELECT * FROM memories WHERE id IN (:ids)")
+    suspend fun getMemoriesByIds(ids: List<String>): List<MemoryEntity>
 
     @Query("SELECT COUNT(*) FROM memories")
     suspend fun countMemories(): Int
 
-    /** Memories whose file name, title, tags or note match a [LikePattern]: what the user called the item. */
-    @Query("SELECT * FROM memories WHERE filename LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\'")
-    suspend fun searchLabels(pattern: String): List<MemoryEntity>
+    @Query("SELECT id FROM memories WHERE status = 'PROCESSING'")
+    suspend fun getProcessingIds(): List<String>
+
+    /**
+     * The ids of the memories whose file name, title, tags or note match a full-text expression from [FtsQuery]: what the user called the
+     * item. One MATCH per column, joined with UNION, because FTS4 cannot combine several MATCH terms with OR.
+     */
+    @Query(
+        "SELECT id FROM memories WHERE rowid IN (" +
+            "SELECT docid FROM memories_fts WHERE filename MATCH :match " +
+            "UNION SELECT docid FROM memories_fts WHERE title MATCH :match " +
+            "UNION SELECT docid FROM memories_fts WHERE tags MATCH :match " +
+            "UNION SELECT docid FROM memories_fts WHERE userNote MATCH :match)",
+    )
+    suspend fun searchLabels(match: String): List<String>
 }
 
 @Dao
@@ -90,16 +106,25 @@ interface ChunkDao {
     @Query("DELETE FROM chunks WHERE fileId NOT IN (SELECT id FROM memories)")
     suspend fun deleteOrphanChunks(): Int
 
-    /** Number of chunks whose text matches a [LikePattern]. */
-    @Query("SELECT COUNT(*) FROM chunks WHERE text LIKE :pattern ESCAPE '\\'")
-    suspend fun countMatching(pattern: String): Int
+    /** Number of chunks whose text matches a full-text expression from [FtsQuery]. */
+    @Query("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH :match")
+    suspend fun countMatching(match: String): Int
 
-    @Query("SELECT * FROM chunks WHERE text LIKE :pattern ESCAPE '\\' LIMIT :limit")
-    suspend fun findMatching(pattern: String, limit: Int): List<ChunkEntity>
+    /** Up to [limit] chunks whose text matches a full-text expression from [FtsQuery]. */
+    @Query("SELECT * FROM chunks WHERE rowid IN (SELECT docid FROM chunks_fts WHERE chunks_fts MATCH :match LIMIT :limit)")
+    suspend fun findMatching(match: String, limit: Int): List<ChunkEntity>
 
-    /** The text of [limit] chunks starting at [offset], for building the word list of the saved text. */
-    @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
-    suspend fun getTexts(limit: Int, offset: Int): List<String>
+    /** How many chunks were embedded by each model ('' for none), for a debug log line when the index is built. */
+    @Query("SELECT embeddingModel AS model, COUNT(*) AS chunks FROM chunks GROUP BY embeddingModel")
+    suspend fun modelCensus(): List<ModelCount>
+
+    /** The highest row id of any chunk (0 when there are none); with the count it tells whether the saved text has changed. */
+    @Query("SELECT IFNULL(MAX(rowid), 0) FROM chunks")
+    suspend fun maxRowId(): Long
+
+    /** The text of [limit] chunks added after row [after], oldest first, for building the word list of the saved text. */
+    @Query("SELECT rowid AS rowId, text FROM chunks WHERE rowid > :after ORDER BY rowid LIMIT :limit")
+    suspend fun getTextsAfter(after: Long, limit: Int): List<ChunkText>
 
 
     /** How many chunks exist and how many still wait for an embedding, for showing progress. */
@@ -111,8 +136,11 @@ interface ChunkDao {
     suspend fun getChunksWithEmbeddings(): List<ChunkEntity>
 
     /** The saved vectors a page at a time, without their texts, so loading a large library stays small. */
-    @Query("SELECT id, fileId, embeddingBlob FROM chunks WHERE embeddingBlob IS NOT NULL AND embeddingModel = :model ORDER BY rowid LIMIT :limit OFFSET :offset")
-    suspend fun getEmbeddingRows(limit: Int, offset: Int, model: String): List<EmbeddingRow>
+    @Query(
+        "SELECT rowid AS rowId, id, fileId, embeddingBlob FROM chunks " +
+            "WHERE rowid > :after AND embeddingBlob IS NOT NULL AND embeddingModel = :model ORDER BY rowid LIMIT :limit",
+    )
+    suspend fun getEmbeddingRows(limit: Int, after: Long, model: String): List<EmbeddingRow>
 
     @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NOT NULL AND embeddingModel = :model")
     suspend fun getChunksWithEmbeddingsCount(model: String): Int
@@ -161,6 +189,49 @@ interface ModelDao {
 }
 
 @Dao
+interface FactDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(facts: List<FactEntity>)
+
+    @Query("SELECT * FROM facts WHERE memoryId = :memoryId ORDER BY start")
+    suspend fun forMemory(memoryId: String): List<FactEntity>
+
+    @Query("DELETE FROM facts WHERE memoryId = :memoryId")
+    suspend fun deleteForMemory(memoryId: String)
+
+    /** The facts that are still valid for a document type and role, newest document first. */
+    @Query("SELECT * FROM facts WHERE docType = :docType AND role = :role AND validTo IS NULL ORDER BY validFrom DESC")
+    suspend fun current(docType: String, role: String): List<FactEntity>
+
+    @Query("SELECT * FROM facts WHERE docType = :docType AND role = :role AND validTo IS NULL AND memoryId != :memoryId")
+    suspend fun currentOfOthers(docType: String, role: String, memoryId: String): List<FactEntity>
+
+    @Query("UPDATE facts SET validTo = :validTo, supersededBy = :supersededBy WHERE id = :id")
+    suspend fun supersede(id: String, validTo: Long, supersededBy: String)
+
+    @Query("SELECT COUNT(*) FROM facts")
+    suspend fun count(): Int
+
+    @Query("SELECT COUNT(DISTINCT memoryId) FROM facts")
+    suspend fun countItems(): Int
+}
+
+@Dao
+interface AnswerReportDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(report: AnswerReportEntity)
+
+    @Query("SELECT * FROM answer_reports ORDER BY createdAt DESC")
+    suspend fun all(): List<AnswerReportEntity>
+
+    @Query("SELECT COUNT(*) FROM answer_reports")
+    fun count(): Flow<Int>
+
+    @Query("DELETE FROM answer_reports")
+    suspend fun clear()
+}
+
+@Dao
 interface IndexedFolderDao {
     @Query("SELECT * FROM indexed_folders ORDER BY addedDate DESC")
     fun getAllFolders(): Flow<List<IndexedFolderEntity>>
@@ -177,3 +248,9 @@ interface IndexedFolderDao {
     @Query("UPDATE indexed_folders SET lastScanDate = :timestamp WHERE uri = :uri")
     suspend fun updateLastScanDate(uri: String, timestamp: Long)
 }
+
+/** How many chunks one embedding model made. */
+data class ModelCount(val model: String, val chunks: Int)
+
+/** The text of one chunk and its row id. */
+data class ChunkText(val rowId: Long, val text: String)

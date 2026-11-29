@@ -8,9 +8,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Abstraction over embedding generation. Uses MediaPipe's TextEmbedder with the
- * bundled Universal Sentence Encoder model; falls back to a deterministic hash
- * embedding if the embedder can't be created, so the pipeline always works.
+ * Abstraction over embedding generation. Uses MediaPipe's TextEmbedder: EmbeddingGemma once it has been downloaded,
+ * the small Universal Sentence Encoder bundled in the app until then. If the embedder can't make a vector for a saved
+ * text, a deterministic hash stand-in is returned under its own model name (kept out of the search index and always
+ * due for re-embedding); for a question there is no stand-in, and search then relies on the keyword results.
  */
 interface EmbeddingProvider {
     /** The model (and prompt format) behind the vectors this provider makes. */
@@ -19,7 +20,10 @@ interface EmbeddingProvider {
     /** An embedding of saved text. */
     suspend fun embed(text: String): FloatArray
 
-    /** An embedding of a question, for models that treat questions and saved text differently. */
+    /**
+     * An embedding of a question, for models that treat questions and saved text differently. An empty array means the
+     * question could not be embedded: there is no stand-in, so a caller searches without the vector index.
+     */
     suspend fun embedQuery(text: String): FloatArray = embed(text)
 
     suspend fun embedBatch(texts: List<String>): List<FloatArray>
@@ -48,10 +52,16 @@ class EmbeddingService @Inject constructor(
     }
 
     override suspend fun embedQuery(text: String): FloatArray = withContext(Dispatchers.Default) {
-        synchronized(recentQueries) { recentQueries[text] }?.let { return@withContext it.clone() }
+        // Kept per model: after a change of search model, the earlier model's vector for the same question is of no use.
+        val model = textEmbedder.modelId
+        val key = "$model\n$text"
+        synchronized(recentQueries) { recentQueries[key] }?.let { return@withContext it.clone() }
         val embedded = textEmbedder.embed(text, EmbedRole.QUERY)
-        if (embedded == null) return@withContext hashEmbed(text, FALLBACK_DIMS)
-        synchronized(recentQueries) { recentQueries[text] = embedded }
+        // No stand-in vector: one made from trigrams is not comparable with real vectors, so it would only rank at random
+        // (and, at another length, make the index throw away the real vectors and be rebuilt).
+        if (embedded == null) return@withContext FloatArray(0)
+        // Not kept when the model changed while this was being made: it is not known which of the two made it.
+        if (textEmbedder.modelId == model) synchronized(recentQueries) { recentQueries[key] = embedded }
         embedded.clone()
     }
 

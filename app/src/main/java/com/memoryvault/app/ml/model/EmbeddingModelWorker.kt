@@ -16,7 +16,7 @@ import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
 
 /**
- * Downloads the better search model (about 184 MB) once, on an unmetered network, resuming where
+ * Downloads the better search model (about 165 MB) once, on an unmetered network, resuming where
  * it left off after an interruption. When it is in place the saved items are re-embedded.
  */
 @HiltWorker
@@ -27,7 +27,9 @@ class EmbeddingModelWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        if (!manager.download()) return Result.retry()
+        // The file on the server no longer matches the pinned checksum: stop downloading it in the background.
+        if (!manager.autoDownloadAllowed()) return Result.success()
+        if (!manager.download()) return if (manager.autoDownloadAllowed()) Result.retry() else Result.success()
         // Replace, not keep: a re-index that is already running may have just missed the cleared vectors.
         ReindexWorker.enqueue(WorkManager.getInstance(applicationContext), replace = true)
         return Result.success()

@@ -3,7 +3,7 @@ package com.memoryvault.app.core.data.repository
 import androidx.room.withTransaction
 import com.memoryvault.app.core.common.text.KeywordWeighting
 import com.memoryvault.app.core.common.text.WordTokenizer
-import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.FtsQuery
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.core.data.room.MemoryDao
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
@@ -114,14 +114,12 @@ class MemoryRepositoryImpl @Inject constructor(
      * words are informative comes from the stored data (see [KeywordWeighting]), not a word list.
      */
     private suspend fun keywordMatches(query: String): List<MemoryItem> {
-        val words = WordTokenizer.words(query).map { it.text }.distinct().take(MAX_QUERY_WORDS)
+        val words = WordTokenizer.words(query).map { it.text }.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUERY_WORDS)
         val total = memoryDao.countMemories()
-        val byId = HashMap<String, MemoryItem>()
         val matchesByWord = LinkedHashMap<String, List<String>>()
         for (word in words) {
-            val entities = memoryDao.searchMemories(LikePattern.contains(word))
-            entities.forEach { byId.putIfAbsent(it.id, it.toDomain()) }
-            matchesByWord[word] = entities.map { it.id }
+            // Ids only: a common word matches most of the vault, and each item carries its whole text.
+            matchesByWord[word] = memoryDao.searchMemoryIds(FtsQuery.term(word)!!)
         }
         val keywords = KeywordWeighting.select(matchesByWord.mapValues { it.value.size }, total)
 
@@ -130,20 +128,23 @@ class MemoryRepositoryImpl @Inject constructor(
             for (id in matchesByWord.getValue(keyword.word)) scores.merge(id, keyword.weight) { a, b -> a + b }
         }
         // The query exactly as typed counts too, so a phrase beats scattered single words.
-        if (words.size > 1) {
+        val phrase = FtsQuery.phrase(query)
+        if (words.size > 1 && phrase != null) {
             val phraseBonus = keywords.maxOfOrNull { it.weight } ?: 1.0
-            for (entity in memoryDao.searchMemories(LikePattern.contains(query))) {
-                byId.putIfAbsent(entity.id, entity.toDomain())
-                scores.merge(entity.id, phraseBonus) { a, b -> a + b }
-            }
+            for (id in memoryDao.searchMemoryIds(phrase)) scores.merge(id, phraseBonus) { a, b -> a + b }
         }
-        return scores.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }
+        val best = scores.entries.sortedByDescending { it.value }.take(MAX_KEYWORD_RESULTS).map { it.key }
+        val byId = memoryDao.getMemoriesByIds(best).associateBy { it.id }
+        return best.mapNotNull { byId[it]?.toDomain() }
     }
 
     override fun getMemoryCount(): Flow<Int> = memoryDao.getMemoryCount()
 
     private companion object {
         const val MAX_QUERY_WORDS = 16
+
+        /** The most keyword matches one search shows, the best first. */
+        const val MAX_KEYWORD_RESULTS = 100
     }
 
     private fun findSnippet(memory: MemoryItem, query: String): String {

@@ -1,7 +1,6 @@
 package com.memoryvault.app.feature_home
 
 import android.net.Uri
-import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -13,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,7 +33,10 @@ import com.memoryvault.app.core.common.text.Highlighter
 import com.memoryvault.app.core.common.ui.EmptyState
 import com.memoryvault.app.core.common.ui.PlatformFormats
 import com.memoryvault.app.core.common.ui.memoryTypeIcon
+import com.memoryvault.app.core.common.util.TempFiles
+import com.memoryvault.app.core.common.ui.rememberWithNotificationPermission
 import com.memoryvault.app.core.domain.model.MemoryItem
+import com.memoryvault.app.core.domain.model.MemoryOrigin
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.model.Source
 import com.memoryvault.app.feature_upload.UploadViewModel
@@ -51,14 +54,27 @@ fun HomeScreen(navController: NavController) {
     val uploadState by uploadViewModel.uiState.collectAsStateWithLifecycle()
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
+    val downloadAi = rememberWithNotificationPermission(viewModel::downloadAiModel)
+    val aiOptions by viewModel.aiModelOptions.collectAsStateWithLifecycle()
+    val useGeneralFile = rememberWithNotificationPermission(viewModel::useGeneralModelFile)
+    if (aiOptions.needsFallbackChoice) {
+        GpuFallbackDialog(
+            generalFilePresent = aiOptions.generalFilePresent,
+            onGeneralFile = useGeneralFile,
+            onSearchOnly = viewModel::useSearchOnly,
+        )
+    }
     
     var showUploadMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    var currentPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    // The camera writes a plaintext original to external app storage before it gets
-    // copied into the encrypted vault; tracked here so it can be deleted once that
-    // encrypted copy succeeds, instead of leaving a permanent unencrypted duplicate.
-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    // The camera writes a plaintext original into the app's private cache before it is copied into the encrypted vault.
+    // Its path is kept across the activity being recreated or the process being stopped while the camera app is in front
+    // (common on phones with little memory), so the photo is still imported and its plaintext copy always deleted.
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+    fun discardCameraFile() {
+        pendingCameraPath?.let { File(it).delete() }
+        pendingCameraPath = null
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
@@ -73,20 +89,31 @@ fun HomeScreen(navController: NavController) {
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
-        if (success) {
-            currentPhotoUri?.let { uri ->
-                val filename = "camera_${System.currentTimeMillis()}.jpg"
-                uploadViewModel.uploadFile(uri, filename, "image/jpeg")
-            }
+        val photo = pendingCameraPath?.let(::File)
+        if (success && photo != null && photo.length() > 0) {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
+            uploadViewModel.uploadFile(uri, photo.name, "image/jpeg")
+        } else {
+            // Cancelled, or the camera wrote nothing: nothing to import, and no plaintext file may stay behind.
+            discardCameraFile()
         }
     }
 
+    val scanDocument = com.memoryvault.app.feature_upload.rememberDocumentScanner { pdf ->
+        val stamp = java.text.SimpleDateFormat("d MMM yyyy HH.mm", java.util.Locale.getDefault()).format(java.util.Date())
+        uploadViewModel.uploadFile(pdf, "Scan $stamp.pdf", "application/pdf")
+    }
+
     fun takePhoto() {
-        val photoFile = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "camera_${System.currentTimeMillis()}.jpg")
+        val photoFile = TempFiles.newCameraFile(context)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
-        currentPhotoUri = uri
-        pendingCameraFile = photoFile
+        pendingCameraPath = photoFile.absolutePath
         cameraLauncher.launch(uri)
+    }
+
+    // A failed import must not leave the plaintext photo behind either.
+    LaunchedEffect(uploadState.error) {
+        if (uploadState.error != null) discardCameraFile()
     }
 
     // Navigate to AddNote when upload completes
@@ -94,8 +121,7 @@ fun HomeScreen(navController: NavController) {
         uploadState.uploadedMemoryId?.let { memoryId ->
             // The encrypted vault copy now exists — the plaintext external original,
             // if this upload came from the in-app camera, is no longer needed.
-            pendingCameraFile?.delete()
-            pendingCameraFile = null
+            discardCameraFile()
             uploadViewModel.resetState()
             navController.navigate(Route.AddNote.createRoute(memoryId))
         }
@@ -200,6 +226,7 @@ fun HomeScreen(navController: NavController) {
                     QuickAnswerCard(
                         uiState = searchUiState,
                         navController = navController,
+                        onReport = searchViewModel::reportAnswer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -232,11 +259,13 @@ fun HomeScreen(navController: NavController) {
                 }
             } else {
                 // Home UI
-                if (aiState !is AiModelState.Ready) {
+                if (aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
                     AiModelBanner(
                         state = aiState,
                         sizeBytes = viewModel.aiModelSizeBytes,
-                        onDownload = viewModel::downloadAiModel,
+                        onDownload = downloadAi,
+                        onCancel = viewModel::cancelAiDownload,
+                        onUseMobileData = viewModel::useMobileDataNow,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
@@ -291,6 +320,10 @@ fun HomeScreen(navController: NavController) {
                     showUploadMenu = false
                     takePhoto()
                 }
+                UploadOption(stringResource(R.string.add_scan_document), Icons.Filled.CameraAlt) {
+                    showUploadMenu = false
+                    scanDocument()
+                }
                 UploadOption(stringResource(R.string.add_choose_file), Icons.Filled.AttachFile) {
                     showUploadMenu = false
                     filePicker.launch("*/*")
@@ -311,11 +344,31 @@ fun HomeScreen(navController: NavController) {
     }
 }
 
+/** The GPU-only model file could not start on this phone. There is no way out but a choice, and it is remembered. */
+@Composable
+private fun GpuFallbackDialog(generalFilePresent: Boolean, onGeneralFile: () -> Unit, onSearchOnly: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.gpu_fallback_title)) },
+        text = { Text(stringResource(R.string.gpu_fallback_text)) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onGeneralFile) {
+                Text(stringResource(if (generalFilePresent) R.string.gpu_fallback_use_general else R.string.gpu_fallback_download_general))
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onSearchOnly) { Text(stringResource(R.string.gpu_fallback_search_only)) }
+        },
+    )
+}
+
 @Composable
 private fun AiModelBanner(
     state: AiModelState,
     sizeBytes: Long,
     onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onUseMobileData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -342,6 +395,19 @@ private fun AiModelBanner(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                    androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                }
+                is AiModelState.WaitingForNetwork -> {
+                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        stringResource(R.string.ai_waiting_network, state.progress),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onUseMobileData) { Text(stringResource(R.string.action_use_mobile_data)) }
+                        androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                    }
                 }
                 else -> {
                     Text(
@@ -363,8 +429,13 @@ private fun AiModelBanner(
 private fun QuickAnswerCard(
     uiState: SearchUiState,
     navController: NavController,
+    onReport: (com.memoryvault.app.core.data.ReportReason, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var reporting by remember { mutableStateOf(false) }
+    if (reporting) {
+        ReportAnswerDialog(onDismiss = { reporting = false }, onSend = { reason, note -> reporting = false; onReport(reason, note) })
+    }
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
@@ -384,6 +455,15 @@ private fun QuickAnswerCard(
                             source = source,
                             highlightWords = uiState.highlightWords,
                             onClick = { navController.navigate(Route.Viewer.createRoute(source.fileId)) },
+                        )
+                    }
+                    // Nothing the person added themselves stands behind this answer: say so, because a file that arrived on its
+                    // own (a downloaded PDF, a screenshot of a message) can contain anything.
+                    if (uiState.answerSources.all { it.origin == MemoryOrigin.AUTO_IMPORTED }) {
+                        Text(
+                            text = stringResource(R.string.answer_only_automatic),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
                 }
@@ -435,6 +515,16 @@ private fun QuickAnswerCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        when (uiState.answerLevel) {
+                            com.memoryvault.app.ml.rag.AnswerLevel.FOUND ->
+                                Text(stringResource(R.string.answer_level_found), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            com.memoryvault.app.ml.rag.AnswerLevel.CHECK ->
+                                Text(stringResource(R.string.answer_level_check), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            else -> Unit
+                        }
+                        if (uiState.quickAnswer.isNotBlank() && !uiState.isAnswering) {
+                            TextButton(onClick = { reporting = true }) { Text(stringResource(R.string.report_answer)) }
+                        }
                     }
                 }
             }
@@ -465,7 +555,17 @@ private fun SourceRow(source: Source, highlightWords: List<String>, onClick: () 
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (source.origin == MemoryOrigin.AUTO_IMPORTED) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.source_added_automatically),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 1,
+                )
+            }
         }
         if (source.snippet.isNotBlank()) {
             Text(

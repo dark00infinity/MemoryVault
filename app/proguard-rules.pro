@@ -1,7 +1,6 @@
 # On-device language model runtimes. Their native code finds Java classes and methods by
 # name (JNI callbacks), so R8 must never rename or strip them.
 -keep class com.google.ai.edge.litertlm.** { *; }
--keep class com.arm.aichat.** { *; }
 # LiteRT-LM reads and writes messages as JSON with Gson, by reflection.
 -keepattributes Signature
 -keep class com.google.gson.** { *; }

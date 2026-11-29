@@ -9,12 +9,22 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import com.memoryvault.app.core.data.DatabaseGate
 import javax.inject.Inject
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
+    private val databaseGate: DatabaseGate,
 ) : ViewModel() {
+
+    /** True once the database is open. No screen that reads saved items is built before. */
+    val databaseReady: StateFlow<Boolean> = databaseGate.ready
+
+    init {
+        viewModelScope.launch { databaseGate.open() }
+    }
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)

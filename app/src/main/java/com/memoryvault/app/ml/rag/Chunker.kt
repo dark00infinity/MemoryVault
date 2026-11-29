@@ -6,11 +6,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Intelligent text chunker: targets 400-600 tokens (~1600-2400 chars) with 20% overlap.
- * Recursive splitting on paragraph → newline → sentence boundaries.
+ * Text chunker: it targets about 2,000 characters with 20% overlap, splitting on paragraph, line and sentence
+ * boundaries.
  */
 @Singleton
 class Chunker @Inject constructor() {
+
+    /** Which chunker made the chunks (stored with the item). 2 was a token-budget chunker that gave no better answers. */
+    val version: Int = 1
 
     private val targetChars = 2000
     private val minChars = 600

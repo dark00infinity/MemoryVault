@@ -18,6 +18,21 @@ enum class MemoryType {
     }
 }
 
+/** How an item came to be saved. Text from files that arrive on their own is held to a lower standard of trust than what the person added. */
+enum class MemoryOrigin {
+    /** The person took a photo or picked a file in the app. */
+    CAPTURED,
+
+    /** Sent to the app from another app's share sheet. */
+    SHARED,
+
+    /** Copied in from a watched folder (Screenshots, Downloads): nobody looked at it. */
+    AUTO_IMPORTED,
+
+    /** Text the person typed. */
+    NOTE,
+}
+
 data class MemoryItem(
     val id: String = UUID.randomUUID().toString(),
     val filename: String,
@@ -37,6 +52,9 @@ data class MemoryItem(
     val errorMessage: String = "",
     val sourceUri: String = "",
     val capturedDate: Long = uploadDate,
+    val origin: MemoryOrigin = MemoryOrigin.CAPTURED,
+    /** Which chunker made this item's chunks (see ChunkerV2); items with an older one are re-chunked from their stored text. */
+    val chunkerVersion: Int = 1,
 )
 
 data class Chunk(
@@ -55,6 +73,8 @@ data class Source(
     val mimeType: String,
     val snippet: String = "",
     val score: Float = 0f,
+    /** How the item was saved; a source that arrived on its own is marked as such under the answer. */
+    val origin: MemoryOrigin = MemoryOrigin.CAPTURED,
 )
 
 data class ModelInfo(
@@ -69,10 +89,9 @@ data class ModelInfo(
     val localPath: String = "",
     val downloadProgress: Int = 0,
     val kind: ModelKind = ModelKind.LLM,
-    // Verified after download, before the file is trusted and loaded into the
-    // inference engine. Null means no pinned hash is available yet for this
-    // catalog entry, so the download is accepted unverified (same as today).
-    val expectedSha256: String? = null,
+    // Verified after download, before the file is trusted and loaded into the inference engine. A catalog entry must
+    // have one (64 hex digits): the download refuses to start without it. Empty only on rows read back from the database.
+    val expectedSha256: String = "",
 )
 
 enum class ModelStatus { AVAILABLE, DOWNLOADING, DOWNLOADED }
@@ -110,6 +129,8 @@ data class RetrievalResult(
     val itemNames: Map<String, String> = emptyMap(),
     /** True when the items were picked for having a date in the period the question names. */
     val datesChecked: Boolean = false,
+    /** The part of [augmentedPrompt] that comes from the saved items (see PromptBuilder.buildEvidence); answers are checked against it. */
+    val evidence: String = "",
 )
 
 data class SearchResult(

@@ -38,11 +38,13 @@ class DatabaseSafetyDeviceTest {
     @Before
     fun setUp() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
+        RealVaultGuard.require()
         cleanUp()
     }
 
     @After
     fun cleanUp() {
+        if (!RealVaultGuard.allowed()) return
         val folder = context.getDatabasePath("x").parentFile!!
         folder.listFiles { f -> f.name.startsWith(name) || f.name.startsWith(MemoryVaultDatabase.RECOVERY_DATABASE_NAME) }?.forEach { it.delete() }
         File(folder, "pre-migration").deleteRecursively()
@@ -81,7 +83,7 @@ class DatabaseSafetyDeviceTest {
         )
         first.close()
         val file = context.getDatabasePath(name)
-        val passphrase = DatabaseKey.forApp(context).passphrase()
+        val passphrase = DatabaseKey.appPassphrase(context)
         SQLiteDatabase.openDatabase(file.path, passphrase, null, SQLiteDatabase.OPEN_READWRITE, null, null).use { it.version = MemoryVaultDatabase.VERSION - 1 }
 
         // The upgrade to the current version is made to fail half way.
@@ -99,6 +101,8 @@ class DatabaseSafetyDeviceTest {
         val db = DatabaseModule.openSafely(context, name, failing)
 
         assertNotNull(DatabaseSafety.lastFailure(context))
+        assertTrue("nothing new may be added to the recovery database", DatabaseSafety.runningOnRecovery)
+        DatabaseSafety.runningOnRecovery = false
         db.close()
         SQLiteDatabase.openDatabase(file.path, passphrase, null, SQLiteDatabase.OPEN_READONLY, null, null).use { restored ->
             assertEquals("back at the old version", MemoryVaultDatabase.VERSION - 1, restored.version)
@@ -114,6 +118,7 @@ class DatabaseSafetyDeviceTest {
         val db = DatabaseModule.openSafely(context, name)
         assertNull(DatabaseSafety.lastFailure(context))
         assertFalse(DatabaseSafety.hasSnapshot(context, name))
+        assertFalse(DatabaseSafety.runningOnRecovery)
         db.close()
     }
 }

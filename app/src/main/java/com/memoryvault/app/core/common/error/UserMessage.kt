@@ -14,6 +14,7 @@ enum class UserMessage(@StringRes val res: Int) {
     FILE_UNREADABLE(R.string.error_file_unreadable),
     PDF_PASSWORD_PROTECTED(R.string.error_pdf_password),
     PDF_UNREADABLE(R.string.error_pdf_unreadable),
+    OCR_FAILED(R.string.error_ocr_failed),
     PROCESSING_FAILED(R.string.error_processing_failed),
     UPLOAD_FAILED(R.string.error_upload_failed),
     FILE_TOO_LARGE(R.string.error_file_too_large),
@@ -28,6 +29,7 @@ enum class UserMessage(@StringRes val res: Int) {
     MODEL_SAVE_FAILED(R.string.error_model_save),
     DEVICE_LOW_MEMORY(R.string.error_device_memory),
     DEVICE_UNSUPPORTED_CPU(R.string.error_device_cpu),
+    RECOVERY_MODE_READ_ONLY(R.string.error_recovery_read_only),
     ;
 
     companion object {

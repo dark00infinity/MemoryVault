@@ -1,0 +1,438 @@
+From: MemoryVault review <noreply@localhost>
+Subject: [PATCH] Keyword search through FTS4 full-text indexes (database version 13)
+
+Keyword search ran LIKE '%word%' over every chunk for every question word (about 33 unindexed scans per
+question, each decrypting the whole table). It also matched inside words ("rent" in "parents") and only
+folded ASCII case. chunks_fts and memories_fts are external-content FTS4 tables (unicode61) that Room
+keeps in step with triggers. Migration 12->13 creates them with Room's own trigger SQL and fills them
+with 'rebuild'. Each user word becomes a quoted phrase (FtsQuery), so the table's tokenizer splits it
+like the saved text and nothing typed acts as query syntax. Words of 4+ letters also match as prefixes.
+Labels are searched per column with UNION, because FTS4 cannot OR several MATCH clauses.
+recursive_triggers is turned on so REPLACE inserts also update the index.
+
+Not done yet (held for approval in the review session): FtsQueryTest, a 12->13 case in MigrationTest,
+and switching HeldOut/LockedQualityTest from LikePattern to FtsQuery. Building the project exports
+app/schemas/.../13.json, which must be committed.
+---
+ app/src/main/java/com/memoryvault/app/core/data/repository/MemoryRepositoryImpl.kt
+ app/src/main/java/com/memoryvault/app/core/data/room/Daos.kt
+ app/src/main/java/com/memoryvault/app/core/data/room/Entities.kt
+ app/src/main/java/com/memoryvault/app/core/data/room/FtsQuery.kt
+ app/src/main/java/com/memoryvault/app/core/data/room/MemoryVaultDatabase.kt
+ app/src/main/java/com/memoryvault/app/di/DatabaseModule.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/ChunkKeywordSearch.kt
+ app/src/test/java/com/memoryvault/app/core/data/DatabaseIntegrationTest.kt
+ app/src/test/java/com/memoryvault/app/ml/rag/ChunkKeywordSearchTest.kt
+
+diff --git a/app/src/main/java/com/memoryvault/app/core/data/repository/MemoryRepositoryImpl.kt b/app/src/main/java/com/memoryvault/app/core/data/repository/MemoryRepositoryImpl.kt
+--- a/app/src/main/java/com/memoryvault/app/core/data/repository/MemoryRepositoryImpl.kt
++++ b/app/src/main/java/com/memoryvault/app/core/data/repository/MemoryRepositoryImpl.kt
+@@ -3,7 +3,7 @@
+ import androidx.room.withTransaction
+ import com.memoryvault.app.core.common.text.KeywordWeighting
+ import com.memoryvault.app.core.common.text.WordTokenizer
+-import com.memoryvault.app.core.data.room.LikePattern
++import com.memoryvault.app.core.data.room.FtsQuery
+ import com.memoryvault.app.core.data.room.ChunkDao
+ import com.memoryvault.app.core.data.room.MemoryDao
+ import com.memoryvault.app.core.data.room.MemoryVaultDatabase
+@@ -114,12 +114,12 @@
+      * words are informative comes from the stored data (see [KeywordWeighting]), not a word list.
+      */
+     private suspend fun keywordMatches(query: String): List<MemoryItem> {
+-        val words = WordTokenizer.words(query).map { it.text }.distinct().take(MAX_QUERY_WORDS)
++        val words = WordTokenizer.words(query).map { it.text }.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUERY_WORDS)
+         val total = memoryDao.countMemories()
+         val byId = HashMap<String, MemoryItem>()
+         val matchesByWord = LinkedHashMap<String, List<String>>()
+         for (word in words) {
+-            val entities = memoryDao.searchMemories(LikePattern.contains(word))
++            val entities = memoryDao.searchMemories(FtsQuery.term(word)!!)
+             entities.forEach { byId.putIfAbsent(it.id, it.toDomain()) }
+             matchesByWord[word] = entities.map { it.id }
+         }
+@@ -130,9 +130,10 @@
+             for (id in matchesByWord.getValue(keyword.word)) scores.merge(id, keyword.weight) { a, b -> a + b }
+         }
+         // The query exactly as typed counts too, so a phrase beats scattered single words.
+-        if (words.size > 1) {
++        val phrase = FtsQuery.phrase(query)
++        if (words.size > 1 && phrase != null) {
+             val phraseBonus = keywords.maxOfOrNull { it.weight } ?: 1.0
+-            for (entity in memoryDao.searchMemories(LikePattern.contains(query))) {
++            for (entity in memoryDao.searchMemories(phrase)) {
+                 byId.putIfAbsent(entity.id, entity.toDomain())
+                 scores.merge(entity.id, phraseBonus) { a, b -> a + b }
+             }
+diff --git a/app/src/main/java/com/memoryvault/app/core/data/room/Daos.kt b/app/src/main/java/com/memoryvault/app/core/data/room/Daos.kt
+--- a/app/src/main/java/com/memoryvault/app/core/data/room/Daos.kt
++++ b/app/src/main/java/com/memoryvault/app/core/data/room/Daos.kt
+@@ -43,16 +43,25 @@
+     @Query("DELETE FROM memories")
+     suspend fun deleteAllMemories()
+ 
+-    /** Memories whose title, note, text, file name or tags match a [LikePattern]. */
+-    @Query("SELECT * FROM memories WHERE title LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\' OR ocrText LIKE :pattern ESCAPE '\\' OR extractedText LIKE :pattern ESCAPE '\\' OR filename LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' ORDER BY uploadDate DESC")
+-    suspend fun searchMemories(pattern: String): List<MemoryEntity>
++    /** Memories whose title, note, text, file name or tags match a full-text expression from [FtsQuery], newest first. */
++    @Query("SELECT * FROM memories WHERE rowid IN (SELECT docid FROM memories_fts WHERE memories_fts MATCH :match) ORDER BY uploadDate DESC")
++    suspend fun searchMemories(match: String): List<MemoryEntity>
+ 
+     @Query("SELECT COUNT(*) FROM memories")
+     suspend fun countMemories(): Int
+ 
+-    /** Memories whose file name, title, tags or note match a [LikePattern]: what the user called the item. */
+-    @Query("SELECT * FROM memories WHERE filename LIKE :pattern ESCAPE '\\' OR title LIKE :pattern ESCAPE '\\' OR tags LIKE :pattern ESCAPE '\\' OR userNote LIKE :pattern ESCAPE '\\'")
+-    suspend fun searchLabels(pattern: String): List<MemoryEntity>
++    /**
++     * Memories whose file name, title, tags or note match a full-text expression from [FtsQuery]: what the user called the
++     * item. One MATCH per column, joined with UNION, because FTS4 cannot combine several MATCH terms with OR.
++     */
++    @Query(
++        "SELECT * FROM memories WHERE rowid IN (" +
++            "SELECT docid FROM memories_fts WHERE filename MATCH :match " +
++            "UNION SELECT docid FROM memories_fts WHERE title MATCH :match " +
++            "UNION SELECT docid FROM memories_fts WHERE tags MATCH :match " +
++            "UNION SELECT docid FROM memories_fts WHERE userNote MATCH :match)",
++    )
++    suspend fun searchLabels(match: String): List<MemoryEntity>
+ }
+ 
+ @Dao
+@@ -90,12 +99,13 @@
+     @Query("DELETE FROM chunks WHERE fileId NOT IN (SELECT id FROM memories)")
+     suspend fun deleteOrphanChunks(): Int
+ 
+-    /** Number of chunks whose text matches a [LikePattern]. */
+-    @Query("SELECT COUNT(*) FROM chunks WHERE text LIKE :pattern ESCAPE '\\'")
+-    suspend fun countMatching(pattern: String): Int
++    /** Number of chunks whose text matches a full-text expression from [FtsQuery]. */
++    @Query("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH :match")
++    suspend fun countMatching(match: String): Int
+ 
+-    @Query("SELECT * FROM chunks WHERE text LIKE :pattern ESCAPE '\\' LIMIT :limit")
+-    suspend fun findMatching(pattern: String, limit: Int): List<ChunkEntity>
++    /** Up to [limit] chunks whose text matches a full-text expression from [FtsQuery]. */
++    @Query("SELECT * FROM chunks WHERE rowid IN (SELECT docid FROM chunks_fts WHERE chunks_fts MATCH :match LIMIT :limit)")
++    suspend fun findMatching(match: String, limit: Int): List<ChunkEntity>
+ 
+     /** The text of [limit] chunks starting at [offset], for building the word list of the saved text. */
+     @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
+diff --git a/app/src/main/java/com/memoryvault/app/core/data/room/Entities.kt b/app/src/main/java/com/memoryvault/app/core/data/room/Entities.kt
+--- a/app/src/main/java/com/memoryvault/app/core/data/room/Entities.kt
++++ b/app/src/main/java/com/memoryvault/app/core/data/room/Entities.kt
+@@ -2,6 +2,8 @@
+ 
+ import androidx.room.Entity
+ import androidx.room.ForeignKey
++import androidx.room.Fts4
++import androidx.room.FtsOptions
+ import androidx.room.Index
+ import androidx.room.PrimaryKey
+ 
+@@ -44,6 +46,28 @@
+ 
+ 
+ 
++
++/**
++ * Full-text index of the chunks' text (external content: the text itself stays in `chunks`, and Room keeps the index in
++ * step with triggers). Keyword search uses it instead of `LIKE '%word%'`, which read every chunk for every word.
++ */
++@Fts4(contentEntity = ChunkEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
++@Entity(tableName = "chunks_fts")
++data class ChunkFtsEntity(
++    val text: String,
++)
++
++/** Full-text index of what is searchable about an item: its names, tags, note and text. */
++@Fts4(contentEntity = MemoryEntity::class, tokenizer = FtsOptions.TOKENIZER_UNICODE61)
++@Entity(tableName = "memories_fts")
++data class MemoryFtsEntity(
++    val filename: String,
++    val title: String,
++    val tags: String,
++    val userNote: String,
++    val ocrText: String,
++    val extractedText: String,
++)
+ 
+ /**
+  * A calendar day written in a chunk's text ("due 28 October 2026"), as local midnight in milliseconds, so a question about
+diff --git a/app/src/main/java/com/memoryvault/app/core/data/room/FtsQuery.kt b/app/src/main/java/com/memoryvault/app/core/data/room/FtsQuery.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/com/memoryvault/app/core/data/room/FtsQuery.kt
+@@ -0,0 +1,32 @@
++package com.memoryvault.app.core.data.room
++
++/**
++ * Builds full-text MATCH expressions from user text for the FTS tables.
++ *
++ * Each word becomes a quoted phrase, so the table's own tokenizer splits it exactly as it split the saved text (any
++ * script, and identifiers such as "AI-101" become the phrase "ai 101"), and nothing the user types can act as query
++ * syntax: there are no operators inside quotes, and the only characters that could break out (the double quote) and
++ * change matching (the asterisk) are removed. A word of [PREFIX_MIN] or more characters that ends in a letter or digit
++ * also matches longer words that start with it ("bill" finds "bills"); unlike the earlier LIKE search, a word never
++ * matches inside another word ("rent" does not find "parents").
++ */
++object FtsQuery {
++
++    /** Shorter words only match exactly: as prefixes they would match too much ("my" in "mystery"). */
++    const val PREFIX_MIN = 4
++
++    /** The MATCH expression for one word, or null when it holds nothing to search for (only punctuation). */
++    fun term(word: String): String? = quoted(word)
++
++    /** The MATCH expression for [text] as a phrase: its words next to each other, in order. Null when there are none. */
++    fun phrase(text: String): String? = quoted(text.trim().replace(WHITESPACE, " "))
++
++    private fun quoted(raw: String): String? {
++        val cleaned = raw.filter { it != '"' && it != '*' }.trim()
++        if (cleaned.none { it.isLetterOrDigit() }) return null
++        val prefix = cleaned.length >= PREFIX_MIN && cleaned.last().isLetterOrDigit()
++        return if (prefix) "\"$cleaned*\"" else "\"$cleaned\""
++    }
++
++    private val WHITESPACE = Regex("""\s+""")
++}
+diff --git a/app/src/main/java/com/memoryvault/app/core/data/room/MemoryVaultDatabase.kt b/app/src/main/java/com/memoryvault/app/core/data/room/MemoryVaultDatabase.kt
+--- a/app/src/main/java/com/memoryvault/app/core/data/room/MemoryVaultDatabase.kt
++++ b/app/src/main/java/com/memoryvault/app/core/data/room/MemoryVaultDatabase.kt
+@@ -8,6 +8,8 @@
+         MemoryEntity::class,
+         ChunkEntity::class,
+         ChunkDateEntity::class,
++        ChunkFtsEntity::class,
++        MemoryFtsEntity::class,
+         ModelEntity::class,
+         IndexedFolderEntity::class,
+     ],
+@@ -22,7 +24,7 @@
+ 
+     companion object {
+         /** The layout version of the database. Raise it with every schema change and add a migration and a test. */
+-        const val VERSION = 12
++        const val VERSION = 13
+ 
+         const val DATABASE_NAME = "memoryvault.db"
+ 
+diff --git a/app/src/main/java/com/memoryvault/app/di/DatabaseModule.kt b/app/src/main/java/com/memoryvault/app/di/DatabaseModule.kt
+--- a/app/src/main/java/com/memoryvault/app/di/DatabaseModule.kt
++++ b/app/src/main/java/com/memoryvault/app/di/DatabaseModule.kt
+@@ -144,7 +144,7 @@
+     internal val MIGRATIONS: Array<Migration>
+         get() = arrayOf(
+         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+-        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
++        MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+     )
+ 
+     /** The saved items are encrypted with a key kept in the Android Keystore (see [DatabaseKey]). */
+@@ -157,6 +157,13 @@
+                     super.onCreate(db)
+                     db.execSQL(SOURCE_URI_TRIGGER_SQL)
+                 }
++
++                override fun onOpen(db: SupportSQLiteDatabase) {
++                    super.onOpen(db)
++                    // A REPLACE insert deletes the row it replaces without firing delete triggers unless this is on, which would
++                    // leave the full-text index pointing at text that is gone.
++                    db.execSQL("PRAGMA recursive_triggers = ON")
++                }
+             })
+             .build()
+     }
+@@ -193,6 +200,38 @@
+             )
+             db.execSQL("CREATE INDEX IF NOT EXISTS `index_chunk_dates_day` ON `chunk_dates` (`day`)")
+         }
++    }
++
++    // v12 -> v13: full-text indexes for keyword search (see ChunkFtsEntity, MemoryFtsEntity), with the same tables and
++    // content-sync triggers Room makes for a new database, filled from the rows already there.
++    internal val MIGRATION_12_13 = object : Migration(12, 13) {
++        override fun migrate(db: SupportSQLiteDatabase) {
++            db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `chunks_fts` USING FTS4(`text` TEXT NOT NULL, tokenize=unicode61, content=`chunks`)")
++            ftsSyncTriggers("chunks_fts", "chunks", listOf("text")).forEach { db.execSQL(it) }
++            db.execSQL("INSERT INTO `chunks_fts`(`chunks_fts`) VALUES ('rebuild')")
++            db.execSQL(
++                "CREATE VIRTUAL TABLE IF NOT EXISTS `memories_fts` USING FTS4(`filename` TEXT NOT NULL, `title` TEXT NOT NULL, " +
++                    "`tags` TEXT NOT NULL, `userNote` TEXT NOT NULL, `ocrText` TEXT NOT NULL, `extractedText` TEXT NOT NULL, " +
++                    "tokenize=unicode61, content=`memories`)",
++            )
++            ftsSyncTriggers("memories_fts", "memories", listOf("filename", "title", "tags", "userNote", "ocrText", "extractedText"))
++                .forEach { db.execSQL(it) }
++            db.execSQL("INSERT INTO `memories_fts`(`memories_fts`) VALUES ('rebuild')")
++        }
++    }
++
++    /** The four triggers Room creates to keep an external-content FTS table in step with its content table. */
++    internal fun ftsSyncTriggers(fts: String, content: String, columns: List<String>): List<String> {
++        val names = columns.joinToString(", ") { "`$it`" }
++        val values = columns.joinToString(", ") { "NEW.`$it`" }
++        val delete = "DELETE FROM `$fts` WHERE `docid`=OLD.`rowid`;"
++        val insert = "INSERT INTO `$fts`(`docid`, $names) VALUES (NEW.`rowid`, $values);"
++        return listOf(
++            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_BEFORE_UPDATE BEFORE UPDATE ON `$content` BEGIN $delete END",
++            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_BEFORE_DELETE BEFORE DELETE ON `$content` BEGIN $delete END",
++            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_AFTER_UPDATE AFTER UPDATE ON `$content` BEGIN $insert END",
++            "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_${fts}_AFTER_INSERT AFTER INSERT ON `$content` BEGIN $insert END",
++        )
+     }
+ 
+     @Provides
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/ChunkKeywordSearch.kt b/app/src/main/java/com/memoryvault/app/ml/rag/ChunkKeywordSearch.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/ChunkKeywordSearch.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/ChunkKeywordSearch.kt
+@@ -4,7 +4,7 @@
+ import com.memoryvault.app.core.common.text.WeightedWord
+ import com.memoryvault.app.core.data.room.ChunkDao
+ import com.memoryvault.app.core.data.room.ChunkEntity
+-import com.memoryvault.app.core.data.room.LikePattern
++import com.memoryvault.app.core.data.room.FtsQuery
+ import com.memoryvault.app.core.data.room.MemoryDao
+ import javax.inject.Inject
+ import javax.inject.Singleton
+@@ -23,18 +23,19 @@
+     data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>, val strong: Boolean = false)
+ 
+     suspend fun search(words: List<String>): Result {
+-        val candidates = words.distinct().take(MAX_QUESTION_WORDS)
++        // A word with nothing searchable in it (only punctuation) is dropped before it costs a query.
++        val candidates = words.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUESTION_WORDS)
+         val total = chunkDao.getChunkCount()
+         if (candidates.isEmpty() || total == 0) return Result(emptyList(), emptyList())
+ 
+         val frequencies = LinkedHashMap<String, Int>()
+-        for (word in candidates) frequencies[word] = chunkDao.countMatching(LikePattern.contains(word))
++        for (word in candidates) frequencies[word] = chunkDao.countMatching(FtsQuery.term(word)!!)
+         val keywords = KeywordWeighting.select(frequencies, total)
+ 
+         val scores = LinkedHashMap<String, Double>()
+         val byId = HashMap<String, ChunkEntity>()
+         for (keyword in keywords) {
+-            for (chunk in chunkDao.findMatching(LikePattern.contains(keyword.word), ROWS_PER_WORD)) {
++            for (chunk in chunkDao.findMatching(FtsQuery.term(keyword.word)!!, ROWS_PER_WORD)) {
+                 scores.merge(chunk.id, keyword.weight) { a, b -> a + b }
+                 byId[chunk.id] = chunk
+             }
+@@ -62,7 +63,7 @@
+         if (items == 0) return
+         val matches = LinkedHashMap<String, List<String>>()
+         for (word in candidates) {
+-            matches[word] = memoryDao.searchLabels(LikePattern.contains(word)).map { it.id }
++            matches[word] = memoryDao.searchLabels(FtsQuery.term(word)!!).map { it.id }
+         }
+         for (label in KeywordWeighting.select(matches.mapValues { it.value.size }, items)) {
+             for (memoryId in matches.getValue(label.word)) {
+diff --git a/app/src/test/java/com/memoryvault/app/core/data/DatabaseIntegrationTest.kt b/app/src/test/java/com/memoryvault/app/core/data/DatabaseIntegrationTest.kt
+--- a/app/src/test/java/com/memoryvault/app/core/data/DatabaseIntegrationTest.kt
++++ b/app/src/test/java/com/memoryvault/app/core/data/DatabaseIntegrationTest.kt
+@@ -6,7 +6,7 @@
+ import androidx.sqlite.db.SupportSQLiteDatabase
+ import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
+ import com.memoryvault.app.core.data.room.ChunkEntity
+-import com.memoryvault.app.core.data.room.LikePattern
++import com.memoryvault.app.core.data.room.FtsQuery
+ import com.memoryvault.app.core.data.room.MemoryEntity
+ import com.memoryvault.app.core.data.room.MemoryVaultDatabase
+ import com.memoryvault.app.core.domain.repository.FileStorageRepository
+@@ -175,11 +175,31 @@
+     }
+ 
+     @Test
+-    fun `chunk text search is case insensitive and finds substrings`() = runTest {
+-        val dao = db.chunkDao()
+-        dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking")))
+-        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("insurance"), 50).map { it.id })
+-        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("surance pol"), 50).map { it.id })
++    fun `chunk text search is case insensitive and matches whole words and word beginnings`() = runTest {
++        val dao = db.chunkDao()
++        dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking"), chunk("c3", "f", "my parents")))
++        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.term("insurance")!!, 50).map { it.id })
++        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.term("insur")!!, 50).map { it.id })
++        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.phrase("insurance pol")!!, 50).map { it.id })
++        assertEquals(1, dao.countMatching(FtsQuery.term("hotel")!!))
++        // Not inside a word: "rent" used to match "parents".
++        assertTrue(dao.findMatching(FtsQuery.term("rent")!!, 50).isEmpty())
++        assertTrue(dao.findMatching(FtsQuery.term("surance")!!, 50).isEmpty())
++    }
++
++    @Test
++    fun `the full-text index follows inserts, updates and deletes`() = runTest {
++        val dao = db.chunkDao()
++        dao.insertChunks(listOf(chunk("c1", "gone", "passport renewal"), chunk("c2", "kept", "passport copy")))
++        assertEquals(2, dao.countMatching(FtsQuery.term("passport")!!))
++        dao.deleteChunksForFile("gone")
++        assertEquals(listOf("c2"), dao.findMatching(FtsQuery.term("passport")!!, 50).map { it.id })
++        // A vector being saved rewrites the row; the text must still be found exactly once.
++        dao.updateEmbedding("c2", ByteArray(8), "m")
++        assertEquals(1, dao.countMatching(FtsQuery.term("passport")!!))
++        db.memoryDao().insertMemory(memory("doctor_appointment.txt", id = "d", note = "Dr Rao"))
++        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("doctor")!!).map { it.id })
++        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("rao")!!).map { it.id })
+     }
+ 
+     @Test
+diff --git a/app/src/test/java/com/memoryvault/app/ml/rag/ChunkKeywordSearchTest.kt b/app/src/test/java/com/memoryvault/app/ml/rag/ChunkKeywordSearchTest.kt
+--- a/app/src/test/java/com/memoryvault/app/ml/rag/ChunkKeywordSearchTest.kt
++++ b/app/src/test/java/com/memoryvault/app/ml/rag/ChunkKeywordSearchTest.kt
+@@ -2,6 +2,7 @@
+ 
+ import com.memoryvault.app.core.data.room.ChunkDao
+ import com.memoryvault.app.core.data.room.ChunkEntity
++import com.memoryvault.app.core.data.room.FtsQuery
+ import com.memoryvault.app.core.data.room.LikePattern
+ import com.memoryvault.app.core.data.room.MemoryDao
+ import com.memoryvault.app.core.data.room.MemoryEntity
+@@ -24,8 +25,8 @@
+     private fun stub(total: Int, vararg words: Pair<String, List<ChunkEntity>>) {
+         coEvery { dao.getChunkCount() } returns total
+         for ((word, hits) in words) {
+-            coEvery { dao.countMatching(LikePattern.contains(word)) } returns hits.size
+-            coEvery { dao.findMatching(LikePattern.contains(word), any()) } returns hits
++            coEvery { dao.countMatching(FtsQuery.term(word)!!) } returns hits.size
++            coEvery { dao.findMatching(FtsQuery.term(word)!!, any()) } returns hits
+         }
+     }
+ 
+@@ -81,11 +82,14 @@
+     }
+ 
+     @Test
+-    fun `user typed wildcards are escaped`() = runTest {
++    fun `user typed operators and wildcards cannot act as query syntax`() = runTest {
+         coEvery { dao.getChunkCount() } returns 10
+         coEvery { dao.countMatching(any()) } returns 0
+-        search.search(listOf("50%_off"))
+-        coVerify { dao.countMatching("%50\\%\\_off%") }
++        search.search(listOf("50%_off", "\"quoted\" OR*", "%%%"))
++        // Each word is one quoted phrase, so nothing typed can act as full-text syntax; punctuation alone is not searched.
++        coVerify { dao.countMatching("\"50%_off*\"") }
++        coVerify { dao.countMatching("\"quoted OR*\"") }
++        coVerify(exactly = 2) { dao.countMatching(any()) }
+     }
+ 
+     @Test
+@@ -111,7 +115,7 @@
+         coEvery { dao.getChunkCount() } returns 20
+         coEvery { dao.countMatching(any()) } returns 0 // the word appears in no text at all
+         coEvery { memories.countMemories() } returns 10
+-        coEvery { memories.searchLabels(LikePattern.contains("doctor")) } returns listOf(memory("doctor_appointment"))
++        coEvery { memories.searchLabels(FtsQuery.term("doctor")!!) } returns listOf(memory("doctor_appointment"))
+         coEvery { dao.getChunksForFile("doctor_appointment") } returns listOf(chunk("appt1"))
+         val result = search.search(listOf("which", "doctor"))
+         assertEquals(listOf("appt1"), result.chunks.map { it.id })
+@@ -122,8 +126,8 @@
+         coEvery { dao.getChunkCount() } returns 50
+         coEvery { dao.countMatching(any()) } returns 0
+         coEvery { memories.countMemories() } returns 10
+-        coEvery { memories.searchLabels(LikePattern.contains("bill")) } returns listOf(memory("a"), memory("b"), memory("c"))
+-        coEvery { memories.searchLabels(LikePattern.contains("passport")) } returns listOf(memory("p"))
++        coEvery { memories.searchLabels(FtsQuery.term("bill")!!) } returns listOf(memory("a"), memory("b"), memory("c"))
++        coEvery { memories.searchLabels(FtsQuery.term("passport")!!) } returns listOf(memory("p"))
+         coEvery { dao.getChunksForFile("a") } returns listOf(chunk("ca"))
+         coEvery { dao.getChunksForFile("b") } returns listOf(chunk("cb"))
+         coEvery { dao.getChunksForFile("c") } returns listOf(chunk("cc"))
+-- 

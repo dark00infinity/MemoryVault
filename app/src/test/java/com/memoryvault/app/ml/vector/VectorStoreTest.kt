@@ -42,10 +42,12 @@ class VectorStoreTest {
         coEvery { chunkDao.getEmbeddingRows(any(), any(), any()) } answers {
             pageReads++
             val limit = firstArg<Int>()
-            val offset = secondArg<Int>()
+            val after = secondArg<Long>()
             val model = thirdArg<String>()
-            rows.filter { it.embeddingBlob != null && it.embeddingModel == model }.drop(offset).take(limit)
-                .map { EmbeddingRow(it.id, it.fileId, it.embeddingBlob!!) }
+            // A row's id is its place in the list, counted from 1.
+            rows.mapIndexed { index, row -> index + 1L to row }
+                .filter { (rowId, row) -> rowId > after && row.embeddingBlob != null && row.embeddingModel == model }.take(limit)
+                .map { (rowId, row) -> EmbeddingRow(rowId, row.id, row.fileId, row.embeddingBlob!!) }
         }
         coEvery { chunkDao.getChunkCount() } answers { rows.size }
         coEvery { chunkDao.getChunksByIds(any()) } answers {
@@ -204,6 +206,29 @@ class VectorStoreTest {
         load(emptyList())
         store.deleteAll()
         assertTrue(store.search("q").isEmpty())
+    }
+
+    @Test
+    fun `a question that could not be embedded finds nothing and leaves the index alone`() = runTest {
+        load(listOf(entity("a", "f", "t", unit(1))))
+        coEvery { embeddings.embedQuery("good") } returns unit(1)
+        assertEquals(listOf("a"), store.search("good").map { it.chunkId })
+        val readsBefore = pageReads
+
+        coEvery { embeddings.embedQuery("broken") } returns FloatArray(0)
+        assertTrue(store.search("broken").isEmpty())
+
+        // The index was neither dropped nor rebuilt: the next real question does not read the database again.
+        assertEquals(listOf("a"), store.search("good").map { it.chunkId })
+        assertEquals(readsBefore, pageReads)
+    }
+
+    @Test
+    fun `warming up with an embedder that cannot answer builds nothing`() = runTest {
+        load(listOf(entity("a", "f", "t", unit(1))))
+        coEvery { embeddings.embedQuery(any()) } returns FloatArray(0)
+        store.warmUp()
+        assertEquals(0, pageReads)
     }
 
     @Test

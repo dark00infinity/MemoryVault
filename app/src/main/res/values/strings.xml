@@ -39,13 +39,17 @@
     <string name="uploading">Uploading…</string>
     <string name="upload_failed_title">Upload Failed</string>
     <string name="add_take_photo">Take a photo</string>
+    <string name="add_scan_document">Scan a document</string>
+    <string name="scan_not_available">The document scanner is not available on this phone</string>
     <string name="add_choose_file">Choose a photo or file</string>
     <string name="cd_upload">Upload</string>
-    <string name="ai_banner_title">Get smart answers</string>
+    <string name="ai_banner_title">Search works now. Want written answers too?</string>
     <string name="database_problem_title">Your saved items are safe</string>
-    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library.</string>
-    <string name="ai_banner_offer">Download the on-device AI once (%1$s GB, Wi-Fi recommended). Search already works without it.</string>
+    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library, and adding new items is paused so nothing is saved where you cannot see it.</string>
+    <string name="ai_banner_offer">Optional: download the on-device AI once (%1$s GB). It waits for Wi-Fi unless you allow mobile data.</string>
     <string name="ai_downloading">Downloading… %1$d%%</string>
+    <string name="ai_waiting_network">Waiting for Wi-Fi… %1$d%% done</string>
+    <string name="action_use_mobile_data">Use mobile data</string>
     <string name="splash_tagline">Your offline memory assistant</string>
 
     <!-- Answers -->
@@ -54,6 +58,50 @@
     <string name="answer_saved_many">On %1$s you saved %2$d items: %3$s.</string>
     <string name="answer_saved_unmatched_one">I couldn\'t find what you asked about in your saved items. This is the only item you saved on %1$s: %2$s.</string>
     <string name="answer_saved_unmatched_many">I couldn\'t find what you asked about in your saved items. These are the %2$d items you saved on %1$s, in case one is what you mean: %3$s.</string>
+    <string name="answer_level_found">Found in your saved items</string>
+    <string name="answer_level_check">This may not be what you asked for. Please check the source below.</string>
+    <string name="report_answer">Report this answer</string>
+    <string name="report_title">Report this answer</string>
+    <string name="report_reason_wrong">It is wrong</string>
+    <string name="report_reason_missing">It missed something I saved</string>
+    <string name="report_reason_harmful">It is harmful or inappropriate</string>
+    <string name="report_reason_other">Something else</string>
+    <string name="report_note_hint">What went wrong? (optional)</string>
+    <string name="report_save">Save report</string>
+    <string name="report_saved_hint">The report stays on this phone. You can send all reports from Settings; nothing is sent automatically.</string>
+    <string name="download_mobile_data">Download over mobile data</string>
+    <string name="download_mobile_data_hint">Off: the answer model waits for Wi-Fi. Applies to downloads you start from now on.</string>
+    <string name="backup_export">Export vault</string>
+    <string name="backup_export_hint">Saves everything you added, with notes and tags, in one file protected by a passphrase. Keep the passphrase: it cannot be recovered.</string>
+    <string name="backup_import">Import vault</string>
+    <string name="backup_import_hint">Adds the items from an exported file. Items already on this phone are left as they are.</string>
+    <string name="backup_passphrase">Passphrase</string>
+    <string name="backup_passphrase_again">Passphrase again</string>
+    <string name="backup_passphrase_short">Use at least 8 characters</string>
+    <string name="backup_passphrase_differs">The two passphrases are not the same</string>
+    <string name="backup_export_title">Protect the export</string>
+    <string name="backup_export_text">The file can only be opened with this passphrase. If you forget it, nobody can read the file, including us.</string>
+    <string name="backup_import_title">Open the export</string>
+    <string name="backup_working">Working…</string>
+    <string name="backup_done_export">Exported %1$d items.</string>
+    <string name="backup_done_export_skipped">Exported %1$d items. %2$d had no readable file and were left out.</string>
+    <string name="backup_done_import">Added %1$d items; they are being read now. %2$d were already on this phone.</string>
+    <string name="backup_failed">The export or import did not work. Nothing was changed.</string>
+    <string name="backup_failed_wrong">Wrong passphrase, or the file is damaged.</string>
+    <string name="backup_failed_not_backup">This is not a MemoryVault export.</string>
+    <string name="backup_failed_newer">This export was made by a newer version of the app. Update the app and try again.</string>
+    <string name="backup_failed_truncated">The file is cut short. Copy it again and retry.</string>
+    <string name="action_continue">Continue</string>
+    <string name="reports_send">Send answer reports</string>
+    <string name="reports_send_hint">%1$d saved on this phone. Opens a draft e-mail that you read and send yourself.</string>
+    <string name="share_target_label">Save to MemoryVault</string>
+    <string name="share_saved">Saved to MemoryVault</string>
+    <string name="share_nothing">Nothing that MemoryVault can read was shared</string>
+    <string name="source_added_automatically">added automatically</string>
+    <string name="answer_only_automatic">Based only on a file that was added automatically from a watched folder. Check it before you rely on it.</string>
+    <string name="answer_took_too_long">The answer model took too long, so here is what your saved items say: %1$s</string>
+    <string name="answer_took_too_long_nothing">The answer model took too long to answer. Please try again.</string>
+    <string name="answer_closest_text">The answer model is not installed, so here is the closest text from your items: %1$s</string>
     <string name="answer_from_saved_items">From your saved items: %1$s</string>
 
     <!-- Settings -->
@@ -71,7 +119,9 @@
     <string name="watched_folders_hint">Automatically add screenshots, downloads and more</string>
     <string name="settings_privacy_section">Privacy</string>
     <string name="app_lock">App lock</string>
-    <string name="app_lock_hint">Ask for fingerprint or face to open, and again after 30 seconds away</string>
+    <string name="app_lock_hint">Ask for a fingerprint, face or the phone\'s PIN to open, and again after 30 seconds away. This keeps other people out of the app; your items are encrypted with a key kept in the phone\'s secure hardware, not with your fingerprint</string>
+    <string name="ocr_devanagari">Read Hindi and other Devanagari text</string>
+    <string name="ocr_devanagari_hint">Also read text written in Devanagari in photos and scanned PDFs. Applies to items you add from now on.</string>
     <string name="hide_screen">Hide screen contents</string>
     <string name="hide_screen_hint">Block screenshots and hide the app in the recent-apps list (always on while the app lock is on)</string>
     <string name="settings_appearance_section">Appearance</string>
@@ -130,14 +180,16 @@
     <string name="about_tagline">Your offline memory assistant.</string>
     <string name="about_body">MemoryVault keeps your files, photos and notes on your phone and lets you find them by asking in plain language. Everything is stored encrypted on this device.</string>
     <string name="about_features_title">Key Features</string>
-    <string name="about_feature_offline">Works offline after the one-time AI download</string>
+    <string name="about_feature_offline">Works offline after the one-time AI download (only Scan a document uses Google Play services)</string>
     <string name="about_feature_ocr">Reads text in photos, screenshots and PDFs</string>
     <string name="about_feature_lock">Optional fingerprint / face lock</string>
     <string name="about_feature_private">No account, no analytics, no tracking</string>
     <string name="about_licences_title">Open-source licences and model terms</string>
-    <string name="about_licences_body">Gemma 4 E2B (the model that writes answers) is by Google and is published under the Apache License 2.0. EmbeddingGemma (the model that finds matches by meaning) is by Google and is used under the Gemma Terms of Use, ai.google.dev/gemma/terms. Both are downloaded once, from Hugging Face and Google, when you choose to. Text in images is read with Google ML Kit under its terms of service.
+    <string name="about_licences_body">Gemma 4 E2B (the model that writes answers) is by Google and is published under the Apache License 2.0. EmbeddingGemma (the model that finds matches by meaning) is by Google and is used under the Gemma Terms of Use, ai.google.dev/gemma/terms. Both are downloaded once, from Hugging Face and Google, when you choose to. Text in images is read with Google ML Kit (Latin and, if you switch it on, Devanagari) under its terms of service.
 
-This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX, Jetpack Compose, Kotlin, Hilt and WorkManager (Apache License 2.0); llama.cpp (MIT); SQLCipher by Zetetic (BSD-style licence). Their full licence texts are available from their projects.</string>
+One function needs Google Play services: Scan a document uses the ML Kit Document Scanner, which is part of Google Play services, so it only works on phones that have it, and Google Play services may download the scanner module the first time you use it. Everything else works without Google Play services.
+
+This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX (including Jetpack PDF, which reads the text of PDF files), Jetpack Compose, Room, Kotlin, Hilt, WorkManager and OkHttp (Apache License 2.0); SQLCipher by Zetetic (BSD-style licence). Their full licence texts are available from their projects.</string>
     <string name="about_version">Version %1$s</string>
 
     <!-- App lock -->
@@ -151,6 +203,8 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_pdf_password">This PDF is password protected</string>
     <string name="error_pdf_unreadable">This PDF could not be opened</string>
     <string name="error_processing_failed">Processing failed</string>
+    <string name="error_ocr_failed">The text in this picture or scan could not be read. Tap re-index to try again.</string>
+    <string name="error_recovery_read_only">Adding items is paused: your saved items could not be opened this time and are being kept safe. Restart the app to try again.</string>
     <string name="error_upload_failed">The file could not be added. Please try again.</string>
     <string name="answer_set_header">Found %1$d matching items:</string>
     <string name="answer_set_line">• %1$s: %2$s</string>
@@ -166,4 +220,19 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_model_save">Couldn\'t save the model file</string>
     <string name="error_device_memory">This phone doesn\'t have enough memory for the on-device AI. Search still works.</string>
     <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
+    <string name="notification_channel_downloads">Downloads</string>
+    <string name="notification_ai_download_title">Downloading the on-device AI</string>
+    <string name="action_retry_gpu">Try the GPU again</string>
+    <string name="gpu_fallback_title">This phone can\'t run the fast AI model</string>
+    <string name="gpu_fallback_text">Its graphics chip could not start the model. You can use a larger version that also runs without it, which answers more slowly, or keep MemoryVault for search only. You can change this later in Settings.</string>
+    <string name="gpu_fallback_download_general">Download larger version (2.6 GB)</string>
+    <string name="gpu_fallback_use_general">Use larger version</string>
+    <string name="gpu_fallback_use_general_short">Use larger version (2.6 GB)</string>
+    <string name="gpu_fallback_search_only">Search only</string>
+    <string name="ai_search_only">Search only, answers are off</string>
+    <string name="ai_gpu_file_offer">A faster, smaller version of the model is available (2 GB). Your current file stays until you delete it.</string>
+    <string name="ai_gpu_file_switch">Switch to the faster version</string>
+    <string name="ai_delete_unused">Delete unused model file (%1$s GB)</string>
+    <string name="delete_unused_model_title">Delete the unused model file?</string>
+    <string name="delete_unused_model_text">Frees about %1$s GB. The model in use is not touched.</string>
 </resources>

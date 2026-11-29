@@ -4,7 +4,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-enum class Kind { TEXT, IMAGE, PDF }
+/** SCAN_PDF is a PDF whose pages are pictures only (no text layer): [Doc.pdfPages] are drawn, then read back by OCR. */
+enum class Kind { TEXT, IMAGE, PDF, SCAN_PDF }
 
 /** A saved item. [lines] is its text (one page per list for PDFs); [daysAgo] is when it was saved. */
 data class Doc(
@@ -14,6 +15,9 @@ data class Doc(
     val daysAgo: Int,
     val note: String = "",
     val pdfPages: List<List<String>> = emptyList(),
+    /** For a PDF with text: the font size and line spacing in points (0 means the large test font of PdfFixtures.simple). */
+    val fontSize: Int = 0,
+    val leading: Int = 0,
 )
 
 /**

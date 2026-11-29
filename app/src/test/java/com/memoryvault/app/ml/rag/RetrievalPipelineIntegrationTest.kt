@@ -197,10 +197,31 @@ class RetrievalPipelineIntegrationTest {
 
     @Test
     fun `at most five chunks go into the prompt`() = runTest {
-        memory("m1", "a.txt")
-        (1..12).forEach { chunk("c$it", "m1", "insurance note number $it", it) }
+        (1..6).forEach { f ->
+            memory("m$f", "file$f.txt")
+            (1..2).forEach { n -> chunk("c$f-$n", "m$f", "insurance note $f part $n", n) }
+        }
         val result = pipeline.retrieve("insurance")
         assertEquals(5, result.chunks.size)
+    }
+
+    @Test
+    fun `one item gives at most two chunks, so a single long or planted file cannot fill the context`() = runTest {
+        memory("big", "big.txt")
+        (1..12).forEach { chunk("b$it", "big", "insurance note number $it", it) }
+        memory("other", "other.txt")
+        chunk("o1", "other", "insurance premium reminder")
+        val result = pipeline.retrieve("insurance")
+        assertEquals(2, result.chunks.count { it.fileId == "big" })
+        assertTrue("another item still gets in", result.chunks.any { it.fileId == "other" })
+    }
+
+    @Test
+    fun `with the limit removed one item may fill the context again`() = runTest {
+        memory("big", "big.txt")
+        (1..12).forEach { chunk("b$it", "big", "insurance note number $it", it) }
+        pipeline.perFileLimit = null
+        assertEquals(5, pipeline.retrieve("insurance").chunks.size)
     }
 
     @Test
@@ -569,6 +590,29 @@ class RetrievalPipelineIntegrationTest {
         expansion = listOf("flight", "ticket", "boarding")
         val result = pipeline.retrieve("where am I flying to")
         assertEquals("f1", result.chunks.first().id)
+    }
+
+    @Test
+    fun `with rewriting switched off the suggested words are not used`() = runTest {
+        memory("flight", "flight_ticket.pdf")
+        chunk("f1", "flight", "Indigo flight 6E-512 Delhi to Mumbai, boarding at 07:15")
+        memory("other", "car_keys.txt")
+        chunk("k1", "other", "My car keys are inside the blue drawer")
+        expansion = listOf("flight", "ticket", "boarding")
+        pipeline.useExpansion = false
+        val result = pipeline.retrieve("where am I flying to")
+        // Nothing in the question matches the item, and the model's words are not consulted.
+        assertTrue(result.chunks.none { it.id == "f1" })
+    }
+
+    @Test
+    fun `with the second semantic search switched off only the question as typed is searched`() = runTest {
+        memory("m1", "passport.txt")
+        chunk("c1", "m1", "Passport renewal appointment")
+        pipeline.useCorrectedDense = false
+        pipeline.retrieve("where is my passprt")
+        io.mockk.coVerify { vectors.search("where is my passprt", any()) }
+        io.mockk.coVerify(exactly = 0) { vectors.search("where is my passport", any()) }
     }
 
     @Test
