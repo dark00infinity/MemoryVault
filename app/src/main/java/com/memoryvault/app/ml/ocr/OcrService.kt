@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
+import com.memoryvault.app.core.common.error.UserFacingException
+import com.memoryvault.app.core.common.error.UserMessage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -47,7 +49,7 @@ class OcrService @Inject constructor(
     }
 
     /** The pixel size of the image in [bytes] and the bitmap decoded at [ImageSizing.MAX_SIDE], so that a huge photo cannot cause an out-of-memory crash. */
-    private class Decoded(val bitmap: Bitmap, val originalWidth: Int, val originalHeight: Int) {
+    private class Decoded(val bitmap: Bitmap, val originalWidth: Int, val originalHeight: Int, val orientation: ImageOrientation) {
         /** How much smaller the decoded image is than the original (1.0 when it was not shrunk). */
         val shrinkFactor: Double get() = maxOf(originalWidth, originalHeight).toDouble() / maxOf(bitmap.width, bitmap.height)
     }
@@ -65,7 +67,9 @@ class OcrService @Inject constructor(
             val (width, height) = ImageSizing.scaledSize(decoded.width, decoded.height)
             val bitmap = if (width == decoded.width && height == decoded.height) decoded
             else Bitmap.createScaledBitmap(decoded, width, height, true).also { if (it !== decoded) decoded.recycle() }
-            Decoded(bitmap, bounds.outWidth, bounds.outHeight)
+            // BitmapFactory ignores the rotation a camera records beside the pixels; the recognizer needs upright text.
+            val orientation = ImageOrientation.of(bytes)
+            Decoded(orientation.apply(bitmap), bounds.outWidth, bounds.outHeight, orientation)
         } catch (e: Exception) {
             null
         } catch (e: OutOfMemoryError) {
@@ -103,7 +107,7 @@ class OcrService @Inject constructor(
      * Reads [bytes] again in tiles, each decoded at the original resolution, and returns the text of all of them in
      * reading order. Null when the image cannot be tiled (for example it cannot be decoded by region).
      */
-    private suspend fun recognizeInTiles(bytes: ByteArray, width: Int, height: Int): String? {
+    private suspend fun recognizeInTiles(bytes: ByteArray, width: Int, height: Int, orientation: ImageOrientation): String? {
         val decoder = try {
             @Suppress("DEPRECATION")
             android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
@@ -112,9 +116,13 @@ class OcrService @Inject constructor(
         } ?: return null
         try {
             val texts = ArrayList<String>()
-            for (tile in OcrTiling.tiles(width, height)) {
+            // Tiles are laid over the upright image, so that their texts come in reading order; each is cut from the stored one.
+            val (uprightWidth, uprightHeight) = orientation.uprightSize(width, height)
+            for (tile in OcrTiling.tiles(uprightWidth, uprightHeight)) {
                 val piece = try {
-                    decoder.decodeRegion(android.graphics.Rect(tile.left, tile.top, tile.right, tile.bottom), BitmapFactory.Options())
+                    val stored = orientation.toStored(tile, width, height)
+                    decoder.decodeRegion(android.graphics.Rect(stored.left, stored.top, stored.right, stored.bottom), BitmapFactory.Options())
+                        ?.let(orientation::apply)
                 } catch (e: Exception) {
                     null
                 } catch (e: OutOfMemoryError) {
@@ -131,17 +139,21 @@ class OcrService @Inject constructor(
 
     /** Recognises text in an already decoded image, for example a rendered PDF page. */
     suspend fun recognizeText(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
-        recognize(InputImage.fromBitmap(bitmap, 0))?.text.orEmpty()
+        recognize(InputImage.fromBitmap(bitmap, 0))?.text ?: throw UserFacingException(UserMessage.OCR_FAILED)
     }
 
+    /**
+     * The text of the image in [bytes], empty when it holds none. Throws [UserFacingException] when the image cannot be
+     * decoded or the recognizer fails: an item must not pass for read when it was not.
+     */
     suspend fun recognizeText(bytes: ByteArray): String = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) return@withContext ""
-        val decoded = decodeBounded(bytes) ?: return@withContext ""
-        val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: return@withContext ""
+        val decoded = decodeBounded(bytes) ?: throw UserFacingException(UserMessage.OCR_FAILED)
+        val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: throw UserFacingException(UserMessage.OCR_FAILED)
         // Fine print: lines under about 16 pixels are read badly, and a photo that was shrunk to fit has more pixels per
         // character in the original. Read it again in tiles at full resolution and keep whichever reading has more text.
         if (!OcrTiling.needsFullResolution(lineHeights(first), decoded.shrinkFactor)) return@withContext first.text
-        val tiled = recognizeInTiles(bytes, decoded.originalWidth, decoded.originalHeight)
+        val tiled = recognizeInTiles(bytes, decoded.originalWidth, decoded.originalHeight, decoded.orientation)
         if (tiled != null && OcrTiling.readableCharacters(tiled) > OcrTiling.readableCharacters(first.text)) tiled else first.text
     }
 }

@@ -12,7 +12,7 @@ data class FolderEntry(
 
 /** What one pass over a folder should do. */
 data class ScanBatch(
-    /** The files to copy in this run, oldest first. */
+    /** The files to copy in this run: new ones oldest first, then those being tried again. */
     val files: List<FolderEntry>,
     /** More files are waiting than this run takes; a further run is queued. */
     val moreWaiting: Boolean,
@@ -43,21 +43,27 @@ object ScanPlan {
      * @param lastScan the cutoff stored by the previous scan (0 for a folder never scanned)
      * @param alreadySaved true when the file with this document id is already in the vault (a safety net: a file whose
      *   date changed but whose content was seen is not copied twice)
+     * @param retry document ids whose copy failed earlier: they are taken again however old they are, and do not move
+     *   the cutoff, so one bad file neither gets lost nor holds back the files after it
      */
     fun plan(
         entries: List<FolderEntry>,
         lastScan: Long,
         now: Long,
         maxPerRun: Int = MAX_PER_RUN,
+        retry: Set<String> = emptySet(),
         alreadySaved: (String) -> Boolean = { false },
     ): ScanBatch {
         val candidates = eligible(entries, lastScan)
-            .filterNot { alreadySaved(it.documentId) }
+            .filterNot { it.documentId in retry || alreadySaved(it.documentId) }
             .sortedBy { it.lastModified }
         val batch = candidates.take(maxPerRun)
         val more = candidates.size > batch.size
         // Everything was taken: look only at newer files next time. Otherwise stop where this batch stopped.
         val cutoff = if (more) batch.last().lastModified else now
-        return ScanBatch(batch, more, cutoff)
+        val again = eligible(entries, 0)
+            .filter { it.documentId in retry && !alreadySaved(it.documentId) }
+            .take(maxPerRun)
+        return ScanBatch(batch + again, more, cutoff)
     }
 }

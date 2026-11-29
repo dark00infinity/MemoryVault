@@ -20,7 +20,7 @@ import java.io.File
 object DatabaseSafety {
 
     private const val TAG = "DatabaseSafety"
-    private const val DIRECTORY = "pre-migration"
+    internal const val DIRECTORY = "pre-migration"
     private const val PREFS = "database_safety"
     private const val KEY_CLEAN_STARTS = "clean_starts_since_snapshot"
     private const val KEY_FAILURE = "last_upgrade_failure"

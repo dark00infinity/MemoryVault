@@ -84,6 +84,25 @@ class ScanPlanTest {
     }
 
     @Test
+    fun `a file to try again is taken however old it is, without moving the cutoff`() {
+        val entries = listOf(file("failed", 100), file("new", 900))
+        val batch = ScanPlan.plan(entries, lastScan = 500, now = 1_000, retry = setOf("failed"))
+        assertEquals(listOf("new", "failed"), batch.files.map { it.documentId })
+        assertEquals(1_000L, batch.nextCutoff)
+        assertFalse(batch.moreWaiting)
+    }
+
+    @Test
+    fun `files to try again do not ask for a further run or hold back newer files`() {
+        val entries = (1..60).map { file("f$it", it * 10L) }
+        val failed = (1..50).map { "f$it" }.toSet()
+        val batch = ScanPlan.plan(entries, lastScan = 0, now = 9_999, retry = failed)
+        assertEquals("f51", batch.files.first().documentId)
+        assertEquals(60, batch.files.size)
+        assertFalse(batch.moreWaiting)
+    }
+
+    @Test
     fun `an empty folder takes nothing`() {
         val batch = ScanPlan.plan(emptyList(), lastScan = 0, now = 42)
         assertTrue(batch.files.isEmpty())

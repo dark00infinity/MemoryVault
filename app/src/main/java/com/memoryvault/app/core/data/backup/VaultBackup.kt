@@ -2,6 +2,9 @@ package com.memoryvault.app.core.data.backup
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
+import com.memoryvault.app.core.common.util.TempFiles
+import kotlinx.coroutines.CancellationException
 import android.provider.DocumentsContract
 import androidx.work.WorkManager
 import com.memoryvault.app.core.common.util.FileLimits
@@ -46,11 +49,21 @@ class VaultBackup @Inject constructor(
             val withFile = all.filter { it.localPath.isNotBlank() && File(it.localPath).isFile }
             val meta = withFile.map { it.toBackupItem() }
             val byId = withFile.associateBy { it.id }
+            var unreadable = 0
             try {
                 val out = context.contentResolver.openOutputStream(destination, "w") ?: throw java.io.IOException("Cannot write to $destination")
                 out.buffered().use { stream ->
                     BackupCodec.write(stream, passphrase, meta.asSequence(), iterations) { item ->
-                        runBlocking { fileStorage.readFile(byId.getValue(item.id).localPath) }
+                        val path = byId.getValue(item.id).localPath
+                        // One file that cannot be read is left out and counted; it must not cost the backup of all the others.
+                        try {
+                            runBlocking { fileStorage.readFile(path) }.takeIf { File(path).isFile }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "A stored file could not be read and is left out of the export", e)
+                            null
+                        }.also { if (it == null) unreadable++ }
                     }
                 }
             } catch (e: Exception) {
@@ -58,7 +71,7 @@ class VaultBackup @Inject constructor(
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, destination) }
                 throw e
             }
-            Exported(items = meta.size, skipped = all.size - meta.size)
+            Exported(items = meta.size - unreadable, skipped = all.size - meta.size + unreadable)
         }
 
     suspend fun import(source: Uri, passphrase: CharArray): Imported = withContext(Dispatchers.IO) {
@@ -74,7 +87,7 @@ class VaultBackup @Inject constructor(
                     already++
                     return@read
                 }
-                val temp = File.createTempFile("import_", null, context.cacheDir)
+                val temp = File.createTempFile(TempFiles.IMPORT_PREFIX, null, context.cacheDir)
                 try {
                     temp.writeBytes(item.content)
                     val stored = runBlocking { fileStorage.copyUriToInternal(Uri.fromFile(temp), item.filename) }
@@ -87,6 +100,10 @@ class VaultBackup @Inject constructor(
             }
         }
         Imported(added, already)
+    }
+
+    private companion object {
+        const val TAG = "VaultBackup"
     }
 
     private fun MemoryItem.toBackupItem() = BackupItem(

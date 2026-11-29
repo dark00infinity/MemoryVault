@@ -167,7 +167,7 @@ class LongDocQualityTest {
                 say("STORED ${d.doc.name}: ${chunks.size} chunks, longest ${chunks.maxOfOrNull { it.text.length } ?: 0}, median ${chunks.map { it.text.length }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2] }}")
             }
             say("STORED TOTAL: ${lengths.size} chunks, longest ${lengths.maxOrNull() ?: 0}")
-            say("SETTINGS: truncateLongText=${harness.engine.truncateLongText}, chunker=${if (args.getString("chunker") == "tokens") "V2 (token budget)" else "V1 (characters)"}, embedder=${args.getString("embedder") ?: "bundled"}")
+            say("SETTINGS: truncateLongText=${harness.engine.truncateLongText}, chunker=V1 (characters), embedder=${args.getString("embedder") ?: "bundled"}")
         }
     }
 

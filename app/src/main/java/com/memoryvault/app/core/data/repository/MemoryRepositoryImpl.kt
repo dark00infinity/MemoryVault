@@ -116,12 +116,10 @@ class MemoryRepositoryImpl @Inject constructor(
     private suspend fun keywordMatches(query: String): List<MemoryItem> {
         val words = WordTokenizer.words(query).map { it.text }.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUERY_WORDS)
         val total = memoryDao.countMemories()
-        val byId = HashMap<String, MemoryItem>()
         val matchesByWord = LinkedHashMap<String, List<String>>()
         for (word in words) {
-            val entities = memoryDao.searchMemories(FtsQuery.term(word)!!)
-            entities.forEach { byId.putIfAbsent(it.id, it.toDomain()) }
-            matchesByWord[word] = entities.map { it.id }
+            // Ids only: a common word matches most of the vault, and each item carries its whole text.
+            matchesByWord[word] = memoryDao.searchMemoryIds(FtsQuery.term(word)!!)
         }
         val keywords = KeywordWeighting.select(matchesByWord.mapValues { it.value.size }, total)
 
@@ -133,18 +131,20 @@ class MemoryRepositoryImpl @Inject constructor(
         val phrase = FtsQuery.phrase(query)
         if (words.size > 1 && phrase != null) {
             val phraseBonus = keywords.maxOfOrNull { it.weight } ?: 1.0
-            for (entity in memoryDao.searchMemories(phrase)) {
-                byId.putIfAbsent(entity.id, entity.toDomain())
-                scores.merge(entity.id, phraseBonus) { a, b -> a + b }
-            }
+            for (id in memoryDao.searchMemoryIds(phrase)) scores.merge(id, phraseBonus) { a, b -> a + b }
         }
-        return scores.entries.sortedByDescending { it.value }.mapNotNull { byId[it.key] }
+        val best = scores.entries.sortedByDescending { it.value }.take(MAX_KEYWORD_RESULTS).map { it.key }
+        val byId = memoryDao.getMemoriesByIds(best).associateBy { it.id }
+        return best.mapNotNull { byId[it]?.toDomain() }
     }
 
     override fun getMemoryCount(): Flow<Int> = memoryDao.getMemoryCount()
 
     private companion object {
         const val MAX_QUERY_WORDS = 16
+
+        /** The most keyword matches one search shows, the best first. */
+        const val MAX_KEYWORD_RESULTS = 100
     }
 
     private fun findSnippet(memory: MemoryItem, query: String): String {

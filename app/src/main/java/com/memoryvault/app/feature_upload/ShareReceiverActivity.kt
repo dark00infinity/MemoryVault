@@ -9,7 +9,10 @@ import androidx.work.WorkManager
 import com.memoryvault.app.R
 import com.memoryvault.app.core.common.error.UserFacingException
 import com.memoryvault.app.core.common.error.UserMessage
+import com.memoryvault.app.core.common.util.TempFiles
+import com.memoryvault.app.core.data.DatabaseGate
 import com.memoryvault.app.core.data.room.DatabaseSafety
+import dagger.Lazy
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.model.MemoryOrigin
 import com.memoryvault.app.core.domain.model.MemoryStatus
@@ -36,16 +39,13 @@ import javax.inject.Inject
 class ShareReceiverActivity : ComponentActivity() {
 
     @Inject lateinit var fileStorage: FileStorageRepository
-    @Inject lateinit var memoryRepository: MemoryRepository
+    // Lazy: building it opens the database, which must not happen on the main thread.
+    @Inject lateinit var memoryRepository: Lazy<MemoryRepository>
+    @Inject lateinit var databaseGate: DatabaseGate
     @Inject lateinit var workManager: WorkManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (DatabaseSafety.runningOnRecovery) {
-            toast(getString(UserMessage.RECOVERY_MODE_READ_ONLY.res))
-            finish()
-            return
-        }
         val items = ShareIntents.parse(
             intent,
             ownAuthorityPrefix = packageName,
@@ -64,6 +64,13 @@ class ShareReceiverActivity : ComponentActivity() {
             return
         }
         lifecycleScope.launch {
+            // Only an opened database says whether this is a recovery run.
+            databaseGate.open()
+            if (DatabaseSafety.runningOnRecovery) {
+                toast(getString(UserMessage.RECOVERY_MODE_READ_ONLY.res))
+                finish()
+                return@launch
+            }
             var saved = 0
             var failure: UserMessage? = null
             for (item in items) {
@@ -90,7 +97,7 @@ class ShareReceiverActivity : ComponentActivity() {
             is SharedItem.Text -> {
                 // Text goes through a short-lived file in the private cache so that it is encrypted into the vault like any other item.
                 val stamp = SimpleDateFormat("d MMM yyyy HH.mm", Locale.getDefault()).format(Date())
-                val temp = withContext(Dispatchers.IO) { File.createTempFile("shared_", ".txt", cacheDir).apply { writeText(item.text) } }
+                val temp = withContext(Dispatchers.IO) { File.createTempFile(TempFiles.SHARED_PREFIX, ".txt", cacheDir).apply { writeText(item.text) } }
                 try {
                     create(android.net.Uri.fromFile(temp), "Note $stamp.txt", "text/plain", MemoryOrigin.NOTE, title = item.text.lineSequence().first().trim().take(60))
                 } finally {
@@ -112,7 +119,7 @@ class ShareReceiverActivity : ComponentActivity() {
             type = MemoryType.fromMime(mimeType),
             origin = origin,
         )
-        val id = memoryRepository.insertMemory(memory)
+        val id = memoryRepository.get().insertMemory(memory)
         FileProcessingWorker.enqueue(workManager, id)
     }
 

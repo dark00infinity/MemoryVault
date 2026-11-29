@@ -78,15 +78,6 @@ class RetrievalPipeline @Inject constructor(
     var useCorrectedDense: Boolean = true
 
     /**
-     * Builds the value-pointer prompt as well (RetrievalResult.pointers). Off in the app; switched on by the quality tests
-     * (-e pointers on) to measure answers written through value pointers.
-     */
-    @Volatile
-    var useValuePointers: Boolean = false
-
-    private val candidateExtractor by lazy { com.memoryvault.app.ml.facts.CandidateExtractor(dateResolver) }
-
-    /**
      * The context budget in estimated tokens (null: [CONTEXT_CHAR_BUDGET] characters). A digit-heavy chunk costs far more tokens
      * per character than prose (Gemma reads every digit as one token), so a character budget lets a statement crowd out
      * everything else. Measured on the S24 GPU (R2.10b): long-document set 44 -> 53 of 88, the older sets unchanged.
@@ -207,7 +198,7 @@ class RetrievalPipeline @Inject constructor(
             // When a day is asked about, keep one or two chunks per item so every item shows up.
             perFileCap = if (several) 1 else if (mention != null) 2 else perFileLimit,
             skipped = skips,
-            cost = if (contextTokenBudget != null) { chunk -> PointerReply.estimatedTokens(chunk.text) } else { chunk -> chunk.text.length },
+            cost = if (contextTokenBudget != null) { chunk -> TokenEstimate.of(chunk.text) } else { chunk -> chunk.text.length },
         )
         fusionTrace?.invoke(FusionTrace(channels, inOrder, rankedIds, selected.map { it.id }, skips.orEmpty()))
 
@@ -276,28 +267,7 @@ class RetrievalPipeline @Inject constructor(
             several = several && chunks.size >= 2,
             itemNames = memories.associate { it.id to it.filename },
             datesChecked = contentChunks.isNotEmpty(),
-            pointers = if (useValuePointers && ordered.isNotEmpty()) pointerPrompt(question, ordered, memories, dateNote, now) else null,
         )
-    }
-
-    /**
-     * The value-pointer prompt, with chunks dropped from the end while it would not fit the model's context: the tags make a
-     * digit-heavy text much longer in tokens (a statement went from fitting to 4,231 tokens of 4,096 on the S24).
-     */
-    private fun pointerPrompt(
-        question: String,
-        chunks: List<com.memoryvault.app.core.domain.model.Chunk>,
-        memories: List<com.memoryvault.app.core.domain.model.MemoryItem>,
-        dateNote: String?,
-        now: Long,
-    ): com.memoryvault.app.core.domain.model.PointerPrompt? {
-        var kept = chunks
-        while (true) {
-            val built = promptBuilder.buildPointerPrompt(question, kept, memories, candidateExtractor, dateNote, now)
-            if (PointerReply.estimatedTokens(built.prompt) <= POINTER_PROMPT_TOKENS) return built
-            if (kept.size == 1) return null
-            kept = kept.dropLast(1)
-        }
     }
 
     private enum class Reach { PAST, PRESENT, FUTURE }
@@ -338,8 +308,6 @@ class RetrievalPipeline @Inject constructor(
         // Three chunks scored better than five on the PC (+7 of 386) but worse on the phone (-5 of 386), so five stay.
         const val FINAL_TOP_N = 5
 
-        /** The largest value-pointer prompt, in estimated tokens: the model's 4,096 less the reply (200) and a margin. */
-        const val POINTER_PROMPT_TOKENS = 3_600
         const val FINAL_TOP_N_WITH_DATE = 5
         const val DATE_MEMORIES = 10
         const val CONTENT_DATED_CHUNKS = 12

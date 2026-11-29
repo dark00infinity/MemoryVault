@@ -28,7 +28,6 @@ import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.AnswerRequest
 import com.memoryvault.app.core.data.room.toDomain
 import com.memoryvault.app.ml.rag.Chunker
-import com.memoryvault.app.ml.rag.EvidenceSelector
 import com.memoryvault.app.ml.rag.ChunkKeywordSearch
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.rag.LlmService
@@ -78,7 +77,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val shared = InstrumentationRegistry.getArguments().getString("sharedEngine") == "on"
         engine = if (shared) {
             val app = context.applicationContext as com.memoryvault.app.MemoryVaultApplication
-            kotlinx.coroutines.withTimeoutOrNull(30_000L) { app.embeddingModel.state.first { it is com.memoryvault.app.ml.model.EmbeddingModelState.Ready } }
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) { app.embeddingModel.get().state.first { it is com.memoryvault.app.ml.model.EmbeddingModelState.Ready } }
             app.textEmbedder
         } else {
             TextEmbedderEngine(context)
@@ -104,8 +103,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val ocr = OcrService(context)
         service = FileProcessingService(
             context, db, repository, storage, db.chunkDao(), ocr, PdfTextExtractor(context, ocr),
-            // -e chunker tokens: chunks sized to the search model's token limit (task P4.1).
-            Chunker().apply { useTokenBudget = InstrumentationRegistry.getArguments().getString("chunker") == "tokens" }, embeddings, store,
+            Chunker(), embeddings, store,
             ChunkDateIndexer(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), db.chunkDao()),
             // -e pacing off: no rests between items, to compare.
             if (InstrumentationRegistry.getArguments().getString("pacing") == "off") com.memoryvault.app.ml.storage.IndexingPacer(pauseMillis = 0) else com.memoryvault.app.ml.storage.IndexingPacer(),
@@ -213,8 +211,6 @@ class QualityHarness private constructor(val context: Context, private val docs:
         // -e correctedDense off drops the second semantic search on the spell-corrected question (both for the near-miss ablation).
         pipeline.useExpansion = InstrumentationRegistry.getArguments().getString("expansion") != "off"
         pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
-        // -e pointers on: answers are written through value pointers (the model names values by tag number, the app writes them from the saved text).
-        pipeline.useValuePointers = InstrumentationRegistry.getArguments().getString("pointers") == "on"
         // -e contextTokens N | off: another context budget in estimated tokens, or the earlier 4,000 characters.
         InstrumentationRegistry.getArguments().getString("contextTokens")?.let { pipeline.contextTokenBudget = it.toIntOrNull() }
         // -e perFile off | N: how many chunks of one file may reach the answer (default 2, task P6.2).
@@ -279,23 +275,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence, retrieval.pointers)
-        // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
-        // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
-        val mode = InstrumentationRegistry.getArguments().getString("mode")
-        val select = mode == "select" || mode == "gate"
-        if (select && retrieval.listing == null && retrieval.dateNote == null && retrieval.chunks.isNotEmpty()) {
-            val memories = retrieval.chunks.map { it.fileId }.distinct().mapNotNull { db.memoryDao().getMemoryById(it)?.toDomain() }
-            val selection = EvidenceSelector { prompt, tokens -> llm.complete(prompt, tokens) }
-                .select(trimmed, retrieval.chunks, memories.associate { it.id to it.filename })
-            android.util.Log.i("SELECT", "${trimmed} | votes=${selection.votes} | abstained=${selection.abstained} | " +
-                selection.lines.joinToString(" // ") { "${it.sourceName}: ${it.text}" })
-            if (selection.abstained) return retrieval to llm.notFoundMessage
-            if (mode == "select") {
-                val chosen = selection.lines.map { it.chunk.copy(text = it.text) }
-                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null, evidence = promptBuilder.buildEvidence(trimmed, chosen, memories))
-            }
-        }
+        val request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence)
         answerStarted = System.nanoTime()
         llm.generateStream(request).collect { text.append(it) }
         // The prompt as sent, in characters, next to the time to first token.

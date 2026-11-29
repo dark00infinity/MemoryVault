@@ -124,14 +124,14 @@ class VectorStore @Inject constructor(
         index?.takeIf { it.dimensions == dimensions }?.let { return it }
         val model = embeddingService.modelId
         val built = FlatVectorIndex(dimensions, initialCapacity = chunkDao.getChunkCount().coerceAtLeast(1))
-        var offset = 0
+        var after = 0L
         while (true) {
-            val rows = chunkDao.getEmbeddingRows(LOAD_PAGE, offset, model)
+            val rows = chunkDao.getEmbeddingRows(LOAD_PAGE, after, model)
             if (rows.isEmpty()) break
             for (row in rows) {
                 if (row.embeddingBlob.size == dimensions * 4) built.add(row.id, row.fileId, bytesToFloatArray(row.embeddingBlob))
             }
-            offset += rows.size
+            after = rows.last().rowId
         }
         built.recomputeCentre()
         index = built

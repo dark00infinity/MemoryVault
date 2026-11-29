@@ -11,7 +11,6 @@ import android.util.Log
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
-import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -216,13 +215,13 @@ class DatabaseKey(
         /**
          * True when [error] (or what caused it) says the sealed key will never open again: the Keystore has no such key,
          * the key was invalidated, the key opens the data to a failed integrity check (a different key), or the stored
-         * text itself is damaged. Anything else may pass.
+         * text itself is damaged. Anything else may pass, including an UnrecoverableKeyException without one of these
+         * behind it: Android also throws that when the Keystore service itself fails.
          */
         fun isGoneForGood(error: Throwable): Boolean =
             generateSequence(error) { it.cause }.take(8).any {
                 it is MissingKeyException ||
                     it is KeyPermanentlyInvalidatedException ||
-                    it is UnrecoverableKeyException ||
                     it is AEADBadTagException ||
                     it is IllegalArgumentException ||
                     it is IndexOutOfBoundsException

@@ -2,6 +2,10 @@ package com.memoryvault.app.ml.storage
 
 import com.memoryvault.app.core.data.room.DatabaseSafety
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.memoryvault.app.core.common.error.UserMessage
+import com.memoryvault.app.core.common.error.UserFacingException
 import android.content.Context
 import android.provider.DocumentsContract
 import androidx.work.Constraints
@@ -41,7 +45,13 @@ class FolderScanWorker @AssistedInject constructor(
     private val workManager: WorkManager,
 ) : CoroutineWorker(context, workerParams) {
 
-    override suspend fun doWork(): Result {
+    /** Document ids whose copy failed, by folder, to be tried again by later scans. */
+    private val retries by lazy { context.getSharedPreferences(RETRY_PREFS, Context.MODE_PRIVATE) }
+
+    // One scan at a time: the periodic, "now" and "more" jobs have different names and could otherwise run together.
+    override suspend fun doWork(): Result = scanLock.withLock { scanAll() }
+
+    private suspend fun scanAll(): Result {
         // On the recovery database nothing new is added (see DatabaseSafety.runningOnRecovery); the next scan tries again.
         if (DatabaseSafety.runningOnRecovery) return Result.success()
         var moreWaiting = false
@@ -61,19 +71,33 @@ class FolderScanWorker @AssistedInject constructor(
     /** One query lists the folder; only files changed since the last scan are looked at, and at most a batch is copied in. */
     private suspend fun scanFolder(folder: IndexedFolder): ScanBatch {
         val tree = android.net.Uri.parse(folder.uri)
+        val startedAt = System.currentTimeMillis()
         val entries = listFolder(tree)
+        val retry = retries.getStringSet(folder.uri, null).orEmpty()
         // Files already in the vault are found in the local database (indexed on the source address); only the ones that
         // changed since the last scan are asked about.
-        val known = ScanPlan.eligible(entries, folder.lastScanDate)
+        val known = (ScanPlan.eligible(entries, folder.lastScanDate) + entries.filter { it.documentId in retry })
             .filter { memoryRepository.getMemoryBySourceUri(documentUri(tree, it.documentId).toString()) != null }
             .map { it.documentId }
             .toSet()
-        val batch = ScanPlan.plan(entries = entries, lastScan = folder.lastScanDate, now = System.currentTimeMillis(), alreadySaved = { it in known })
+        // The cutoff is the time before the listing, so a file that arrives while this runs is seen next time.
+        val batch = ScanPlan.plan(entries = entries, lastScan = folder.lastScanDate, now = startedAt, retry = retry, alreadySaved = { it in known })
+        // Still listed and not saved; the ones attempted below leave or join this set by how they end.
+        val failed = entries.map { it.documentId }.filter { it in retry && it !in known }.toMutableSet()
         // Each file is independently guarded: one failing must not abort the rest of the batch.
         for (entry in batch.files) {
             val outcome = runCatching { copyIn(tree, entry) }
-            outcome.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            val error = outcome.exceptionOrNull()
+            if (error is CancellationException) throw error
+            // A file over the size limit will be over it next time too.
+            if (error == null || (error as? UserFacingException)?.kind == UserMessage.FILE_TOO_LARGE) {
+                failed.remove(entry.documentId)
+            } else {
+                failed.add(entry.documentId)
+            }
         }
+        // Saved before the cutoff moves past these files.
+        check(retries.edit().putStringSet(folder.uri, failed).commit()) { "The files to try again could not be saved" }
         return batch
     }
 
@@ -90,7 +114,9 @@ class FolderScanWorker @AssistedInject constructor(
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         val rows = ArrayList<FolderEntry>()
-        context.contentResolver.query(children, projection, null, null, null)?.use { cursor ->
+        // No answer is a failed scan, not an empty folder: the cutoff must stay where it is.
+        val listing = checkNotNull(context.contentResolver.query(children, projection, null, null, null)) { "The folder could not be listed" }
+        listing.use { cursor ->
             while (cursor.moveToNext()) {
                 rows.add(
                     FolderEntry(
@@ -126,11 +152,18 @@ class FolderScanWorker @AssistedInject constructor(
             capturedDate = entry.lastModified.takeIf { it > 0 } ?: System.currentTimeMillis(),
             origin = MemoryOrigin.AUTO_IMPORTED,
         )
-        val memoryId = memoryRepository.insertMemory(memory)
+        val memoryId = try {
+            memoryRepository.insertMemory(memory)
+        } catch (e: Exception) {
+            fileStorageRepository.deleteFile(localPath)
+            throw e
+        }
         FileProcessingWorker.enqueue(workManager, memoryId)
     }
 
     companion object {
+        internal const val RETRY_PREFS = "folder_scan_retry"
+        private val scanLock = Mutex()
         private const val UNIQUE_PERIODIC_NAME = "folder_scan_periodic"
         private const val UNIQUE_ONE_TIME_NAME = "folder_scan_now"
 

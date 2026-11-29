@@ -53,12 +53,30 @@ class FileProcessingService @Inject constructor(
     /** One item at a time, with a short rest after every few (see [IndexingPacer]). */
     suspend fun processFile(memoryId: String) = pacer.paced { process(memoryId) }
 
+    private val attempts = ProcessingAttempts(context)
+
     private suspend fun process(memoryId: String) = withContext(Dispatchers.IO) {
         val memory = memoryRepository.getMemoryById(memoryId) ?: return@withContext
+        // An item that has taken the process down every time it was tried is given up on, or it would be handed back at
+        // every start for ever.
+        if (attempts.begin(memoryId) > ProcessingAttempts.MAX_UNFINISHED) {
+            attempts.end(memoryId)
+            memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = UserMessage.PROCESSING_FAILED.name))
+            return@withContext
+        }
+        suspend fun giveUp(kind: UserMessage) {
+            // Roll back any chunks/embeddings already written this run so a failed
+            // file's content doesn't stay permanently searchable under an ERROR status.
+            chunkDao.deleteChunksForFile(memoryId)
+            vectorStore.deleteByFileId(memoryId)
+            memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = kind.name))
+            attempts.end(memoryId)
+        }
         try {
             val file = File(memory.localPath)
             if (!file.exists()) {
                 memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = UserMessage.FILE_NOT_FOUND.name))
+                attempts.end(memoryId)
                 return@withContext
             }
 
@@ -155,21 +173,17 @@ class FileProcessingService @Inject constructor(
                     vectorStore.addToIndex(chunk.id, memoryId, embedding.vector, embedding.modelId)
                 }
             }
+            attempts.end(memoryId)
         } catch (e: CancellationException) {
             // Superseded by a newer run for the same memory (e.g. a note was just saved):
             // stay out of its way instead of writing an ERROR from a stale snapshot.
+            attempts.end(memoryId)
             throw e
         } catch (e: Exception) {
-            // Roll back any chunks/embeddings already written this run so a failed
-            // file's content doesn't stay permanently searchable under an ERROR status.
-            chunkDao.deleteChunksForFile(memoryId)
-            vectorStore.deleteByFileId(memoryId)
-            memoryRepository.updateMemory(
-                memory.copy(
-                    status = MemoryStatus.ERROR,
-                    errorMessage = ((e as? UserFacingException)?.kind ?: UserMessage.PROCESSING_FAILED).name,
-                ),
-            )
+            giveUp((e as? UserFacingException)?.kind ?: UserMessage.PROCESSING_FAILED)
+        } catch (e: OutOfMemoryError) {
+            // The item is too much for this phone's memory; what was allocated for it is free again by now.
+            giveUp(UserMessage.PROCESSING_FAILED)
         }
     }
 

@@ -157,6 +157,7 @@ data class IndexedFolderEntity(
 
 /** A saved vector and which chunk and item it belongs to; what the vector store needs to build its index. */
 class EmbeddingRow(
+    val rowId: Long,
     val id: String,
     val fileId: String,
     val embeddingBlob: ByteArray,

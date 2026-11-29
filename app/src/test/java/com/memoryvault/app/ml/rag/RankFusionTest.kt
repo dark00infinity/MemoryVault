@@ -171,7 +171,7 @@ class ContextSelectorTest {
     fun `the budget can be counted in another unit`() {
         // Two chunks of 10 characters, but one is all digits: by an estimate that counts every digit, it does not fit.
         val c = candidates(chunk("a", "abcdefghij"), chunk("b", "1234567890"), chunk("c", "klmnopqrst"))
-        val chosen = ContextSelector.select(listOf("a", "b", "c"), c, maxChunks = 5, charBudget = 8, cost = { PointerReply.estimatedTokens(it.text) })
+        val chosen = ContextSelector.select(listOf("a", "b", "c"), c, maxChunks = 5, charBudget = 8, cost = { TokenEstimate.of(it.text) })
         assertEquals(listOf("a", "c"), chosen.map { it.id })
     }
 }

@@ -43,9 +43,13 @@ interface MemoryDao {
     @Query("DELETE FROM memories")
     suspend fun deleteAllMemories()
 
-    /** Memories whose title, note, text, file name or tags match a full-text expression from [FtsQuery], newest first. */
-    @Query("SELECT * FROM memories WHERE rowid IN (SELECT docid FROM memories_fts WHERE memories_fts MATCH :match) ORDER BY uploadDate DESC")
-    suspend fun searchMemories(match: String): List<MemoryEntity>
+    /** The ids of the memories whose title, note, text, file name or tags match a full-text expression from [FtsQuery], newest first. */
+    @Query("SELECT id FROM memories WHERE rowid IN (SELECT docid FROM memories_fts WHERE memories_fts MATCH :match) ORDER BY uploadDate DESC")
+    suspend fun searchMemoryIds(match: String): List<String>
+
+    /** The items with these ids, in no particular order. At most 999 ids. */
+    @Query("SELECT * FROM memories WHERE id IN (:ids)")
+    suspend fun getMemoriesByIds(ids: List<String>): List<MemoryEntity>
 
     @Query("SELECT COUNT(*) FROM memories")
     suspend fun countMemories(): Int
@@ -54,17 +58,17 @@ interface MemoryDao {
     suspend fun getProcessingIds(): List<String>
 
     /**
-     * Memories whose file name, title, tags or note match a full-text expression from [FtsQuery]: what the user called the
+     * The ids of the memories whose file name, title, tags or note match a full-text expression from [FtsQuery]: what the user called the
      * item. One MATCH per column, joined with UNION, because FTS4 cannot combine several MATCH terms with OR.
      */
     @Query(
-        "SELECT * FROM memories WHERE rowid IN (" +
+        "SELECT id FROM memories WHERE rowid IN (" +
             "SELECT docid FROM memories_fts WHERE filename MATCH :match " +
             "UNION SELECT docid FROM memories_fts WHERE title MATCH :match " +
             "UNION SELECT docid FROM memories_fts WHERE tags MATCH :match " +
             "UNION SELECT docid FROM memories_fts WHERE userNote MATCH :match)",
     )
-    suspend fun searchLabels(match: String): List<MemoryEntity>
+    suspend fun searchLabels(match: String): List<String>
 }
 
 @Dao
@@ -110,10 +114,6 @@ interface ChunkDao {
     @Query("SELECT * FROM chunks WHERE rowid IN (SELECT docid FROM chunks_fts WHERE chunks_fts MATCH :match LIMIT :limit)")
     suspend fun findMatching(match: String, limit: Int): List<ChunkEntity>
 
-    /** The text of [limit] chunks starting at [offset], for building the word list of the saved text. */
-    @Query("SELECT text FROM chunks ORDER BY rowid LIMIT :limit OFFSET :offset")
-    suspend fun getTexts(limit: Int, offset: Int): List<String>
-
     /** How many chunks were embedded by each model ('' for none), for a debug log line when the index is built. */
     @Query("SELECT embeddingModel AS model, COUNT(*) AS chunks FROM chunks GROUP BY embeddingModel")
     suspend fun modelCensus(): List<ModelCount>
@@ -122,7 +122,7 @@ interface ChunkDao {
     @Query("SELECT IFNULL(MAX(rowid), 0) FROM chunks")
     suspend fun maxRowId(): Long
 
-    /** The text of [limit] chunks added after row [after], oldest first, for adding only the new words to the word list. */
+    /** The text of [limit] chunks added after row [after], oldest first, for building the word list of the saved text. */
     @Query("SELECT rowid AS rowId, text FROM chunks WHERE rowid > :after ORDER BY rowid LIMIT :limit")
     suspend fun getTextsAfter(after: Long, limit: Int): List<ChunkText>
 
@@ -136,8 +136,11 @@ interface ChunkDao {
     suspend fun getChunksWithEmbeddings(): List<ChunkEntity>
 
     /** The saved vectors a page at a time, without their texts, so loading a large library stays small. */
-    @Query("SELECT id, fileId, embeddingBlob FROM chunks WHERE embeddingBlob IS NOT NULL AND embeddingModel = :model ORDER BY rowid LIMIT :limit OFFSET :offset")
-    suspend fun getEmbeddingRows(limit: Int, offset: Int, model: String): List<EmbeddingRow>
+    @Query(
+        "SELECT rowid AS rowId, id, fileId, embeddingBlob FROM chunks " +
+            "WHERE rowid > :after AND embeddingBlob IS NOT NULL AND embeddingModel = :model ORDER BY rowid LIMIT :limit",
+    )
+    suspend fun getEmbeddingRows(limit: Int, after: Long, model: String): List<EmbeddingRow>
 
     @Query("SELECT COUNT(*) FROM chunks WHERE embeddingBlob IS NOT NULL AND embeddingModel = :model")
     suspend fun getChunksWithEmbeddingsCount(model: String): Int

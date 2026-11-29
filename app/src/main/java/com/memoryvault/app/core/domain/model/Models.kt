@@ -113,12 +113,6 @@ data class SavedListing(
     val contentNotFound: Boolean = false,
 )
 
-/**
- * A prompt in which every amount, date, identifier and quantity of the saved text carries a tag ("Rs 1,184.00 [#12]"), and the
- * values by tag number. The model answers with the tag numbers and the app writes the values from the saved text itself.
- */
-class PointerPrompt(val prompt: String, val values: Map<Int, String>)
-
 data class RetrievalResult(
     val chunks: List<Chunk>,
     val sources: List<Source>,
@@ -137,8 +131,6 @@ data class RetrievalResult(
     val datesChecked: Boolean = false,
     /** The part of [augmentedPrompt] that comes from the saved items (see PromptBuilder.buildEvidence); answers are checked against it. */
     val evidence: String = "",
-    /** The same question as a value-pointer prompt; set only when the pipeline's useValuePointers flag is on. */
-    val pointers: PointerPrompt? = null,
 )
 
 data class SearchResult(

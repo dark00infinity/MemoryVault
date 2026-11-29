@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 /** Exercises the real EmbeddingService; only the MediaPipe engine underneath is faked. */
 class EmbeddingServiceTest {
 
-    private val engine = mockk<TextEmbedderEngine>()
+    private val engine = mockk<TextEmbedderEngine> { every { modelId } returns "model" }
     private val service = EmbeddingService(engine)
 
     private fun norm(v: FloatArray) = sqrt(v.fold(0.0) { acc, x -> acc + x * x }).toFloat()
@@ -154,6 +154,15 @@ class EmbeddingServiceTest {
         every { engine.embed("q", com.memoryvault.app.ml.embedding.EmbedRole.QUERY) } returnsMany listOf(null, floatArrayOf(5f, 6f))
         assertEquals(0, service.embedQuery("q").size) // no stand-in vector while the engine is unavailable
         assertEquals(2, service.embedQuery("q").size) // asked again, the working engine answers
+    }
+
+    @Test
+    fun `after a change of model the same question is embedded again`() = runTest {
+        val role = com.memoryvault.app.ml.embedding.EmbedRole.QUERY
+        every { engine.embed("q", role) } returnsMany listOf(floatArrayOf(1f), floatArrayOf(2f, 3f))
+        service.embedQuery("q")
+        every { engine.modelId } returns "newer model"
+        assertEquals(2, service.embedQuery("q").size)
     }
 
     @Test

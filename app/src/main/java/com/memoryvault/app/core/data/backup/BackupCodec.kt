@@ -69,14 +69,15 @@ object BackupCodec {
 
     /**
      * [contentOf] gives an item's file when its turn comes, so a vault is written one file at a time and never held in
-     * memory whole (the items then carry no content themselves).
+     * memory whole (the items then carry no content themselves). An item it gives null for has no file in the backup,
+     * and is passed over when the backup is read.
      */
     fun write(
         out: OutputStream,
         passphrase: CharArray,
         items: Sequence<BackupItem>,
         iterations: Int = DEFAULT_ITERATIONS,
-        contentOf: (BackupItem) -> ByteArray = { it.content },
+        contentOf: (BackupItem) -> ByteArray? = { it.content },
     ) {
         require(passphrase.isNotEmpty()) { "A backup needs a passphrase" }
         val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
@@ -91,8 +92,9 @@ object BackupCodec {
                 zip.write(manifest(list).toString().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
                 for (item in list) {
+                    val content = contentOf(item) ?: continue
                     zip.putNextEntry(ZipEntry("files/${item.id}"))
-                    zip.write(contentOf(item))
+                    zip.write(content)
                     zip.closeEntry()
                 }
             }

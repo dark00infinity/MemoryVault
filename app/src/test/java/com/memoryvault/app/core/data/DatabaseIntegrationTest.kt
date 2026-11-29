@@ -198,8 +198,8 @@ class DatabaseIntegrationTest {
         dao.updateEmbedding("c2", ByteArray(8), "m")
         assertEquals(1, dao.countMatching(FtsQuery.term("passport")!!))
         db.memoryDao().insertMemory(memory("doctor_appointment.txt", id = "d", note = "Dr Rao"))
-        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("doctor")!!).map { it.id })
-        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("rao")!!).map { it.id })
+        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("doctor")!!))
+        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("rao")!!))
     }
 
     @Test
@@ -340,6 +340,26 @@ class DatabaseIntegrationTest {
     fun `unicode text is stored and searched`() = runTest {
         db.memoryDao().insertMemory(memory("hindi.txt", text = "बिजली का बिल जमा करना है"))
         assertEquals(listOf("hindi.txt"), repo.searchMemories("बिजली").map { it.memoryItem.filename })
+    }
+
+    @Test
+    fun `a word found in very many items gives only the newest hundred of them`() = runTest {
+        (1..130).forEach { db.memoryDao().insertMemory(memory("n$it.txt", text = "receipt", captured = it.toLong(), id = "n$it")) }
+        // Enough items without the word that it still counts as telling them apart.
+        (1..1_000).forEach { db.memoryDao().insertMemory(memory("other$it.txt", text = "letter", id = "o$it")) }
+        val found = repo.searchMemories("receipt").map { it.memoryItem.id }
+        assertEquals((130 downTo 31).map { "n$it" }, found)
+    }
+
+    @Test
+    fun `saved vectors are read a page at a time, each after the last row of the one before`() = runTest {
+        val dao = db.chunkDao()
+        dao.insertChunks((1..5).map { chunk("c$it", "f", "x") })
+        (1..5).forEach { dao.updateEmbedding("c$it", ByteArray(4), "m") }
+        val first = dao.getEmbeddingRows(2, 0, "m")
+        val second = dao.getEmbeddingRows(2, first.last().rowId, "m")
+        val third = dao.getEmbeddingRows(2, second.last().rowId, "m")
+        assertEquals(listOf("c1", "c2", "c3", "c4", "c5"), (first + second + third).map { it.id })
     }
 
     @Test

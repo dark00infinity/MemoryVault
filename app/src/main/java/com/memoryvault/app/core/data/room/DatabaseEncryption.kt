@@ -13,6 +13,8 @@ import java.io.RandomAccessFile
 object DatabaseEncryption {
 
     private const val TAG = "DatabaseEncryption"
+    private const val ENCRYPTING = ".encrypting"
+    private const val PLAINTEXT_ASIDE = ".plaintext"
     private val PLAIN_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     private val IGNORE_ERRORS = net.zetetic.database.DatabaseErrorHandler { _, _ -> }
@@ -55,14 +57,15 @@ object DatabaseEncryption {
     /**
      * Turns an existing unencrypted database into an encrypted one in place. The data is exported
      * into a new file, which is checked (it must open with the key and hold the same number of rows
-     * in every table) before the unencrypted file is overwritten with zeros and removed. Does nothing
-     * when the file is missing or already encrypted. If anything goes wrong, the original is left as it was.
+     * in every table) before it takes the place of the unencrypted file, which is then overwritten with zeros and removed
+     * (see [replacePlaintext]). Does nothing when the file is missing or already encrypted. If anything goes wrong, the
+     * original is left as it was.
      */
     fun encryptIfPlaintext(context: Context, name: String, passphrase: ByteArray) {
         val file = context.getDatabasePath(name)
         if (!isPlaintext(file)) return
         load()
-        val target = File(file.path + ".encrypting")
+        val target = File(file.path + ENCRYPTING)
         listOf("", "-wal", "-shm", "-journal").forEach { File(target.path + it).delete() }
         // The attached file is opened with the flags of the main connection, which cannot create a file.
         check(target.createNewFile()) { "The new file could not be created" }
@@ -83,11 +86,46 @@ object DatabaseEncryption {
         }
         check(copied == counts) { "The encrypted copy does not hold the same rows" }
 
-        listOf("-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
-        overwriteWithZeros(file)
-        check(file.delete()) { "The unencrypted file could not be removed" }
-        check(target.renameTo(file)) { "The encrypted file could not be put in place" }
+        replacePlaintext(file, target)
         Log.i(TAG, "The database is now encrypted")
+    }
+
+    /**
+     * Puts the checked, encrypted [target] where the unencrypted [file] is. The unencrypted file is first renamed and is
+     * destroyed only once the encrypted one is in place, so that a process stopped at any point leaves a complete copy
+     * under a name [recoverInterrupted] knows.
+     */
+    internal fun replacePlaintext(file: File, target: File) {
+        val aside = File(file.path + PLAINTEXT_ASIDE)
+        check(file.renameTo(aside)) { "The unencrypted file could not be moved aside" }
+        // These belong to the unencrypted file, and must be gone before another file takes its name.
+        listOf("-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
+        if (!target.renameTo(file)) {
+            aside.renameTo(file)
+            error("The encrypted file could not be put in place")
+        }
+        wipe(aside)
+    }
+
+    /**
+     * Finishes or undoes a conversion that the process did not survive. Must run before anything looks for the database
+     * or its key: while the file is missing, both would take this for a new install and start empty.
+     */
+    fun recoverInterrupted(context: Context, name: String) {
+        val file = context.getDatabasePath(name)
+        val aside = File(file.path + PLAINTEXT_ASIDE)
+        // Earlier versions removed the unencrypted file before renaming the checked copy, which could leave only the copy.
+        val copy = File(file.path + ENCRYPTING)
+        when {
+            file.exists() -> if (aside.exists()) wipe(aside)
+            aside.exists() -> check(aside.renameTo(file)) { "The database could not be put back" }
+            copy.exists() && copy.length() > 0 -> check(copy.renameTo(file)) { "The encrypted database could not be put in place" }
+        }
+    }
+
+    private fun wipe(file: File) {
+        overwriteWithZeros(file)
+        if (!file.delete()) Log.w(TAG, "An unencrypted copy of the database could not be removed")
     }
 
     /**

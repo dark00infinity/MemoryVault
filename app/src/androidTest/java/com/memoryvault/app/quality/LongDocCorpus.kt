@@ -77,7 +77,7 @@ object LongDocTags {
      */
     fun pastCutLines(doc: LongDoc): List<Int> {
         val text = doc.text
-        val chunker = Chunker().apply { useTokenBudget = false }
+        val chunker = Chunker()
         val starts = ArrayList<Int>()
         var from = 0
         for (chunk in chunker.chunk(text, doc.doc.name)) {
@@ -107,7 +107,7 @@ object LongDocTags {
     fun locate(q: LongQuestion): Located {
         val match = pattern(q.anchor).find(q.doc.text)
         val offset = match?.range?.last?.plus(1) ?: -1
-        val chunker = Chunker().apply { useTokenBudget = false }
+        val chunker = Chunker()
         val tokens = chunker.chunk(q.doc.text, q.doc.doc.name).mapNotNull { chunk ->
             pattern(q.anchor).find(chunk.text)?.let { estimateTokens(chunk.text.substring(0, it.range.last + 1)) }
         }.minOrNull()

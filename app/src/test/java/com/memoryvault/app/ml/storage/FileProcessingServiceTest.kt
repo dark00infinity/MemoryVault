@@ -304,6 +304,40 @@ class FileProcessingServiceTest {
     }
 
     @Test
+    fun `an item too big for memory ends as an error instead of staying in processing`() = runTest {
+        coEvery { ocr.recognizeText(any<ByteArray>()) } throws OutOfMemoryError("too big")
+        val id = add(MemoryType.IMAGE, ByteArray(10))
+        service.processFile(id)
+        assertEquals(MemoryStatus.ERROR, status(id).status)
+    }
+
+    @Test
+    fun `an item that never let a run finish is given up on without being read again`() = runTest {
+        val id = add(MemoryType.TEXT, "content".toByteArray())
+        // As left behind by runs that took the process down: begun, never ended.
+        repeat(ProcessingAttempts.MAX_UNFINISHED) { ProcessingAttempts(RuntimeEnvironment.getApplication()).begin(id) }
+        service.processFile(id)
+        assertEquals(MemoryStatus.ERROR, status(id).status)
+        coVerify(exactly = 0) { storage.readFile(status(id).localPath) }
+    }
+
+    @Test
+    fun `asked again after giving up, the item is read`() = runTest {
+        val id = add(MemoryType.TEXT, "content".toByteArray())
+        repeat(ProcessingAttempts.MAX_UNFINISHED) { ProcessingAttempts(RuntimeEnvironment.getApplication()).begin(id) }
+        service.processFile(id)
+        service.processFile(id)
+        assertEquals(MemoryStatus.READY, status(id).status)
+    }
+
+    @Test
+    fun `runs that end leave no count behind`() = runTest {
+        val id = add(MemoryType.TEXT, "content".toByteArray())
+        repeat(ProcessingAttempts.MAX_UNFINISHED + 2) { service.processFile(id) }
+        assertEquals(MemoryStatus.READY, status(id).status)
+    }
+
+    @Test
     fun `an unknown memory id is ignored`() = runTest {
         service.processFile("does-not-exist")
         assertEquals(0, db.chunkDao().getChunkCount())

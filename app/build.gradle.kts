@@ -169,9 +169,6 @@ dependencies {
     implementation(libs.mlkit.text.recognition.devanagari)
     implementation(libs.mlkit.document.scanner)
 
-    // Coil
-    implementation(libs.coil.compose)
-
     // ML Kit OCR
 
     implementation(libs.mlkit.text.recognition)
@@ -196,7 +193,6 @@ dependencies {
     // Unit tests
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
-    testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
@@ -206,6 +202,7 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
     // Google's LiteRT-LM runtime: runs the language model on the GPU or CPU (see ml/llm).
     implementation(libs.litertlm.android)
+    // No test calls it; it keeps the instrumented test runner and Espresso newer than Compose's test library asks for.
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

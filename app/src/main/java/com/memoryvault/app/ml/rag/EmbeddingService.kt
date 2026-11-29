@@ -52,12 +52,16 @@ class EmbeddingService @Inject constructor(
     }
 
     override suspend fun embedQuery(text: String): FloatArray = withContext(Dispatchers.Default) {
-        synchronized(recentQueries) { recentQueries[text] }?.let { return@withContext it.clone() }
+        // Kept per model: after a change of search model, the earlier model's vector for the same question is of no use.
+        val model = textEmbedder.modelId
+        val key = "$model\n$text"
+        synchronized(recentQueries) { recentQueries[key] }?.let { return@withContext it.clone() }
         val embedded = textEmbedder.embed(text, EmbedRole.QUERY)
         // No stand-in vector: one made from trigrams is not comparable with real vectors, so it would only rank at random
         // (and, at another length, make the index throw away the real vectors and be rebuilt).
         if (embedded == null) return@withContext FloatArray(0)
-        synchronized(recentQueries) { recentQueries[text] = embedded }
+        // Not kept when the model changed while this was being made: it is not known which of the two made it.
+        if (textEmbedder.modelId == model) synchronized(recentQueries) { recentQueries[key] = embedded }
         embedded.clone()
     }
 

@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.core.data.prefs.SettingsDataStore
-import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.ml.model.AiModelManager
 import com.memoryvault.app.ml.model.EmbeddingModelCatalog
 import com.memoryvault.app.ml.model.EmbeddingModelManager
@@ -19,7 +18,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
-    private val memoryRepository: MemoryRepository,
+    private val vaultEraser: com.memoryvault.app.core.data.VaultEraser,
     private val aiModelManager: AiModelManager,
     private val embeddingModelManager: EmbeddingModelManager,
     private val llmService: LlmService,
@@ -171,6 +170,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun deleteAllMemories() {
-        viewModelScope.launch { memoryRepository.deleteAllMemories() }
+        viewModelScope.launch { vaultEraser.eraseAll() }
     }
 }

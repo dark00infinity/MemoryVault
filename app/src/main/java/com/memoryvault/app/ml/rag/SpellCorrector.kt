@@ -171,7 +171,7 @@ class VocabularyIndex @Inject constructor(private val chunkDao: ChunkDao) {
                 current != null && count == builtCount && maxRowId == builtMaxRowId -> current
                 current != null && count > builtCount && maxRowId > builtMaxRowId && addNewChunks(count) -> publish(count, maxRowId)
                 else -> {
-                    rebuild(count)
+                    rebuild()
                     publish(count, chunkDao.maxRowId())
                 }
             }
@@ -207,13 +207,15 @@ class VocabularyIndex @Inject constructor(private val chunkDao: ChunkDao) {
         return true
     }
 
-    private suspend fun rebuild(count: Int) {
+    private suspend fun rebuild() {
         fullRebuilds++
         frequencies.clear()
-        var offset = 0
-        while (offset < count) {
-            for (text in chunkDao.getTexts(PAGE, offset)) addWords(text, frequencies)
-            offset += PAGE
+        var after = 0L
+        while (true) {
+            val rows = chunkDao.getTextsAfter(after, PAGE)
+            if (rows.isEmpty()) break
+            for (row in rows) addWords(row.text, frequencies)
+            after = rows.last().rowId
         }
     }
 

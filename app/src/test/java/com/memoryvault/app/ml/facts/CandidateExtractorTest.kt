@@ -96,4 +96,12 @@ class CandidateExtractorTest {
     fun `without a date reader no dates are returned`() {
         assertTrue(CandidateExtractor(null).extract("Due 10 Oct 2026", now).none { it.kind == CandidateKind.DATE })
     }
+
+    @Test
+    fun `a number with a unit is a quantity`() {
+        val locales = listOf(java.util.Locale.ENGLISH)
+        val extractor = CandidateExtractor(com.memoryvault.app.core.common.date.DateResolver(com.memoryvault.app.core.common.date.IcuRelativeDates(locales), locales))
+        val found = extractor.extract("Used 412 kWh this month, 38.90 GB of data and 30 days left. Chapter 12 starts at 10th.", 1_790_000_000_000L)
+        assertEquals(listOf("412 kWh", "38.90 GB", "30 days"), found.filter { it.kind.name == "QUANTITY" }.map { it.text })
+    }
 }

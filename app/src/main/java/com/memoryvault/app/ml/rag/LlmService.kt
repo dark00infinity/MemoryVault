@@ -9,7 +9,6 @@ import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.LiteRtGenerator
 import com.memoryvault.app.ml.llm.OutputConstraint
-import com.memoryvault.app.core.domain.model.PointerPrompt
 import com.memoryvault.app.ml.llm.TextGenerator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -277,20 +276,6 @@ class LlmService @Inject constructor(
                 return@flow
             }
         }
-        if (isLoaded && request.pointers != null && request.listing == null) {
-            val written = try {
-                pointerAnswer(request, request.pointers)
-            } catch (e: GenerationStalledException) {
-                Log.w(TAG, "The model stalled: ${e.message}")
-                typed(tookTooLong(request), sanitizer)
-                return@flow
-            }
-            if (written != null) {
-                typed(written, sanitizer)
-                return@flow
-            }
-            // The reply was not in the format: the question is answered the usual way.
-        }
         if (isLoaded) {
             // The whole answer is read before any of it is shown, so that the values in it can be
             // checked against the text the model was given. Answers are short and most of the wait
@@ -339,7 +324,8 @@ class LlmService @Inject constructor(
                         typed(shownText, sanitizer)
                     } else {
                         // A value the saved text does not contain: do not show the answer, show what the text says.
-                        Log.w(TAG, "Answer rejected, values not in the context: $unsupported")
+                        // The count only: the values are amounts and reference numbers from the person's items.
+                        Log.w(TAG, "Answer rejected: ${unsupported.size} value(s) not in the saved text")
                         typed(extractiveAnswer(request), sanitizer)
                     }
                 }
@@ -347,37 +333,6 @@ class LlmService @Inject constructor(
         } else {
             typed(extractiveAnswer(request), sanitizer)
         }
-    }
-
-    /**
-     * The answer written through value pointers: the model replies {"found","text","value_ids"} under a fixed format, with the
-     * values named by the tag numbers of the prompt, and this code writes each value from the saved text. Returns the text to
-     * show (the not-found message when the model said nothing is saved), or null when the reply is not usable, so that the
-     * caller can answer the usual way.
-     */
-    private suspend fun pointerAnswer(request: AnswerRequest, pointers: PointerPrompt): String? {
-        val raw = StringBuilder()
-        engineMutex.withLock {
-            generateWithModel(pointers.prompt, POINTER_TOKENS, greedy = true, constraint = POINTER_CONSTRAINT).collect { raw.append(it) }
-        }
-        streamTrace?.invoke("pointer", raw.toString())
-        val reply = PointerReply.parse(raw.toString(), pointers.values.keys) ?: run {
-            streamTrace?.invoke("pointer-result", "not in the format, answered the usual way")
-            return null
-        }
-        if (!reply.found) {
-            streamTrace?.invoke("pointer-result", "not found")
-            return notFoundMessage
-        }
-        val text = PointerReply.fill(reply, pointers.values) ?: run {
-            streamTrace?.invoke("pointer-result", "a slot without a value, answered the usual way")
-            return null
-        }
-        val evidence = request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) }
-        val unsupported = AnswerVerifier.unsupportedValues(text, evidence)
-        streamTrace?.invoke("pointer-result", if (unsupported.isEmpty()) "filled: $text" else "filled, but values not in the evidence: $unsupported")
-        // Values the model wrote itself (it was told not to) are checked like any other answer.
-        return if (unsupported.isEmpty()) text else extractiveAnswer(request)
     }
 
     /** What to show when the model had to be stopped: the closest text, if there is any, with the reason it is not a written answer. */
@@ -574,8 +529,6 @@ class LlmService @Inject constructor(
         const val TAG = "LlmService"
         const val IDLE_UNLOAD_MILLIS = 3 * 60 * 1000L
         const val ANSWER_TOKENS = 1024
-        const val POINTER_TOKENS = 200
-        val POINTER_CONSTRAINT = OutputConstraint.Regex(PointerReply.PATTERN)
         const val EXPANSION_TOKENS = 48
         const val LIST_INTENT_TOKENS = 3
         const val SEVERAL_INTENT_TOKENS = 3

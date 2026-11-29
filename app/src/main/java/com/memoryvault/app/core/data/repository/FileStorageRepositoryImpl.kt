@@ -24,10 +24,15 @@ class FileStorageRepositoryImpl @Inject constructor(
 ) : FileStorageRepository {
 
     private val storageDir: File by lazy {
-        File(context.filesDir, "stored_files").apply { mkdirs() }
+        File(context.filesDir, STORAGE_DIR).apply { mkdirs() }
     }
 
     private val cipher = FileCipher(context)
+
+    companion object {
+        /** Where the encrypted files are kept, inside the app's files folder. */
+        const val STORAGE_DIR = "stored_files"
+    }
 
     override suspend fun copyUriToInternal(uri: Uri, filename: String): String = withContext(Dispatchers.IO) {
         val safeName = FileNames.safe(filename, fallback = "file")

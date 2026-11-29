@@ -204,5 +204,5 @@ private fun decodeSampledBitmap(bytes: ByteArray, reqSize: Int): android.graphic
         sampleSize *= 2
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(com.memoryvault.app.ml.ocr.ImageOrientation.of(bytes)::apply)
 }

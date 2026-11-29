@@ -63,7 +63,7 @@ class ChunkKeywordSearch @Inject constructor(
         if (items == 0) return
         val matches = LinkedHashMap<String, List<String>>()
         for (word in candidates) {
-            matches[word] = memoryDao.searchLabels(FtsQuery.term(word)!!).map { it.id }
+            matches[word] = memoryDao.searchLabels(FtsQuery.term(word)!!)
         }
         for (label in KeywordWeighting.select(matches.mapValues { it.value.size }, items)) {
             for (memoryId in matches.getValue(label.word)) {

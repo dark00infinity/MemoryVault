@@ -203,6 +203,7 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_pdf_password">This PDF is password protected</string>
     <string name="error_pdf_unreadable">This PDF could not be opened</string>
     <string name="error_processing_failed">Processing failed</string>
+    <string name="error_ocr_failed">The text in this picture or scan could not be read. Tap re-index to try again.</string>
     <string name="error_recovery_read_only">Adding items is paused: your saved items could not be opened this time and are being kept safe. Restart the app to try again.</string>
     <string name="error_upload_failed">The file could not be added. Please try again.</string>
     <string name="answer_set_header">Found %1$d matching items:</string>

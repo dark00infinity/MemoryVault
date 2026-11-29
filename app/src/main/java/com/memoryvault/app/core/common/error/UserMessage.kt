@@ -14,6 +14,7 @@ enum class UserMessage(@StringRes val res: Int) {
     FILE_UNREADABLE(R.string.error_file_unreadable),
     PDF_PASSWORD_PROTECTED(R.string.error_pdf_password),
     PDF_UNREADABLE(R.string.error_pdf_unreadable),
+    OCR_FAILED(R.string.error_ocr_failed),
     PROCESSING_FAILED(R.string.error_processing_failed),
     UPLOAD_FAILED(R.string.error_upload_failed),
     FILE_TOO_LARGE(R.string.error_file_too_large),

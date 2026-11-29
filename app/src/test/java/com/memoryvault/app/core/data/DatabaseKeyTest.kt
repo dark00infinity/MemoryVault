@@ -152,7 +152,9 @@ class DatabaseKeyTest {
     fun `only errors that say the key is gone count as a lost key`() {
         assertTrue(DatabaseKey.isGoneForGood(AEADBadTagException("bad tag")))
         assertTrue(DatabaseKey.isGoneForGood(MissingKeyException("alias")))
-        assertTrue(DatabaseKey.isGoneForGood(UnrecoverableKeyException("gone")))
+        // Android throws this when the Keystore service fails too, so alone it does not say the key is gone.
+        assertFalse(DatabaseKey.isGoneForGood(UnrecoverableKeyException("keystore failure")))
+        assertTrue(DatabaseKey.isGoneForGood(UnrecoverableKeyException("invalidated").apply { initCause(KeyPermanentlyInvalidatedException("invalidated")) }))
         assertTrue(DatabaseKey.isGoneForGood(KeyPermanentlyInvalidatedException("invalidated")))
         assertTrue(DatabaseKey.isGoneForGood(IllegalStateException("wrapped", AEADBadTagException("bad tag"))))
         assertTrue("damaged stored text", DatabaseKey.isGoneForGood(IllegalArgumentException("bad base-64")))

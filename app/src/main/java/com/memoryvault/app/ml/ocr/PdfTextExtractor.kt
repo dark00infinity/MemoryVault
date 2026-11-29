@@ -66,6 +66,7 @@ class PdfTextExtractor @Inject constructor(
         val text = StringBuilder()
         var fromLayer = 0
         var fromPicture = 0
+        var unread: UserFacingException? = null
         for (index in 0 until minOf(renderer.pageCount, MAX_TEXT_LAYER_PAGES)) {
             currentCoroutineContext().ensureActive()
             if (text.length >= MAX_CHARACTERS) break
@@ -73,7 +74,13 @@ class PdfTextExtractor @Inject constructor(
             val pageText = when {
                 PdfPageText.usable(layerText) -> layerText!!.also { fromLayer++ }
                 // Reading a page as a picture is slow, so only the first pages are.
-                index < MAX_PAGES -> readPage(renderer, index).also { fromPicture++ }
+                index < MAX_PAGES -> try {
+                    readPage(renderer, index).also { fromPicture++ }
+                } catch (e: UserFacingException) {
+                    // The other pages are still read; what little this one carries as text is kept.
+                    unread = e
+                    layerText.orEmpty()
+                }
                 else -> layerText.orEmpty()
             }.trim()
             if (pageText.isNotEmpty()) {
@@ -82,6 +89,8 @@ class PdfTextExtractor @Inject constructor(
             }
         }
         Log.i(TAG, "PDF read: $fromLayer pages from the text layer, $fromPicture as pictures")
+        // Nothing at all, and not because there was nothing to find.
+        unread?.let { if (text.isEmpty()) throw it }
         return text.toString().take(MAX_CHARACTERS)
     }
 
@@ -91,7 +100,7 @@ class PdfTextExtractor @Inject constructor(
             val bitmap = try {
                 Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             } catch (e: OutOfMemoryError) {
-                return ""
+                throw UserFacingException(UserMessage.OCR_FAILED, cause = e)
             }
             return try {
                 // PdfRenderer draws on a transparent canvas; text recognition needs a white page.

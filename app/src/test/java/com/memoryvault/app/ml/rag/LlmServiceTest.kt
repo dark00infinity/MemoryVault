@@ -107,6 +107,16 @@ class LlmServiceTest {
     }
 
     @Test
+    fun `a rejected value is not written to the log`() = runTest {
+        org.robolectric.shadows.ShadowLog.clear()
+        ready(FakeModel(listOf("Your rent is Rs 91,357.")))
+        answer(request())
+        val logged = org.robolectric.shadows.ShadowLog.getLogs().map { it.msg }
+        assertTrue(logged.any { it.startsWith("Answer rejected") })
+        assertFalse(logged.any { "91357" in it || "91,357" in it })
+    }
+
+    @Test
     fun `an amount copied from the instructions is not taken as evidence`() = runTest {
         // The example in the system prompt says Rs 20,000; only the evidence counts.
         val prompt = "Example: Rent is Rs 20,000, due on the 1st.\n\n<context>\n[1] Rent is Rs 18,500.\n</context>\n\nQuestion: rent"

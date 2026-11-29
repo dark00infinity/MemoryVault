@@ -23,11 +23,6 @@ class VocabularyIndexTest {
     init {
         coEvery { dao.getChunkCount() } answers { rows.size }
         coEvery { dao.maxRowId() } answers { rows.maxOfOrNull { it.first } ?: 0L }
-        coEvery { dao.getTexts(any(), any()) } answers {
-            val limit = firstArg<Int>()
-            val offset = secondArg<Int>()
-            rows.sortedBy { it.first }.drop(offset).take(limit).map { it.second }
-        }
         coEvery { dao.getTextsAfter(any(), any()) } answers {
             val after = firstArg<Long>()
             val limit = secondArg<Int>()
@@ -63,7 +58,7 @@ class VocabularyIndexTest {
     fun `added chunks are merged without reading the old text again`() = runTest {
         add("electricity bill due")
         index.snapshot()
-        coVerify(exactly = 1) { dao.getTexts(any(), any()) }
+        coVerify(exactly = 1) { dao.getTextsAfter(0L, any()) }
 
         add("passport renewal appointment")
         val vocab = index.snapshot()
@@ -72,7 +67,7 @@ class VocabularyIndexTest {
         assertEquals("electricity", vocab.corrector.correction("electrcity"))
         assertEquals(1, index.fullRebuilds)
         // Only the first build paged through the whole table.
-        coVerify(exactly = 1) { dao.getTexts(any(), any()) }
+        coVerify(exactly = 1) { dao.getTextsAfter(0L, any()) }
     }
 
     @Test

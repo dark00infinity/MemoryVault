@@ -17,7 +17,6 @@ workManager = "2.10.0"
 androidxPdf = "1.0.0-beta01"
 mlkitDevanagari = "16.0.1"
 mlkitDocumentScanner = "16.0.0"
-coil = "2.7.0"
 mlkitTextRecognition = "16.0.1"
 documentfile = "1.0.1"
 
@@ -32,7 +31,6 @@ junit = "4.13.2"
 junitExt = "1.2.1"
 espresso = "3.6.1"
 mockk = "1.13.13"
-turbine = "1.2.0"
 robolectric = "4.14.1"
 okhttp = "4.12.0"
 
@@ -70,7 +68,6 @@ mlkit-text-recognition-devanagari = { group = "com.google.mlkit", name = "text-r
 androidx-pdf-document-service = { group = "androidx.pdf", name = "pdf-document-service", version.ref = "androidxPdf" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workManager" }
 
-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 
 mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
@@ -92,7 +89,6 @@ androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-co
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
-turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }

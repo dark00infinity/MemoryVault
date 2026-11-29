@@ -36,6 +36,7 @@ import androidx.navigation.navArgument
 import androidx.work.WorkManager
 import com.memoryvault.app.core.common.navigation.Route
 import com.memoryvault.app.core.common.theme.MemoryVaultTheme
+import com.memoryvault.app.core.common.ui.LoadingScreen
 import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.feature_home.HomeScreen
 import com.memoryvault.app.feature_settings.AboutScreen
@@ -109,6 +110,7 @@ class MainActivity : FragmentActivity() {
             val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
             val biometricEnabled by mainViewModel.biometricEnabled.collectAsStateWithLifecycle()
             val isUnlocked by mainViewModel.lock.unlocked.collectAsStateWithLifecycle()
+            val databaseReady by mainViewModel.databaseReady.collectAsStateWithLifecycle()
             // With the lock switched off the vault counts as open, so switching it on while using the
             // app does not lock the person out at once.
             LaunchedEffect(biometricEnabled, isUnlocked) {
@@ -137,6 +139,9 @@ class MainActivity : FragmentActivity() {
                         showBiometricPrompt(onSuccess = { mainViewModel.lock.unlock() })
                     }
                     BiometricLockScreen(onUnlockClick = { showBiometricPrompt(onSuccess = { mainViewModel.lock.unlock() }) })
+                } else if (!databaseReady) {
+                    // Still being opened, or upgraded after an update, in the background.
+                    LoadingScreen()
                 } else {
                 val navController = rememberNavController()
                 NavHost(

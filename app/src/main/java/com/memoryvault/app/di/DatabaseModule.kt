@@ -287,6 +287,8 @@ object DatabaseModule {
         builder: (Context, String) -> MemoryVaultDatabase = { c, n -> build(c, n) },
     ): MemoryVaultDatabase {
         val startedAt = android.os.SystemClock.elapsedRealtime()
+        // First of all: an interrupted encryption leaves no file under the database's name until this puts one back.
+        DatabaseEncryption.recoverInterrupted(context, name)
         val upgradedFrom = if (onTestJvm) {
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
         } else {

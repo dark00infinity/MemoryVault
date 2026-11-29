@@ -9,7 +9,7 @@ import java.io.File
 open class SqlCipherKeyedFile(private val context: Context, private val name: String) : KeyedDatabaseFile {
 
     private val file: File get() = context.getDatabasePath(name)
-    private val backupFolder: File get() = File(file.parentFile, "pre-rekey")
+    private val backupFolder: File get() = File(file.parentFile, BACKUP_DIRECTORY)
 
     // A look at the file must never delete or rename it, which the default error handler would do for a file it cannot open.
     private val ignoreErrors = net.zetetic.database.DatabaseErrorHandler { _, _ -> }
@@ -79,8 +79,9 @@ open class SqlCipherKeyedFile(private val context: Context, private val name: St
         DatabaseSafety.discardSnapshot(context, name)
     }
 
-    private companion object {
-        const val TAG = "SqlCipherKeyedFile"
-        val SUFFIXES = listOf("", "-wal", "-shm")
+    companion object {
+        internal const val BACKUP_DIRECTORY = "pre-rekey"
+        private const val TAG = "SqlCipherKeyedFile"
+        private val SUFFIXES = listOf("", "-wal", "-shm")
     }
 }
