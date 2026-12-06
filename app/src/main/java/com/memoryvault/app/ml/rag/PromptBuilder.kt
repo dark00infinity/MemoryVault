@@ -165,7 +165,7 @@ class PromptBuilder @Inject constructor(
             val mem = memories.firstOrNull { it.id == chunk.fileId } ?: return@mapNotNull null
             Source(
                 fileId = mem.id,
-                filename = mem.filename,
+                filename = mem.title.ifBlank { mem.filename },
                 mimeType = mem.mimeType,
                 snippet = Highlighter.excerpt(chunk.text, highlightWords, SNIPPET_LENGTH),
                 score = 0f,
