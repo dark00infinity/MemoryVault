@@ -110,8 +110,14 @@ interface ChunkDao {
     @Query("SELECT COUNT(*) FROM chunks_fts WHERE chunks_fts MATCH :match")
     suspend fun countMatching(match: String): Int
 
-    /** Up to [limit] chunks whose text matches a full-text expression from [FtsQuery]. */
-    @Query("SELECT * FROM chunks WHERE rowid IN (SELECT docid FROM chunks_fts WHERE chunks_fts MATCH :match LIMIT :limit)")
+    /** Up to [limit] chunks whose text matches a full-text expression from [FtsQuery], newest items first. */
+    @Query(
+        "SELECT c.* FROM chunks c " +
+            "LEFT JOIN memories m ON c.fileId = m.id " +
+            "WHERE c.rowid IN (SELECT docid FROM chunks_fts WHERE chunks_fts MATCH :match) " +
+            "ORDER BY COALESCE(CASE WHEN m.capturedDate > 0 THEN m.capturedDate ELSE m.uploadDate END, c.rowid) DESC, c.chunkIndex ASC " +
+            "LIMIT :limit",
+    )
     suspend fun findMatching(match: String, limit: Int): List<ChunkEntity>
 
     /** How many chunks were embedded by each model ('' for none), for a debug log line when the index is built. */

@@ -774,4 +774,52 @@ class RetrievalPipelineIntegrationTest {
         val result = pipeline.retrieve("what is my utility bill amount")
         assertFalse(result.several)
     }
+
+    @Test
+    fun `last train booked picks the newest ticket even when an older ticket mentions booked`() = runTest {
+        for (i in 1..8) {
+            val capturedAt = now - (400L - i * 30L) * day
+            memory("t$i", "Screenshot_irctc_$i.jpg", captured = capturedAt)
+            val extra = if (i == 3) " You booked this ticket on IRCTC" else ""
+            chunk("tc$i", "t$i", "IRCTC e-Ticket Train 1200$i PNR 111000000$i New Delhi to Kalka$extra")
+        }
+        memory("t9", "Screenshot_irctc_latest.jpg", captured = now - 5 * day)
+        chunk("tc9", "t9", "IRCTC e-Ticket Train 12006 Kalka Shatabdi PNR 2746273926 Chandigarh to New Delhi Confirmed")
+
+        val result = pipeline.retrieve("let me know my last train booked")
+        assertTrue("expected newest train t9 in chunks: ${result.chunks.map { it.fileId }}", "t9" in result.chunks.map { it.fileId })
+        assertEquals("t9", result.chunks.first().fileId)
+        assertNull(result.listing)
+    }
+
+    @Test
+    fun `earliest train booked picks the oldest ticket`() = runTest {
+        for (i in 1..8) {
+            val capturedAt = now - (400L - i * 30L) * day
+            memory("t$i", "Screenshot_irctc_$i.jpg", captured = capturedAt)
+            chunk("tc$i", "t$i", "IRCTC e-Ticket Train 1200$i PNR 111000000$i New Delhi to Kalka")
+        }
+        val result = pipeline.retrieve("what was the earliest train I booked")
+        assertEquals("t1", result.chunks.first().fileId)
+        assertNull(result.listing)
+    }
+
+    @Test
+    fun `past date question finds a ticket mentioning that travel date even when saved days earlier`() = runTest {
+        val travelCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -120); set(Calendar.HOUR_OF_DAY, 10) }
+        val savedCal = Calendar.getInstance().apply { timeInMillis = travelCal.timeInMillis; add(Calendar.DAY_OF_YEAR, -4) }
+        val travelDateText = java.text.SimpleDateFormat("d MMMM yyyy", Locale.ENGLISH).format(travelCal.time)
+
+        memory("ticket", "Screenshot_20260730_IRCTC.jpg", captured = savedCal.timeInMillis)
+        datedChunk("tc", "ticket", "IRCTC Booking Confirmation PNR 2746273926 Train 12046 Chandigarh to New Delhi Departure $travelDateText")
+
+        for (i in 1..3) {
+            memory("chat$i", "Screenshot_chat_$i.jpg", captured = travelCal.timeInMillis)
+            chunk("cc$i", "chat$i", "WhatsApp message hello see you soon friend $i")
+        }
+
+        val result = pipeline.retrieve("What is the PNR of my train on $travelDateText")
+        assertTrue("expected ticket chunk tc in ${result.chunks.map { it.id }}", "tc" in result.chunks.map { it.id })
+        assertNull(result.listing)
+    }
 }

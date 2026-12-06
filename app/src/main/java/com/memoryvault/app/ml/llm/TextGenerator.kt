@@ -22,8 +22,14 @@ interface TextGenerator {
     /** True while a model is loaded and ready to generate. */
     val isLoaded: Boolean
 
-    /** Loads the model in [path]. Returns false (without throwing) when it cannot be loaded. */
-    suspend fun load(path: String): Boolean
+    /** True when the loaded model can accept image input. */
+    val supportsVision: Boolean get() = false
+
+    /**
+     * Loads the model in [path]. When [withVision] is false (default for text Q&A), the vision
+     * encoder is not initialized, saving startup time and memory.
+     */
+    suspend fun load(path: String, withVision: Boolean = false): Boolean
 
     /** Frees the model. */
     suspend fun unload()
@@ -34,6 +40,10 @@ interface TextGenerator {
      * Not thread safe: the caller serialises calls.
      */
     fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean = false, constraint: OutputConstraint? = null): Flow<String>
+
+    /** Streams a reply grounded on an image ([jpegBytes]) plus [prompt]. */
+    fun describeImage(system: String, jpegBytes: ByteArray, prompt: String, maxTokens: Int = 140): Flow<String> =
+        kotlinx.coroutines.flow.emptyFlow()
 
     /** Interrupts a running [generate]. Safe to call at any time. */
     fun stop()

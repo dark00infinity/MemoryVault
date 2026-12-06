@@ -95,45 +95,71 @@ class RetrievalPipeline @Inject constructor(
         val resolved = dateResolver.resolve(question, now)
         // With dates inside the items switched off (to measure the earlier behaviour) a future phrase is ignored, as it used to be.
         val mention = resolved?.takeUnless { !datesInItems && reachOf(it.range, now) == Reach.FUTURE }
-        // A date in the past says when something was saved ("what did I add last week"); one in the future ("tomorrow",
-        // "next week") says when something falls due or happens, which is written in the items' own text. The present is
-        // both: "today" can mean saved today or due today.
+        // A date in the past can refer either to when something was saved ("what did I add last week") or to a date
+        // written inside an item ("train on 3 August 2026" saved on 30 July). Past dates check both when datesInItems is on.
         val reach = mention?.let { reachOf(it.range, now) }
         val savedSemantics = mention != null && reach != Reach.FUTURE
-        val contentSemantics = datesInItems && mention != null && reach != Reach.PAST
+        val contentSemantics = datesInItems && mention != null
 
         // A word that is in none of the saved text and one typo away from a word that is gets
         // replaced by it ("passprt" becomes "passport"). The words that name the date are left alone.
         val questionWords = WordTokenizer.words(question)
+        val temporal = TemporalIntent.detect(questionWords, mention)
         val vocab = vocabulary.snapshot()
         val spell = vocab.corrector
         val fixed = questionWords.mapIndexed { index, word ->
             val isDate = mention != null && index in mention.firstWord..mention.lastWord
-            if (isDate) null else spell.correction(word.text)
+            val isOrdering = index in temporal.modifierIndices
+            if (isDate || isOrdering) null else spell.correction(word.text)
         }
         val searchQuestion = if (fixed.all { it == null }) question else applyCorrections(question, questionWords, fixed)
 
-        // The words that name the date ("yesterday", "12 oct") are not content to search for.
+        // The words that name the date ("yesterday", "12 oct") or pure ordering modifiers ("last", "latest")
+        // are not content keywords to filter out matching documents.
         val contentWords = questionWords.mapIndexedNotNull { index, word ->
-            if (mention != null && index in mention.firstWord..mention.lastWord) null else fixed[index] ?: word.text
+            val skipDate = mention != null && index in mention.firstWord..mention.lastWord
+            val skipOrdering = index in temporal.modifierIndices
+            if (skipDate || skipOrdering) null else fixed[index] ?: word.text
+        }.ifEmpty {
+            questionWords.mapIndexedNotNull { index, word ->
+                if (mention != null && index in mention.firstWord..mention.lastWord) null else fixed[index] ?: word.text
+            }
         }
 
+        val denseLimit = if (temporal.order != TemporalIntent.Order.NONE) DENSE_CANDIDATES_TEMPORAL else DENSE_CANDIDATES
         // The question as typed always gets its own semantic search: a word that is missing from the
         // saved text is often a fine word the user chose ("plane"), not a typo. The corrected
-        // question is searched as well and the two rankings are fused.
-        val dense = vectorStore.search(question, topK = DENSE_CANDIDATES)
-        val correctedDense = if (!useCorrectedDense || searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = DENSE_CANDIDATES)
+        // question and topic-only variant (without "last"/"latest") are searched as well and fused.
+        val dense = vectorStore.search(question, topK = denseLimit)
+        val correctedDense = if (!useCorrectedDense || searchQuestion == question) emptyList() else vectorStore.search(searchQuestion, topK = denseLimit)
+        val topicQuestion = TemporalIntent.stripModifiers(searchQuestion, questionWords, temporal.modifierIndices)
+        val topicDense = if (temporal.order == TemporalIntent.Order.NONE || topicQuestion.isBlank() || topicQuestion == question || topicQuestion == searchQuestion) {
+            emptyList()
+        } else {
+            vectorStore.search(topicQuestion, topK = denseLimit)
+        }
         // Identifiers the text recognition may have misread ("AI-101" saved as "Al-1O1") are searched
         // for under their saved spellings too.
         val misreads = contentWords.flatMap { vocab.confusables.variants(it) }
         val keywordResult = keywordSearch.search(contentWords + misreads)
         val keywordHits = keywordResult.chunks
+        val topicKeywords = if (mention == null && temporal.order != TemporalIntent.Order.NONE) {
+            val core = TemporalIntent.topicWords(contentWords)
+            if (core.isEmpty()) {
+                emptyList()
+            } else {
+                val coreMisreads = core.flatMap { vocab.confusables.variants(it) }
+                keywordSearch.search(core + coreMisreads, minShare = 0.0, ignoreCommonRule = true).chunks
+            }
+        } else {
+            emptyList()
+        }
 
         // No rare word in common with anything saved (only words like "my" or "where"): ask the
         // model what an answering document would say, and search for those words too. Skipped for
         // day questions and when the plain keyword search found real evidence.
         val expansion = if (useExpansion && !keywordResult.strong && mention == null) expander.expand(question) else emptyList()
-        val expandedDense = if (expansion.isEmpty()) emptyList() else vectorStore.search(expansion.joinToString(" "), topK = DENSE_CANDIDATES)
+        val expandedDense = if (expansion.isEmpty()) emptyList() else vectorStore.search(expansion.joinToString(" "), topK = denseLimit)
         val expandedKeyword = if (expansion.isEmpty()) emptyList() else keywordSearch.search(expansion).chunks
 
         val inRangeMemories = mention?.takeIf { savedSemantics }?.let {
@@ -147,22 +173,46 @@ class RetrievalPipeline @Inject constructor(
             chunkDao.getChunkIdsWithDateBetween(it.range.first, it.range.last, CONTENT_DATED_CHUNKS)
         }.orEmpty()
         val contentChunks = chunkDao.getChunksByIds(contentIds).associate { it.id to it.toDomain() }
+        // When a date question also names a specific document/event ("train on 3 August 2026")
+        // whose dated document matches the question's keywords, drop unrelated items that merely
+        // happened to be screenshotted on that day so they don't flood the context with chat noise.
+        val keywordHitIds = keywordHits.map { it.id }.toSet()
+        val datedDocumentMatched = contentChunks.isNotEmpty() &&
+            keywordHits.isNotEmpty() &&
+            contentChunks.keys.any { it in keywordHitIds }
+        val focusedInRange = if (datedDocumentMatched) {
+            inRangeChunks.filterKeys { it in keywordHitIds }
+        } else {
+            inRangeChunks
+        }
+        val focusedInRangeMemories = if (focusedInRange.size == inRangeChunks.size) {
+            inRangeMemories
+        } else {
+            val keptFiles = focusedInRange.values.map { it.fileId }.toSet()
+            inRangeMemories.filter { it.id in keptFiles }
+        }
         // Everything the date points at, whichever way it points.
-        val dateFocus = inRangeChunks + contentChunks
+        val dateFocus = focusedInRange + contentChunks
 
         val channels = linkedMapOf(
             "dense" to dense.map { it.chunkId },
             "correctedDense" to correctedDense.map { it.chunkId },
+            "topicDense" to topicDense.map { it.chunkId },
             "keyword" to keywordHits.map { it.id },
+            "topicKeyword" to topicKeywords.map { it.id },
             "expansionKeyword" to expandedKeyword.map { it.id },
             "expansionDense" to expandedDense.map { it.chunkId },
             // Lets items from the mentioned day surface even when nothing else matched them.
-            "dateSaved" to inRangeChunks.keys.toList(),
+            "dateSaved" to focusedInRange.keys.toList(),
             "dateContent" to contentIds,
         )
         val fused = RankFusion.fuse(
             rankings = channels.values.filter { it.isNotEmpty() },
-            boostedIds = dateFocus.keys,
+            boostedIds = if (dateFocus.isNotEmpty()) {
+                dateFocus.keys
+            } else {
+                keywordHits.take(FINAL_TOP_N).map { it.id }.toSet()
+            },
         )
 
         // Prompt processing dominates answer latency, so cap both the chunk count and the
@@ -176,7 +226,7 @@ class RetrievalPipeline @Inject constructor(
         } else {
             val fromThatDay = inOrder.filter { it in dateFocus }
             // Asked what falls in a coming period, items dated elsewhere would only invite a wrong answer.
-            val supportCount = if (reach == Reach.FUTURE && contentChunks.isNotEmpty()) 0 else MAX_OTHER_CHUNKS_WITH_DATE
+            val supportCount = if (contentChunks.isNotEmpty() && (reach == Reach.FUTURE || (datedDocumentMatched && focusedInRange.isEmpty()))) 0 else MAX_OTHER_CHUNKS_WITH_DATE
             val elsewhere = inOrder.filter { it !in dateFocus }.take(supportCount)
             fromThatDay + dateFocus.keys.filter { it !in fromThatDay.toSet() } + elsewhere
         }
@@ -185,14 +235,62 @@ class RetrievalPipeline @Inject constructor(
         // a list was tried for all questions and made ordinary answers worse, so it is only asked here, where the dates have
         // already picked the items.
         val several = contentChunks.size >= 2 && expander.asksForSeveral(question)
-        // More candidates than are used: chunks skipped for repeating text, for the per-item limit or for the size budget are replaced by later ones.
-        val loadCount = if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 4
+        val poolLimit = when {
+            several -> MAX_LIST_ITEMS
+            mention != null -> FINAL_TOP_N_WITH_DATE
+            temporal.order != TemporalIntent.Order.NONE -> TEMPORAL_POOL_N
+            else -> RECENCY_POOL_N
+        }
+        val loadCount = maxOf(poolLimit * 3, if (several) MAX_LIST_ITEMS * 3 else FINAL_TOP_N_WITH_DATE * 4)
         val others = chunkDao.getChunksByIds(rankedIds.take(loadCount).filter { it !in dateFocus })
             .associate { it.id to it.toDomain() }
+        val allCandidates = others + dateFocus
+        val poolForSelection = if (mention == null && temporal.order != TemporalIntent.Order.NONE) {
+            val keywordIdSet = (topicKeywords.ifEmpty { keywordHits } + expandedKeyword).map { it.id }.toSet()
+            val denseTopSet = (dense + correctedDense + topicDense + expandedDense).take(DENSE_CANDIDATES).map { it.chunkId }.toSet()
+            val topScore = fused.firstOrNull()?.second ?: 0.0
+            val scoreById = fused.toMap()
+            val filteredIds = rankedIds.filterIndexed { idx, id ->
+                id in keywordIdSet ||
+                    (topicKeywords.isEmpty() && idx < topChunks) ||
+                    (id in denseTopSet && (scoreById[id] ?: 0.0) >= topScore * TEMPORAL_MIN_SCORE_SHARE)
+            }
+            val poolChunks = ContextSelector.select(
+                rankedIds = filteredIds,
+                candidates = allCandidates,
+                maxChunks = TEMPORAL_POOL_N,
+                charBudget = Int.MAX_VALUE,
+                perFileCap = 1,
+            )
+            val poolMemories = poolChunks.map { it.fileId }.distinct()
+                .mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
+                .associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }
+            RecencyOrder.byTemporalOrder(
+                chunks = poolChunks,
+                savedAt = poolMemories,
+                oldestFirst = temporal.order == TemporalIntent.Order.EARLIEST,
+            ).map { it.id }
+        } else if (mention == null && !several) {
+            // Look slightly beyond top-5 before final selection so a newer matching bill/ticket ranked #6..#12 isn't cut off.
+            val prePool = ContextSelector.select(
+                rankedIds = rankedIds,
+                candidates = allCandidates,
+                maxChunks = RECENCY_POOL_N,
+                charBudget = Int.MAX_VALUE,
+                perFileCap = perFileLimit,
+            )
+            val preMemories = prePool.map { it.fileId }.distinct()
+                .mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
+                .associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }
+            RecencyOrder.newestFirst(prePool, preMemories, contentWords).map { it.id }
+        } else {
+            rankedIds
+        }
+
         val skips = if (fusionTrace != null) LinkedHashMap<String, String>() else null
         val selected = ContextSelector.select(
-            rankedIds = rankedIds,
-            candidates = others + dateFocus,
+            rankedIds = poolForSelection,
+            candidates = allCandidates,
             maxChunks = if (several) MAX_LIST_ITEMS else if (mention != null) FINAL_TOP_N_WITH_DATE else topChunks,
             charBudget = contextTokenBudget ?: CONTEXT_CHAR_BUDGET,
             // When a day is asked about, keep one or two chunks per item so every item shows up.
@@ -200,18 +298,24 @@ class RetrievalPipeline @Inject constructor(
             skipped = skips,
             cost = if (contextTokenBudget != null) { chunk -> TokenEstimate.of(chunk.text) } else { chunk -> chunk.text.length },
         )
-        fusionTrace?.invoke(FusionTrace(channels, inOrder, rankedIds, selected.map { it.id }, skips.orEmpty()))
+        fusionTrace?.invoke(FusionTrace(channels, inOrder, poolForSelection, selected.map { it.id }, skips.orEmpty()))
 
         val datedItems = contentChunks.values.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.filename }
         val dateNote = mention?.let {
             listOfNotNull(
-                if (!savedSemantics) null
-                else if (inRangeMemories.isNotEmpty()) promptBuilder.savedItemsNote(inRangeMemories.map { memory -> memory.filename })
-                else promptBuilder.nothingSavedNote(it.range),
-                if (!contentSemantics) null
-                else if (datedItems.isNotEmpty()) promptBuilder.datedItemsNote(datedItems)
-                else promptBuilder.nothingDatedNote(it.range),
-            ).joinToString(" ")
+                when {
+                    !savedSemantics -> null
+                    focusedInRangeMemories.isNotEmpty() -> promptBuilder.savedItemsNote(focusedInRangeMemories.map { memory -> memory.filename })
+                    reach == Reach.PAST && datedItems.isNotEmpty() -> null
+                    else -> promptBuilder.nothingSavedNote(it.range)
+                },
+                when {
+                    !contentSemantics -> null
+                    datedItems.isNotEmpty() -> promptBuilder.datedItemsNote(datedItems)
+                    reach != Reach.PAST -> promptBuilder.nothingDatedNote(it.range)
+                    else -> null
+                },
+            ).joinToString(" ").ifBlank { null }
         }
 
         // A pure date question with nothing saved then has no real sources: the nearest chunks
@@ -226,7 +330,7 @@ class RetrievalPipeline @Inject constructor(
         // can give exactly; the support chunks from other days would only be noise.
         // A question about a specific thing that matches nothing saved ("which movie did I watch
         // last week") also lands here; the list is then shown with a message saying so.
-        val listing = if (mention != null && inRangeMemories.isNotEmpty() && keywordHits.isEmpty()) {
+        val listing = if (mention != null && inRangeMemories.isNotEmpty() && keywordHits.isEmpty() && contentChunks.isEmpty()) {
             val onlyAsksForList = contentWords.isEmpty() || expander.asksOnlyForList(question)
             SavedListing(inRangeMemories.map { it.filename }, mention.range, contentNotFound = !onlyAsksForList)
         } else {
@@ -242,15 +346,25 @@ class RetrievalPipeline @Inject constructor(
 
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
-        // Of several items of the same kind (a bill saved every month) the newest is the one to answer from. A question that
-        // names a period has already picked its items by date, so their order is left alone.
-        val byRecency = if (mention != null) chunks else {
-            RecencyOrder.newestFirst(chunks, memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate })
+        // Keep exact temporal order when explicitly asked; otherwise group same-kind documents newest-first.
+        val dateByFile = memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }
+        val byRecency = when {
+            mention != null -> chunks
+            temporal.order != TemporalIntent.Order.NONE -> RecencyOrder.byTemporalOrder(
+                chunks,
+                dateByFile,
+                oldestFirst = temporal.order == TemporalIntent.Order.EARLIEST,
+            )
+            else -> RecencyOrder.newestFirst(chunks, dateByFile, contentWords)
         }
         // A chunk that comes back for an implausible share of all questions, and arrived on its own, goes behind the others.
         hubness.record(question, byRecency.map { it.id })
         val automatic = memories.filter { it.origin == com.memoryvault.app.core.domain.model.MemoryOrigin.AUTO_IMPORTED }.map { it.id }.toSet()
-        val ordered = hubness.demote(byRecency) { it.fileId in automatic }
+        val ordered = if (temporal.order != TemporalIntent.Order.NONE) {
+            byRecency
+        } else {
+            hubness.demote(byRecency) { it.fileId in automatic }
+        }
 
         // The question's own informative words (chosen from the saved text, so no list), for
         // marking them on screen.
@@ -259,7 +373,7 @@ class RetrievalPipeline @Inject constructor(
         RetrievalResult(
             chunks = ordered,
             sources = if (noEvidence) emptyList() else promptBuilder.buildSources(ordered, memories, highlightWords),
-            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote, now),
+            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote, now, temporal.order),
             evidence = promptBuilder.buildEvidence(question, ordered, memories, dateNote, now),
             listing = listing,
             highlightWords = highlightWords,
@@ -305,8 +419,12 @@ class RetrievalPipeline @Inject constructor(
 
     private companion object {
         const val DENSE_CANDIDATES = 20
+        const val DENSE_CANDIDATES_TEMPORAL = 30
         // Three chunks scored better than five on the PC (+7 of 386) but worse on the phone (-5 of 386), so five stay.
         const val FINAL_TOP_N = 5
+        const val RECENCY_POOL_N = 12
+        const val TEMPORAL_POOL_N = 25
+        const val TEMPORAL_MIN_SCORE_SHARE = 0.45
 
         const val FINAL_TOP_N_WITH_DATE = 5
         const val DATE_MEMORIES = 10

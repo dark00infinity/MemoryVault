@@ -37,6 +37,7 @@ class PromptBuilder @Inject constructor(
         Answer the question using ONLY the context below, speaking to the user as "you".
         Reply in one complete sentence that states the key detail from the context (the date, amount or name), even for yes or no questions. Never reply with just yes or no.
         When several sources give different values for the same thing (a bill saved every month), answer from the one saved most recently.
+        Abbreviated labels, codes, and parenthesized values can represent field values; do not substitute a monetary amount for a different kind of quantity or count.
         Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". A due date that is already in the past means overdue.
         If the context does not mention what is asked, reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER} and nothing else. A related item is not an answer: if the question asks about one thing and the context only has another (a different person, a different kind of document, a different detail), reply ${NoAnswerDetector.NO_ANSWER_MARKER}.
         Example: context "Piano class on Mondays with Ms Rao." Question "Who is my guitar teacher?" Reply: ${NoAnswerDetector.NO_ANSWER_MARKER}
@@ -83,10 +84,16 @@ class PromptBuilder @Inject constructor(
         memories: List<MemoryItem>,
         dateNote: String? = null,
         nowMillis: Long = System.currentTimeMillis(),
+        temporalOrder: TemporalIntent.Order = TemporalIntent.Order.NONE,
     ): String = buildString {
         append(systemPrompt)
         append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
         if (dateNote != null) append("\n$dateNote")
+        when (temporalOrder) {
+            TemporalIntent.Order.LATEST -> append("\nThe question asks for the last, latest or most recent matching item: answer from the newest matching source (check both the saved date and dates inside the text).")
+            TemporalIntent.Order.EARLIEST -> append("\nThe question asks for the earliest or oldest matching item: answer from the oldest matching source (check both the saved date and dates inside the text).")
+            TemporalIntent.Order.NONE -> Unit
+        }
         append("\n\n")
         // The model reads amounts without grouping commas when ungroupAmounts is on; the evidence (buildEvidence) keeps them.
         append(contextBlock(chunks, memories, nowMillis).let { if (ungroupAmounts) AmountGrouping.ungroup(it) else it })

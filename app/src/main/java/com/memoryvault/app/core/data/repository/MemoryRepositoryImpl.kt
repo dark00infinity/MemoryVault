@@ -89,31 +89,44 @@ class MemoryRepositoryImpl @Inject constructor(
     override suspend fun searchMemories(query: String): List<SearchResult> = withContext(Dispatchers.IO) {
         val trimmed = com.memoryvault.app.ml.rag.QueryNormalizer.normalize(query)
         if (trimmed.isEmpty()) return@withContext emptyList()
-        val keywordResults = keywordMatches(trimmed)
+        val keywordScores = keywordMatchScores(trimmed)
         val semanticResults = vectorStore.search(trimmed, topK = 20)
-        val semanticFileIds = semanticResults.map { it.fileId }.distinct()
-        val semanticMemories = semanticFileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
-        val seen = mutableSetOf<String>()
-        val results = mutableListOf<SearchResult>()
-        keywordResults.forEach { mem ->
-            if (seen.add(mem.id)) {
-                results.add(SearchResult(mem, score = 1.0f, matchedSnippet = findSnippet(mem, trimmed)))
+        val semanticByFile = LinkedHashMap<String, com.memoryvault.app.ml.vector.VectorSearchResult>()
+        for (hit in semanticResults) semanticByFile.putIfAbsent(hit.fileId, hit)
+
+        val keywordIds = keywordScores.keys.take(MAX_KEYWORD_RESULTS).toList()
+        val semanticIds = semanticByFile.keys.toList()
+        val fused = com.memoryvault.app.ml.rag.RankFusion.fuse(
+            listOf(keywordIds, semanticIds).filter { it.isNotEmpty() },
+        )
+        val candidateIds = fused.take(MAX_KEYWORD_RESULTS).map { it.first }
+        if (candidateIds.isEmpty()) return@withContext emptyList()
+        val byId = memoryDao.getMemoriesByIds(candidateIds).associateBy { it.id }
+
+        val maxRrf = fused.firstOrNull()?.second ?: 1.0
+        val temporal = com.memoryvault.app.ml.rag.TemporalIntent.detect(WordTokenizer.words(trimmed))
+        val results = fused.mapNotNull { (id, rrf) ->
+            val mem = byId[id]?.toDomain() ?: return@mapNotNull null
+            val semantic = semanticByFile[id]
+            val snippet = when {
+                id in keywordScores -> findSnippet(mem, trimmed).ifEmpty { semantic?.text.orEmpty() }
+                else -> semantic?.text.orEmpty()
             }
+            SearchResult(mem, score = (rrf / maxRrf).toFloat().coerceIn(0f, 1f), matchedSnippet = snippet)
         }
-        semanticMemories.forEach { mem ->
-            if (seen.add(mem.id)) {
-                val hit = semanticResults.firstOrNull { it.fileId == mem.id }
-                results.add(SearchResult(mem, score = hit?.score ?: 0.5f, matchedSnippet = hit?.text ?: ""))
-            }
+        when (temporal.order) {
+            com.memoryvault.app.ml.rag.TemporalIntent.Order.LATEST ->
+                results.sortedByDescending { if (it.memoryItem.capturedDate > 0) it.memoryItem.capturedDate else it.memoryItem.uploadDate }
+            com.memoryvault.app.ml.rag.TemporalIntent.Order.EARLIEST ->
+                results.sortedBy { if (it.memoryItem.capturedDate > 0) it.memoryItem.capturedDate else it.memoryItem.uploadDate }
+            com.memoryvault.app.ml.rag.TemporalIntent.Order.NONE -> results
         }
-        results
     }
 
     /**
-     * Memories containing the query as typed or its informative words, best match first. Which
-     * words are informative comes from the stored data (see [KeywordWeighting]), not a word list.
+     * Memories containing the query as typed or its informative words, ranked by total keyword weight and newest-first on ties.
      */
-    private suspend fun keywordMatches(query: String): List<MemoryItem> {
+    private suspend fun keywordMatchScores(query: String): Map<String, Double> {
         val words = WordTokenizer.words(query).map { it.text }.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUERY_WORDS)
         val total = memoryDao.countMemories()
         val matchesByWord = LinkedHashMap<String, List<String>>()
@@ -133,9 +146,9 @@ class MemoryRepositoryImpl @Inject constructor(
             val phraseBonus = keywords.maxOfOrNull { it.weight } ?: 1.0
             for (id in memoryDao.searchMemoryIds(phrase)) scores.merge(id, phraseBonus) { a, b -> a + b }
         }
-        val best = scores.entries.sortedByDescending { it.value }.take(MAX_KEYWORD_RESULTS).map { it.key }
-        val byId = memoryDao.getMemoriesByIds(best).associateBy { it.id }
-        return best.mapNotNull { byId[it]?.toDomain() }
+        return scores.entries
+            .sortedByDescending { it.value }
+            .associate { it.key to it.value }
     }
 
     override fun getMemoryCount(): Flow<Int> = memoryDao.getMemoryCount()

@@ -38,7 +38,7 @@ class LlmServiceTest {
         var stops = 0
         var prompts = ArrayList<String>()
         val constraints = ArrayList<com.memoryvault.app.ml.llm.OutputConstraint?>()
-        override suspend fun load(path: String): Boolean { isLoaded = true; return true }
+        override suspend fun load(path: String, withVision: Boolean): Boolean { isLoaded = true; return true }
         override suspend fun unload() { isLoaded = false }
         override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean, constraint: com.memoryvault.app.ml.llm.OutputConstraint?): Flow<String> = flow {
             constraints.add(constraint)
@@ -234,5 +234,58 @@ class LlmServiceTest {
         val shown = service.generateStream(AnswerRequest("unused", "what did I save", listing = listing)).toList().joinToString("")
         assertTrue(shown.contains("a.txt") && shown.contains("b.txt"))
         assertEquals(0, model.prompts.size)
+    }
+
+    @Test
+    fun `when an invented figure is rejected on a multiline screenshot without periods, the best passage is shown`() = runTest {
+        val chunk = "Uber Trip\nSubtotal Rs 18,500\nGrand Total Rs 18,500"
+        ready(FakeModel(listOf("The total fare is Rs 99,999.")))
+        val req = request(
+            prompt = "<context>\n[1] (Source: uber.jpg)\n$chunk\n\n</context>\n\nQuestion: how much is the rent",
+            chunkText = chunk,
+        ).copy(question = "how much was the total fare", focusWords = listOf("uber", "total", "fare"))
+        val shown = answer(req)
+        assertFalse("invented amount must be rejected: $shown", shown.contains("99,999"))
+        assertTrue("passage fallback should surface the real fare: $shown", shown.contains("18,500"))
+    }
+
+    @Test
+    fun `image captioner describe passes prepared JPEG bytes to a vision-capable model`() = runTest {
+        val visionCalls = ArrayList<Int>()
+        val loadedVisionFlags = ArrayList<Boolean>()
+        val visionModel = object : TextGenerator {
+            override var isLoaded = false
+            override val supportsVision = true
+            override suspend fun load(path: String, withVision: Boolean): Boolean {
+                loadedVisionFlags.add(withVision)
+                isLoaded = true
+                return true
+            }
+            override suspend fun unload() { isLoaded = false }
+            override fun generate(
+                system: String,
+                prompt: String,
+                maxTokens: Int,
+                greedy: Boolean,
+                constraint: com.memoryvault.app.ml.llm.OutputConstraint?,
+            ): Flow<String> = flow {}
+            override fun describeImage(system: String, jpegBytes: ByteArray, prompt: String, maxTokens: Int): Flow<String> = flow {
+                visionCalls.add(jpegBytes.size)
+                emit("A blue coffee mug sitting on a wooden desk.")
+            }
+            override fun stop() {}
+        }
+        service.generatorOverride = visionModel
+        assertTrue(service.loadModel("fake-vision.litertlm"))
+        assertEquals(listOf(false), loadedVisionFlags)
+        val bmp = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        val jpeg = java.io.ByteArrayOutputStream().also {
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it)
+        }.toByteArray()
+        bmp.recycle()
+
+        val caption = service.describe(jpeg)
+        assertEquals(1, visionCalls.size)
+        assertEquals("A blue coffee mug sitting on a wooden desk.", caption)
     }
 }

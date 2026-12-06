@@ -1,5 +1,6 @@
 package com.memoryvault.app.di
 
+import com.memoryvault.app.ml.rag.ImageCaptioner
 import com.memoryvault.app.ml.rag.LlmService
 import com.memoryvault.app.ml.rag.QueryExpander
 import dagger.Binds
@@ -13,4 +14,7 @@ abstract class RagModule {
 
     @Binds
     abstract fun bindQueryExpander(impl: LlmService): QueryExpander
+
+    @Binds
+    abstract fun bindImageCaptioner(impl: LlmService): ImageCaptioner
 }

@@ -46,24 +46,27 @@ class ShareReceiverActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val items = ShareIntents.parse(
-            intent,
-            ownAuthorityPrefix = packageName,
-            typeOf = { runCatching { contentResolver.getType(it) }.getOrNull() },
-            nameOf = { uri ->
-                runCatching {
-                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) c.getString(0) else null
-                    }
-                }.getOrNull()
-            },
-        )
-        if (items.isEmpty()) {
-            toast(getString(R.string.share_nothing))
-            finish()
-            return
-        }
+        val rawIntent = intent
         lifecycleScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                ShareIntents.parse(
+                    rawIntent,
+                    ownAuthorityPrefix = packageName,
+                    typeOf = { runCatching { contentResolver.getType(it) }.getOrNull() },
+                    nameOf = { uri ->
+                        runCatching {
+                            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                if (c.moveToFirst()) c.getString(0) else null
+                            }
+                        }.getOrNull()
+                    },
+                )
+            }
+            if (items.isEmpty()) {
+                toast(getString(R.string.share_nothing))
+                finish()
+                return@launch
+            }
             // Only an opened database says whether this is a recovery run.
             databaseGate.open()
             if (DatabaseSafety.runningOnRecovery) {
@@ -108,15 +111,18 @@ class ShareReceiverActivity : ComponentActivity() {
     }
 
     private suspend fun create(uri: android.net.Uri, filename: String, mimeType: String, origin: MemoryOrigin, title: String? = null) {
+        val capturedDate = withContext(Dispatchers.IO) { CaptureDates.resolve(contentResolver, uri, mimeType, filename) }
         val localPath = fileStorage.copyUriToInternal(uri, filename)
+        val size = withContext(Dispatchers.IO) { File(localPath).length() }
         val memory = MemoryItem(
             filename = filename,
             title = title?.ifBlank { null } ?: filename.substringBeforeLast("."),
             mimeType = mimeType,
-            size = File(localPath).length(),
+            size = size,
             localPath = localPath,
             status = MemoryStatus.PROCESSING,
             type = MemoryType.fromMime(mimeType),
+            capturedDate = capturedDate,
             origin = origin,
         )
         val id = memoryRepository.get().insertMemory(memory)

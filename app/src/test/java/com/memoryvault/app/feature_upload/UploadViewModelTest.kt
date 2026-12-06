@@ -1,5 +1,6 @@
 package com.memoryvault.app.feature_upload
 
+import android.content.Context
 import android.net.Uri
 import androidx.work.WorkManager
 import com.memoryvault.app.core.common.error.UserMessage
@@ -15,9 +16,10 @@ import org.junit.Test
 
 class UploadViewModelTest {
 
+    private val context = mockk<Context>(relaxed = true)
     private val storage = mockk<FileStorageRepository>(relaxed = true)
     private val repository = mockk<MemoryRepository>(relaxed = true)
-    private val viewModel = UploadViewModel(storage, repository, mockk<WorkManager>(relaxed = true))
+    private val viewModel = UploadViewModel(context, storage, repository, mockk<WorkManager>(relaxed = true))
 
     @After
     fun reset() {

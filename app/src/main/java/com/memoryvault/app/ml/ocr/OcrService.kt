@@ -45,7 +45,7 @@ class OcrService @Inject constructor(
     suspend fun recognizeText(uri: Uri): String = withContext(Dispatchers.IO) {
         val image = runCatching { InputImage.fromFilePath(context, uri) }.getOrNull()
             ?: return@withContext ""
-        recognize(image)?.text.orEmpty()
+        recognize(image)?.let(OcrLayout::format).orEmpty()
     }
 
     /** The pixel size of the image in [bytes] and the bitmap decoded at [ImageSizing.MAX_SIDE], so that a huge photo cannot cause an out-of-memory crash. */
@@ -78,15 +78,19 @@ class OcrService @Inject constructor(
     }
 
     /**
-     * Reads [image] with the Latin recognizer and, when Devanagari is switched on, with the Devanagari one too, and keeps
-     * the reading with more letters and digits (whether the Devanagari recognizer also reads Latin is not something to
-     * rely on). Null when both fail.
+     * Reads [image] with the Latin recognizer and, when Devanagari is switched on, with the Devanagari one too.
+     * The Devanagari reading is kept only when it actually contains genuine Devanagari script characters
+     * (keeping English images from being corrupted by Indic glyph noise on icons/punctuation).
      */
     private suspend fun recognize(image: InputImage): com.google.mlkit.vision.text.Text? {
         val latin = run(recognizer, image)
         if (!readsDevanagari()) return latin
-        val devanagari = run(devanagariRecognizer, image)
-        return listOfNotNull(latin, devanagari).maxByOrNull { OcrTiling.readableCharacters(it.text) }
+        val devanagari = run(devanagariRecognizer, image) ?: return latin
+        if (latin == null) return devanagari
+        val devanagariChars = devanagari.text.count { it in '\u0900'..'\u097F' }
+        return if (devanagariChars >= MIN_DEVANAGARI_CHARS &&
+            OcrTiling.readableCharacters(devanagari.text) >= OcrTiling.readableCharacters(latin.text)
+        ) devanagari else latin
     }
 
     /** One recognizer on one image; null when it fails or takes longer than 30 seconds. */
@@ -128,7 +132,7 @@ class OcrService @Inject constructor(
                 } catch (e: OutOfMemoryError) {
                     null
                 } ?: continue
-                texts.add(recognize(InputImage.fromBitmap(piece, 0))?.text.orEmpty())
+                texts.add(recognize(InputImage.fromBitmap(piece, 0))?.let(OcrLayout::format).orEmpty())
                 piece.recycle()
             }
             return OcrTiling.merge(texts)
@@ -139,7 +143,7 @@ class OcrService @Inject constructor(
 
     /** Recognises text in an already decoded image, for example a rendered PDF page. */
     suspend fun recognizeText(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
-        recognize(InputImage.fromBitmap(bitmap, 0))?.text ?: throw UserFacingException(UserMessage.OCR_FAILED)
+        recognize(InputImage.fromBitmap(bitmap, 0))?.let(OcrLayout::format) ?: throw UserFacingException(UserMessage.OCR_FAILED)
     }
 
     /**
@@ -150,11 +154,16 @@ class OcrService @Inject constructor(
         if (bytes.isEmpty()) return@withContext ""
         val decoded = decodeBounded(bytes) ?: throw UserFacingException(UserMessage.OCR_FAILED)
         val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: throw UserFacingException(UserMessage.OCR_FAILED)
+        val firstFormatted = OcrLayout.format(first)
         // Fine print: lines under about 16 pixels are read badly, and a photo that was shrunk to fit has more pixels per
         // character in the original. Read it again in tiles at full resolution and keep whichever reading has more text.
-        if (!OcrTiling.needsFullResolution(lineHeights(first), decoded.shrinkFactor)) return@withContext first.text
+        if (!OcrTiling.needsFullResolution(lineHeights(first), decoded.shrinkFactor)) return@withContext firstFormatted
         val tiled = recognizeInTiles(bytes, decoded.originalWidth, decoded.originalHeight, decoded.orientation)
-        if (tiled != null && OcrTiling.readableCharacters(tiled) > OcrTiling.readableCharacters(first.text)) tiled else first.text
+        if (tiled != null && OcrTiling.readableCharacters(tiled) > OcrTiling.readableCharacters(firstFormatted)) tiled else firstFormatted
+    }
+
+    private companion object {
+        const val MIN_DEVANAGARI_CHARS = 10
     }
 }
 

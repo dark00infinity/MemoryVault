@@ -50,4 +50,27 @@ class RecencyOrderTest {
         val passage = ExtractiveAnswerer.bestPassage(listOf("gas", "bill"), ordered)
         assert(passage!!.contains("842.15")) { passage }
     }
+
+    @Test
+    fun newerTemplatedListingWithoutAskedEntityDoesNotOvertakeAnchor() {
+        val vitara = com.memoryvault.app.core.domain.model.Chunk(
+            id = "v",
+            text = "Spinny Assured 2023 Maruti Suzuki Grand Vitara Alpha Plus 37K km Spinny Car Hub Gaur City Valid for 1 day Rs 14.86 Lakh On-road charges Starting EMI",
+            fileId = "vitara.jpg",
+            chunkIndex = 0,
+        )
+        val elevate = com.memoryvault.app.core.domain.model.Chunk(
+            id = "e",
+            text = "Spinny Assured 2024 Honda Elevate ZX CVT 38K km Spinny Car Hub Ghaziabad Valid for 1 day Rs 11.72 Lakh On-road charges Starting EMI",
+            fileId = "elevate.jpg",
+            chunkIndex = 0,
+        )
+        val dates = mapOf("vitara.jpg" to 100L, "elevate.jpg" to 200L)
+        val ordered = RecencyOrder.newestFirst(
+            listOf(vitara, elevate),
+            dates,
+            queryTerms = listOf("price", "2023", "grand", "vitara", "spinny"),
+        )
+        assertEquals(listOf("v", "e"), ordered.map { it.id })
+    }
 }

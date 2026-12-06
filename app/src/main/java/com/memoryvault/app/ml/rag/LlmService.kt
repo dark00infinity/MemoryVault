@@ -43,10 +43,13 @@ class LlmService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val modelRepository: ModelRepository,
     private val settingsDataStore: SettingsDataStore,
-) : LlmProvider, QueryExpander {
+) : LlmProvider, QueryExpander, ImageCaptioner {
 
     @Volatile
     private var isLoaded = false
+
+    @Volatile
+    private var loadedModelPath: String? = null
 
     @Volatile
     private var stopRequested = false
@@ -344,7 +347,7 @@ class LlmService @Inject constructor(
         else context.getString(R.string.answer_took_too_long, closest)
     }
 
-    /** The sentence of the retrieved text that best covers the question, or the not-found message. */
+    /** The sentence or passage of the retrieved text that best covers the question, or the not-found message. */
     private fun extractiveAnswer(request: AnswerRequest): String {
         if (!isLoaded) {
             // No model to write an answer: show the passage that holds the question's words, and say why it is not a sentence.
@@ -352,8 +355,9 @@ class LlmService @Inject constructor(
                 return context.getString(R.string.answer_closest_text, it)
             }
         }
-        val sentence = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
-        return if (sentence == null) notFoundMessage else context.getString(R.string.answer_from_saved_items, sentence)
+        val match = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
+            ?: ExtractiveAnswerer.bestPassage(request.focusWords, request.chunks)
+        return if (match == null) notFoundMessage else context.getString(R.string.answer_from_saved_items, match)
     }
 
     /** Word by word, for a typing effect. */
@@ -421,20 +425,93 @@ class LlmService @Inject constructor(
         return reply.toString()
     }
 
+    override suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
+        if (generatorOverride?.supportsVision == true) return@withContext true
+        findVisionModelPath() != null
+    }
+
+    override suspend fun describe(imageBytes: ByteArray): String? = withContext(Dispatchers.IO) {
+        if (imageBytes.isEmpty()) return@withContext null
+        val jpeg = ImageCaptioning.prepareJpeg(imageBytes) ?: return@withContext null
+        val visionPath = if (generatorOverride?.supportsVision == true) null else findVisionModelPath()
+        if (generatorOverride?.supportsVision != true && visionPath == null) return@withContext null
+
+        val reply = StringBuilder()
+        try {
+            engineMutex.withLock {
+                val generator = if (generatorOverride?.supportsVision == true) {
+                    generatorOverride!!
+                } else {
+                    val targetPath = visionPath!!
+                    if (active?.isLoaded != true || loadedModelPath != targetPath || active?.supportsVision != true) {
+                        runCatching { active?.unload() }
+                        active = null
+                        loadedModelPath = null
+                        isLoaded = false
+                        val gen = generatorFor(targetPath)
+                        if (!gen.load(targetPath, withVision = true)) return@withLock null
+                        active = gen
+                        loadedModelPath = targetPath
+                        isLoaded = true
+                    }
+                    active!!
+                }
+                if (!generator.supportsVision) return@withLock null
+                idleUnload?.cancel()
+                try {
+                    generator.describeImage(CAPTION_SYSTEM_PROMPT, jpeg, CAPTION_PROMPT, CAPTION_TOKENS)
+                        .withWatchdog(limitsFor(generator)) { generator.stop() }
+                        .collect { raw ->
+                            val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
+                            if (txt.isNotEmpty()) reply.append(txt)
+                        }
+                } finally {
+                    touch()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Image captioning failed: ${e.message}")
+            return@withContext null
+        }
+        reply.toString().trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun findVisionModelPath(): String? {
+        val dir = java.io.File(context.filesDir, "models")
+        if (!dir.exists()) return null
+        // Prefer the full multimodal Gemma 4 E2B file when present on disk.
+        val preferred = java.io.File(dir, "${com.memoryvault.app.core.data.repository.ModelCatalog.GEMMA_ID}.${TextGenerator.LITERT_EXTENSION}")
+        if (preferred.exists() && LiteRtGenerator.supportsVision(preferred.absolutePath)) return preferred.absolutePath
+        return dir.listFiles { f -> f.extension.equals(TextGenerator.LITERT_EXTENSION, ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?.firstOrNull { LiteRtGenerator.supportsVision(it.absolutePath) }
+            ?.absolutePath
+    }
+
     override suspend fun isModelLoaded(): Boolean = active?.isLoaded == true
 
     override suspend fun loadModel(path: String): Boolean = withContext(Dispatchers.IO) {
         engineMutex.withLock {
             // A warm-up and a question can race here; the second caller finds it loaded.
-            if (active?.isLoaded == true) {
+            if (active?.isLoaded == true && (loadedModelPath == null || loadedModelPath == path)) {
                 isLoaded = true
                 return@withLock true
+            }
+            if (active?.isLoaded == true && loadedModelPath != path) {
+                runCatching { active?.unload() }
+                active = null
+                loadedModelPath = null
             }
             isLoaded = false
             val generator = generatorFor(path)
             try {
                 isLoaded = generator.load(path)
-                if (isLoaded) active = generator
+                if (isLoaded) {
+                    active = generator
+                    loadedModelPath = path
+                }
                 if ((generator as? LiteRtGenerator)?.gpuFileFailed == true) onGpuFileFailed?.invoke()
                 if (isLoaded && (generator as? LiteRtGenerator)?.backendInUse == "gpu" && com.memoryvault.app.core.data.repository.ModelCatalog.isGpuOnly(path)) onGpuFileReady?.invoke()
             } catch (e: CancellationException) {
@@ -450,6 +527,7 @@ class LlmService @Inject constructor(
         engineMutex.withLock {
             runCatching { active?.unload() }
             active = null
+            loadedModelPath = null
             isLoaded = false
         }
     }
@@ -482,14 +560,15 @@ class LlmService @Inject constructor(
     }
 
     suspend fun ensureModelLoaded(): Boolean = withContext(Dispatchers.IO) {
-        if (active?.isLoaded == true) {
+        val activeModelId = settingsDataStore.activeModelId.first()
+        val model = activeModelId?.let { modelRepository.getModelById(it) }
+        val targetPath = model?.localPath.orEmpty()
+        if (active?.isLoaded == true && (targetPath.isEmpty() || loadedModelPath == targetPath)) {
             isLoaded = true
             return@withContext true
         }
-        val activeModelId = settingsDataStore.activeModelId.first() ?: return@withContext false
-        val model = modelRepository.getModelById(activeModelId) ?: return@withContext false
-        if (model.localPath.isNotEmpty()) {
-            isLoaded = loadModel(model.localPath)
+        if (targetPath.isNotEmpty()) {
+            isLoaded = loadModel(targetPath)
         }
         isLoaded
     }
@@ -544,10 +623,15 @@ class LlmService @Inject constructor(
         const val SEVERAL_INTENT_TOKENS = 3
         const val SET_VERDICT_TOKENS = 3
         const val SLOT_TOKENS = 4
+        const val CAPTION_TOKENS = 140
         const val MAX_SET_ITEMS = 12
         const val SET_ITEM_CHARS = 300
         const val SET_LINE_CHARS = 160
         const val SYSTEM_PROMPT =
             "You are MemoryVault, a private memory assistant."
+        const val CAPTION_SYSTEM_PROMPT =
+            "Describe images concisely and accurately using only what is clearly visible."
+        const val CAPTION_PROMPT =
+            "Describe this image in 2-3 plain sentences for personal search: state who or what is in it, clothing/colors, visible objects, setting/landmark, and any readable text. Do not guess names you cannot verify."
     }
 }

@@ -13,26 +13,69 @@ import com.memoryvault.app.core.domain.model.Chunk
  */
 object RecencyOrder {
 
-    /** Share of its words an item must have in common with the best match to count as the same kind of document. */
-    const val MIN_OVERLAP = 0.4
+    /** Share of its content words an item must have in common with the best match to count as the same kind of document. */
+    const val MIN_OVERLAP = 0.35
 
-    /** [chunks] in relevance order; [savedAt] is the date each file was saved or captured, by file id. */
-    fun newestFirst(chunks: List<Chunk>, savedAt: Map<String, Long>): List<Chunk> {
+    /**
+     * [chunks] in relevance order; [savedAt] is the date each file was saved or captured, by file id.
+     * When [queryTerms] is supplied, a newer overlapping item (e.g. a different car listing in the same
+     * app template) is only placed ahead of the top match if it also contains the query terms present
+     * in the top match.
+     */
+    fun newestFirst(
+        chunks: List<Chunk>,
+        savedAt: Map<String, Long>,
+        queryTerms: Collection<String> = emptyList(),
+    ): List<Chunk> {
         if (chunks.size < 2) return chunks
         val anchor = chunks.first()
         val anchorWords = wordSet(anchor)
+        val required = if (queryTerms.isEmpty()) emptySet() else {
+            queryTerms.asSequence()
+                .map { it.lowercase() }
+                .filter { it.length >= 3 && it in anchorWords }
+                .toSet()
+        }
         val slots = chunks.indices.filter { index ->
             val chunk = chunks[index]
-            chunk.fileId == anchor.fileId || overlap(anchorWords, wordSet(chunk)) >= MIN_OVERLAP
+            if (chunk.fileId == anchor.fileId) {
+                true
+            } else {
+                val words = wordSet(chunk)
+                overlap(anchorWords, words) >= MIN_OVERLAP && required.all { it in words }
+            }
         }
         if (slots.size < 2) return chunks
-        val sorted = slots.map { chunks[it] }.sortedByDescending { savedAt[it.fileId] ?: 0L }
+        val sorted = slots.map { chunks[it] }.sortedWith(
+            compareByDescending<Chunk> { savedAt[it.fileId] ?: 0L }.thenBy { it.chunkIndex },
+        )
         val result = chunks.toMutableList()
         slots.forEachIndexed { position, slot -> result[slot] = sorted[position] }
         return result
     }
 
-    private fun wordSet(chunk: Chunk): Set<String> = WordTokenizer.words(chunk.text).map { it.text }.toSet()
+    /**
+     * Reorders [chunks] purely by [savedAt] when the user explicitly asked for the latest or earliest item,
+     * preserving original chunk order within each item.
+     */
+    fun byTemporalOrder(
+        chunks: List<Chunk>,
+        savedAt: Map<String, Long>,
+        oldestFirst: Boolean,
+    ): List<Chunk> {
+        if (chunks.size < 2) return chunks
+        return if (oldestFirst) {
+            chunks.sortedWith(compareBy<Chunk> { savedAt[it.fileId] ?: Long.MAX_VALUE }.thenBy { it.chunkIndex })
+        } else {
+            chunks.sortedWith(compareByDescending<Chunk> { savedAt[it.fileId] ?: 0L }.thenBy { it.chunkIndex })
+        }
+    }
+
+    private fun wordSet(chunk: Chunk): Set<String> = WordTokenizer.words(chunk.text)
+        .asSequence()
+        .map { it.text }
+        .filter { it.length >= 3 && it.any(Char::isLetter) }
+        .toSet()
 
     private fun overlap(a: Set<String>, b: Set<String>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0

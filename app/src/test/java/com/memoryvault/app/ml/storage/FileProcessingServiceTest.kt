@@ -465,4 +465,104 @@ class FileProcessingServiceTest {
         coVerify(exactly = 0) { storage.readFile(any()) }
         assertEquals(MemoryStatus.READY, status(id).status)
     }
+
+    @Test
+    fun `a text-poor photo gets an image caption stored for search`() = runTest {
+        var captionCalls = 0
+        val captioner = object : com.memoryvault.app.ml.rag.ImageCaptioner {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun describe(imageBytes: ByteArray): String? {
+                captionCalls++
+                return "Man wearing a blue t-shirt standing outside an airport terminal."
+            }
+        }
+        val context: Context = RuntimeEnvironment.getApplication()
+        val withVision = FileProcessingService(
+            context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors,
+            ChunkDateIndexer(
+                com.memoryvault.app.core.common.date.DateResolver(
+                    com.memoryvault.app.core.common.date.IcuRelativeDates(listOf(java.util.Locale.ENGLISH)),
+                    listOf(java.util.Locale.ENGLISH),
+                ),
+                db.chunkDao(),
+            ),
+            IndexingPacer(pauseMillis = 0),
+            captioner,
+        )
+        coEvery { ocr.recognizeText(any<ByteArray>()) } returns "EXIT"
+        val id = add(MemoryType.IMAGE, ByteArray(16) { 2 })
+        withVision.processFile(id)
+
+        assertEquals(1, captionCalls)
+        val saved = status(id)
+        assertEquals(MemoryStatus.READY, saved.status)
+        assertTrue(saved.extractedText.contains("blue t-shirt"))
+        val chunks = db.chunkDao().getChunksForFile(id)
+        assertTrue("photo caption must be searchable in chunks: ${chunks.map { it.text }}", chunks.any { it.text.contains("Photo: Man wearing a blue t-shirt") })
+    }
+
+    @Test
+    fun `a screenshot with plenty of OCR text skips image captioning`() = runTest {
+        var captionCalls = 0
+        val captioner = object : com.memoryvault.app.ml.rag.ImageCaptioner {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun describe(imageBytes: ByteArray): String? {
+                captionCalls++
+                return "Should not be called"
+            }
+        }
+        val context: Context = RuntimeEnvironment.getApplication()
+        val withVision = FileProcessingService(
+            context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors,
+            ChunkDateIndexer(
+                com.memoryvault.app.core.common.date.DateResolver(
+                    com.memoryvault.app.core.common.date.IcuRelativeDates(listOf(java.util.Locale.ENGLISH)),
+                    listOf(java.util.Locale.ENGLISH),
+                ),
+                db.chunkDao(),
+            ),
+            IndexingPacer(pauseMillis = 0),
+            captioner,
+        )
+        coEvery { ocr.recognizeText(any<ByteArray>()) } returns "IRCTC e-Ticket PNR 2746273926 Train 12006 Kalka Shatabdi Express"
+        val id = add(MemoryType.IMAGE, ByteArray(16) { 3 })
+        withVision.processFile(id)
+
+        assertEquals(0, captionCalls)
+        assertEquals(MemoryStatus.READY, status(id).status)
+    }
+
+    @Test
+    fun `caption backfill marks tried images so empty captions do not loop on later runs`() = runTest {
+        var captionCalls = 0
+        val emptyCaptioner = object : com.memoryvault.app.ml.rag.ImageCaptioner {
+            override suspend fun isAvailable(): Boolean = true
+            override suspend fun describe(imageBytes: ByteArray): String? {
+                captionCalls++
+                return null
+            }
+        }
+        val context: Context = RuntimeEnvironment.getApplication()
+        val withVision = FileProcessingService(
+            context, db, repo, storage, db.chunkDao(), ocr, pdf, Chunker(), embeddings, vectors,
+            ChunkDateIndexer(
+                com.memoryvault.app.core.common.date.DateResolver(
+                    com.memoryvault.app.core.common.date.IcuRelativeDates(listOf(java.util.Locale.ENGLISH)),
+                    listOf(java.util.Locale.ENGLISH),
+                ),
+                db.chunkDao(),
+            ),
+            IndexingPacer(pauseMillis = 0),
+            emptyCaptioner,
+        )
+        coEvery { ocr.recognizeText(any<ByteArray>()) } returns ""
+        val id = add(MemoryType.IMAGE, ByteArray(16) { 4 })
+        withVision.processFile(id)
+        assertEquals(1, captionCalls)
+
+        // Subsequent backfill runs must skip this image instead of looping on an empty caption.
+        withVision.captionUncaptionedImages()
+        withVision.captionUncaptionedImages()
+        assertEquals(1, captionCalls)
+    }
 }

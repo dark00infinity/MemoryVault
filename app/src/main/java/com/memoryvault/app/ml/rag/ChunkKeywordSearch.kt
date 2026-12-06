@@ -22,7 +22,11 @@ class ChunkKeywordSearch @Inject constructor(
     /** [strong] is true when at least one rare, telling word of the question was found in the text. */
     data class Result(val chunks: List<ChunkEntity>, val keywords: List<WeightedWord>, val strong: Boolean = false)
 
-    suspend fun search(words: List<String>): Result {
+    suspend fun search(
+        words: List<String>,
+        minShare: Double = MIN_SHARE_OF_BEST,
+        ignoreCommonRule: Boolean = false,
+    ): Result {
         // A word with nothing searchable in it (only punctuation) is dropped before it costs a query.
         val candidates = words.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUESTION_WORDS)
         val total = chunkDao.getChunkCount()
@@ -30,14 +34,17 @@ class ChunkKeywordSearch @Inject constructor(
 
         val frequencies = LinkedHashMap<String, Int>()
         for (word in candidates) frequencies[word] = chunkDao.countMatching(FtsQuery.term(word)!!)
-        val keywords = KeywordWeighting.select(frequencies, total)
+        val keywords = KeywordWeighting.select(frequencies, total, ignoreCommonRule = ignoreCommonRule)
 
         val scores = LinkedHashMap<String, Double>()
         val byId = HashMap<String, ChunkEntity>()
+        val hasTellingHit = HashSet<String>()
         for (keyword in keywords) {
+            val isTelling = KeywordWeighting.isTelling(keyword, total)
             for (chunk in chunkDao.findMatching(FtsQuery.term(keyword.word)!!, ROWS_PER_WORD)) {
                 scores.merge(chunk.id, keyword.weight) { a, b -> a + b }
                 byId[chunk.id] = chunk
+                if (isTelling) hasTellingHit.add(chunk.id)
             }
         }
         // What the user called the item counts too: "which doctor" finds doctor_appointment.txt
@@ -45,10 +52,11 @@ class ChunkKeywordSearch @Inject constructor(
         addLabelMatches(candidates, scores, byId)
 
         // A chunk that only shares a weak word with the question ("my") is not a keyword match;
-        // keeping it would let it outrank the chunk that has the rare words.
+        // keeping it would let it outrank the chunk that has the rare words. Any chunk matching a
+        // telling word is kept even if another document matched an even rarer companion word.
         val best = scores.values.maxOrNull() ?: 0.0
         val ranked = scores.entries
-            .filter { it.value >= best * MIN_SHARE_OF_BEST }
+            .filter { it.value >= best * minShare || it.key in hasTellingHit }
             .sortedByDescending { it.value }
             .mapNotNull { byId[it.key] }
         return Result(ranked, keywords, strong = keywords.any { KeywordWeighting.isTelling(it, total) })

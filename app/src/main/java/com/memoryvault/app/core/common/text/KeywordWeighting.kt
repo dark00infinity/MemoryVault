@@ -43,9 +43,10 @@ object KeywordWeighting {
         documentFrequency: Map<String, Int>,
         totalDocuments: Int,
         max: Int = MAX_WORDS,
+        ignoreCommonRule: Boolean = false,
     ): List<WeightedWord> {
         if (totalDocuments <= 0 || max <= 0) return emptyList()
-        val enforceCommonRule = totalDocuments >= MIN_ITEMS_FOR_COMMON_RULE
+        val enforceCommonRule = !ignoreCommonRule && totalDocuments >= MIN_ITEMS_FOR_COMMON_RULE
         return documentFrequency.entries
             .filter { (word, df) ->
                 df > 0 &&

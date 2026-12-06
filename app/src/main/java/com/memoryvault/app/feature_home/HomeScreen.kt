@@ -103,11 +103,7 @@ fun HomeScreen(navController: NavController) {
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
     ) { uri: Uri? ->
-        uri?.let {
-            val filename = queryFilename(it, context)
-            val mimeType = context.contentResolver.getType(it) ?: "*/*"
-            uploadViewModel.uploadFile(it, filename, mimeType)
-        }
+        uri?.let { uploadViewModel.uploadFile(it) }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -778,16 +774,4 @@ private fun SearchResultCard(
             }
         }
     }
-}
-
-private fun queryFilename(uri: Uri, context: android.content.Context): String {
-    val cursor = context.contentResolver.query(uri, null, null, null, null)
-    var name = "file_${System.currentTimeMillis()}"
-    cursor?.use {
-        val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-        if (nameIndex >= 0 && it.moveToFirst()) {
-            name = it.getString(nameIndex)
-        }
-    }
-    return name
 }

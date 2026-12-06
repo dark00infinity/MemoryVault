@@ -3,6 +3,8 @@ package com.memoryvault.app.ml.llm
 import android.content.Context
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.BackendType
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -11,6 +13,8 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.Modality
+import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.memoryvault.app.BuildConfig
@@ -47,6 +51,14 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     override val isLoaded: Boolean get() = engine?.isInitialized() == true
 
+    @Volatile
+    private var visionEnabled: Boolean = false
+
+    @Volatile
+    private var visionRequested: Boolean = false
+
+    override val supportsVision: Boolean get() = isLoaded && visionEnabled
+
     /** "gpu" or "cpu" once loaded; for diagnostics. */
     @Volatile
     var backendInUse: String = ""
@@ -59,15 +71,19 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     private var attemptedGpuThisSession = false
 
-    override suspend fun load(path: String): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun load(path: String, withVision: Boolean): Boolean = withContext(Dispatchers.IO) {
         gpuFileFailed = false
         if (!deviceCanRun || !File(path).exists()) return@withContext false
-        if (isLoaded) return@withContext true
+        if (isLoaded) {
+            if (visionRequested == withVision) return@withContext true
+            unload()
+        }
+        visionRequested = withVision
         val version = BuildConfig.VERSION_CODE
         val now = System.currentTimeMillis()
         // The start marker still set means the last GPU attempt never finished: it took the process down, or the person or the
         // system stopped the app during the load, which takes about 12 seconds. Only repeated cases count as the GPU's fault.
-        if (prefs.getBoolean(KEY_GPU_CRASHED, false)) {
+        if (!withVision && prefs.getBoolean(KEY_GPU_CRASHED, false)) {
             val interrupted = prefs.getInt(KEY_GPU_INTERRUPTED, 0) + 1
             val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).putInt(KEY_GPU_INTERRUPTED, interrupted)
             if (GpuRetry.givesUpAfter(interrupted)) editor.putInt(KEY_GPU_CRASHED_VERSION, version).remove(KEY_GPU_INTERRUPTED)
@@ -82,24 +98,28 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             firstAttemptThisSession = !attemptedGpuThisSession,
         )
         if (tryGpu) {
-            attemptedGpuThisSession = true
-            prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
-            val gpu = if (simulatesGpuFailure()) null else create(path, Backend.GPU(), "gpu")
-            val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
-            if (gpu == null) {
-                editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
-            } else {
-                editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION).remove(KEY_GPU_INTERRUPTED)
+            if (!withVision) {
+                attemptedGpuThisSession = true
+                prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
             }
-            editor.commit()
+            val gpu = if (simulatesGpuFailure()) null else create(path, Backend.GPU(), "gpu", withVision)
+            if (!withVision) {
+                val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
+                if (gpu == null) {
+                    editor.putLong(KEY_GPU_FAILED_AT, now).putInt(KEY_GPU_FAILED_VERSION, version)
+                } else {
+                    editor.remove(KEY_GPU_FAILED_AT).remove(KEY_GPU_FAILED_VERSION).remove(KEY_GPU_CRASHED_VERSION).remove(KEY_GPU_INTERRUPTED)
+                }
+                editor.commit()
+            }
             if (gpu != null) return@withContext true
         }
         if (ModelCatalog.isGpuOnly(path)) {
             // This file holds nothing the CPU can run. The person chooses what happens next (AiModelManager).
-            gpuFileFailed = true
+            if (!withVision) gpuFileFailed = true
             return@withContext false
         }
-        create(path, Backend.CPU(), "cpu") != null
+        create(path, Backend.CPU(), "cpu", withVision) != null
     }
 
     /** Debug builds only: the GPU acts as if it failed to start, to test the fallback screen on a phone whose GPU works. */
@@ -121,35 +141,46 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             .commit()
     }
 
-    private fun create(path: String, backend: Backend, name: String): Engine? {
-        return try {
-            // This phone's default GPU precision produces corrupted answers; full precision was verified on both quality suites.
-            val type = activationDataType ?: if (name == "gpu" && android.os.Build.MODEL.equals("SM-F741B", ignoreCase = true) && ModelCatalog.isGpuOnly(path)) {
-                com.google.ai.edge.litertlm.ActivationDataType.FLOAT32
-            } else {
-                null
-            }
-            val config = if (type == null) {
-                EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path)
-            } else {
-                EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path, activationDataType = type)
-            }
-            // Read when the engine starts, so they are set first. The benchmark is only on in debug builds and for measuring.
-            ExperimentalFlags.enableBenchmark = benchmark
-            speculativeDecoding?.let { ExperimentalFlags.enableSpeculativeDecoding = it }
-            val started = System.currentTimeMillis()
-            Engine(config).also {
-                it.initialize()
-                engine = it
-                backendInUse = name
-                Log.i(TAG, "LiteRT-LM ready on the $name in ${System.currentTimeMillis() - started} ms")
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Log.e(TAG, "LiteRT-LM could not start on the $name", e)
+    private fun create(path: String, backend: Backend, name: String, withVision: Boolean): Engine? {
+        val visionCandidates = if (!withVision) {
+            listOf<Backend?>(null)
+        } else {
+            visionBackendsToTry(path, preferGpu = name == "gpu").ifEmpty { return null }
+        }
+        val type = activationDataType ?: if (name == "gpu" && android.os.Build.MODEL.equals("SM-F741B", ignoreCase = true) && ModelCatalog.isGpuOnly(path)) {
+            com.google.ai.edge.litertlm.ActivationDataType.FLOAT32
+        } else {
             null
         }
+        ExperimentalFlags.enableBenchmark = benchmark
+        speculativeDecoding?.let { ExperimentalFlags.enableSpeculativeDecoding = it }
+
+        for (visionBackend in visionCandidates) {
+            try {
+                val config = EngineConfig(
+                    modelPath = path,
+                    backend = backend,
+                    visionBackend = visionBackend,
+                    maxNumTokens = maxContextTokens,
+                    maxNumImages = if (visionBackend != null) 1 else null,
+                    cacheDir = context.cacheDir.path,
+                    activationDataType = type,
+                )
+                val started = System.currentTimeMillis()
+                return Engine(config).also {
+                    it.initialize()
+                    engine = it
+                    backendInUse = name
+                    visionEnabled = visionBackend != null
+                    Log.i(TAG, "LiteRT-LM ready on the $name in ${System.currentTimeMillis() - started} ms (vision=$visionEnabled)")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.e(TAG, "LiteRT-LM could not start on the $name (vision=${visionBackend != null})", e)
+            }
+        }
+        return null
     }
 
     override suspend fun unload() = withContext(Dispatchers.IO) {
@@ -158,6 +189,47 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         runCatching { engine?.close() }
         engine = null
         backendInUse = ""
+        visionEnabled = false
+        visionRequested = false
+    }
+
+    override fun describeImage(system: String, jpegBytes: ByteArray, prompt: String, maxTokens: Int): Flow<String> = callbackFlow {
+        val loaded = engine ?: throw IllegalStateException("The language model is not loaded")
+        if (!visionEnabled) {
+            close()
+            return@callbackFlow
+        }
+        val chat = loaded.createConversation(
+            ConversationConfig(
+                systemInstruction = Contents.of(system),
+                samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 0),
+                maxOutputToken = maxTokens,
+            ),
+        )
+        conversation = chat
+        val contents = Contents.of(Content.ImageBytes(jpegBytes), Content.Text(prompt))
+        chat.sendMessageAsync(
+            contents,
+            callback = object : MessageCallback {
+                override fun onMessage(message: Message) {
+                    trySend(message.toString())
+                }
+
+                override fun onDone() {
+                    if (benchmark) logBenchmark(chat)
+                    close()
+                }
+
+                override fun onError(throwable: Throwable) {
+                    close(throwable)
+                }
+            },
+        )
+        awaitClose {
+            runCatching { chat.cancelProcess() }
+            runCatching { chat.close() }
+            if (conversation === chat) conversation = null
+        }
     }
 
     override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean, constraint: OutputConstraint?): Flow<String> = callbackFlow {
@@ -255,6 +327,26 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
         /** Skips the GPU and runs on the CPU (harness -e backend cpu), to measure the CPU path before llama.cpp goes (task P9.4). */
         @Volatile var forceCpu: Boolean = false
+
+        fun supportsVision(path: String): Boolean = runCatching {
+            val file = File(path)
+            if (!file.exists() || file.length() <= 0L) return@runCatching false
+            ModelInfo.from(file.absolutePath).use { info ->
+                info.inputModalities().vision && info.supportedBackends(Modality.VISION).isNotEmpty()
+            }
+        }.getOrDefault(false)
+
+        private fun visionBackendsToTry(path: String, preferGpu: Boolean): List<Backend> = runCatching {
+            ModelInfo.from(path).use { info ->
+                if (!info.inputModalities().vision) return@use emptyList()
+                val backends = info.supportedBackends(Modality.VISION)
+                buildList {
+                    if (preferGpu && BackendType.GPU in backends) add(Backend.GPU())
+                    if (BackendType.CPU in backends) add(Backend.CPU())
+                    if (!preferGpu && BackendType.GPU in backends) add(Backend.GPU())
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun logBenchmark(chat: com.google.ai.edge.litertlm.Conversation) {

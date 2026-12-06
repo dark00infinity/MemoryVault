@@ -13,9 +13,12 @@ import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.ml.ocr.OcrService
+import com.memoryvault.app.ml.ocr.OcrTiling
 import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.Chunker
 import com.memoryvault.app.ml.rag.EmbeddingService
+import com.memoryvault.app.ml.rag.ImageCaptioner
+import com.memoryvault.app.ml.rag.NoImageCaptioner
 import com.memoryvault.app.ml.vector.VectorStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -49,6 +52,7 @@ class FileProcessingService @Inject constructor(
     private val vectorStore: VectorStore,
     private val chunkDates: ChunkDateIndexer,
     private val pacer: IndexingPacer,
+    private val imageCaptioner: ImageCaptioner = NoImageCaptioner,
 ) {
     /** One item at a time, with a short rest after every few (see [IndexingPacer]). */
     suspend fun processFile(memoryId: String) = pacer.paced { process(memoryId) }
@@ -110,10 +114,31 @@ class FileProcessingService @Inject constructor(
                 com.memoryvault.app.core.domain.model.MemoryType.OTHER -> ""
             }
 
-            // Combine extracted text with user note for better retrieval
+            // Photos with little or no readable text (selfies, landmarks, objects) get a short
+            // visual description when an on-device vision model is available so they are searchable.
+            val wantsCaption = memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE &&
+                fileBytes.isNotEmpty() &&
+                OcrTiling.readableCharacters(extractedText) < MIN_TEXT_CHARS_FOR_CAPTION
+            val captionAvailable = wantsCaption && runCatching { imageCaptioner.isAvailable() }.getOrDefault(false)
+            val imageCaption = if (captionAvailable) {
+                runCatching { imageCaptioner.describe(fileBytes) }.getOrNull()?.trim().orEmpty()
+            } else {
+                ""
+            }
+            if (captionAvailable) {
+                // Record that captioning was attempted for this version of the image so empty
+                // captions don't re-OCR, re-embed, and re-caption the same items every ReindexWorker run.
+                captionPrefs.edit().putBoolean(captionAttemptKey(memory), true).apply()
+            }
+
+            // Combine extracted text, visual description, and user note for better retrieval
             val combinedText = buildString {
                 if (extractedText.isNotBlank()) {
                     append(extractedText)
+                }
+                if (imageCaption.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append("Photo: $imageCaption")
                 }
                 if (memory.userNote.isNotBlank()) {
                     if (isNotEmpty()) append("\n\n")
@@ -134,7 +159,7 @@ class FileProcessingService @Inject constructor(
             }
 
             val ocrText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) extractedText else ""
-            val finalExtractedText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) "" else extractedText
+            val finalExtractedText = if (memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE) imageCaption else extractedText
 
             // Chunks, embeddings, and the READY status must land together — a crash
             // partway through used to leave chunks/embeddings committed with the
@@ -235,7 +260,37 @@ class FileProcessingService @Inject constructor(
     }
 
 
+    private val captionPrefs by lazy {
+        context.getSharedPreferences(CAPTION_ATTEMPT_PREFS, Context.MODE_PRIVATE)
+    }
+
+    private fun captionAttemptKey(memory: com.memoryvault.app.core.domain.model.MemoryItem): String =
+        "${memory.id}:${memory.size}"
+
+    /**
+     * Generates visual descriptions for existing text-poor images that were imported before a
+     * vision-capable model was available. Bounded per run so background indexing stays responsive.
+     */
+    suspend fun captionUncaptionedImages() = withContext(Dispatchers.IO) {
+        if (!imageCaptioner.isAvailable()) return@withContext
+        val candidates = memoryRepository.getAllMemories().first()
+            .filter {
+                it.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE &&
+                    it.status == MemoryStatus.READY &&
+                    it.extractedText.isBlank() &&
+                    OcrTiling.readableCharacters(it.ocrText) < MIN_TEXT_CHARS_FOR_CAPTION &&
+                    !captionPrefs.getBoolean(captionAttemptKey(it), false)
+            }
+            .take(MAX_CAPTION_BACKFILL_PER_RUN)
+        for (memory in candidates) {
+            processFile(memory.id)
+        }
+    }
+
     private companion object {
         const val REEMBED_BATCH = 20
+        const val MIN_TEXT_CHARS_FOR_CAPTION = 25
+        const val MAX_CAPTION_BACKFILL_PER_RUN = 10
+        const val CAPTION_ATTEMPT_PREFS = "caption_backfill"
     }
 }
