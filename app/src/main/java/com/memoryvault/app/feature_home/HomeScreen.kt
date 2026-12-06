@@ -386,7 +386,7 @@ private fun NoticeCard(title: String, text: String, action: String? = null, onAc
 @Composable
 private fun HomeGrid(
     memories: List<MemoryItem>,
-    count: Int,
+    count: Int?,
     uploading: Boolean,
     aiBanner: (@Composable () -> Unit)?,
     onPhoto: () -> Unit,
@@ -404,7 +404,7 @@ private fun HomeGrid(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(span = full) {
+        if (count != null) item(span = full) {
             BrutalSurface(modifier = Modifier.fillMaxWidth(), color = Bento.Beige) {
                 if (count > 0) {
                     Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {

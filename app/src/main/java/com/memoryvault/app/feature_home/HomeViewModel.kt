@@ -62,6 +62,7 @@ class HomeViewModel @Inject constructor(
     val recentMemories: StateFlow<List<MemoryItem>> = memoryRepository.getRecentMemories(20)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val memoryCount: StateFlow<Int> = memoryRepository.getMemoryCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    /** Null until the library has been read, so a returning person never sees the new-person welcome first. */
+    val memoryCount: StateFlow<Int?> = memoryRepository.getMemoryCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 }
