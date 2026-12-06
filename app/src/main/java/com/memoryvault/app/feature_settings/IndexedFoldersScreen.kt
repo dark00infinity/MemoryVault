@@ -13,6 +13,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
+import com.memoryvault.app.core.common.ui.BrutalButton
+import com.memoryvault.app.core.common.ui.BrutalSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +45,7 @@ fun IndexedFoldersScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text(stringResource(R.string.folders_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -57,11 +60,10 @@ fun IndexedFoldersScreen(navController: NavController) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { addFolderLauncher.launch(null) },
-                icon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
-                text = { Text(stringResource(R.string.folders_add)) },
-            )
+            BrutalButton(onClick = { addFolderLauncher.launch(null) }, modifier = Modifier.padding(16.dp)) {
+                Icon(Icons.Filled.CreateNewFolder, contentDescription = null)
+                Text(stringResource(R.string.folders_add), fontWeight = FontWeight.ExtraBold)
+            }
         },
     ) { paddingValues ->
         if (folders.isEmpty()) {
@@ -95,12 +97,12 @@ fun IndexedFoldersScreen(navController: NavController) {
 
 @Composable
 private fun FolderCard(folder: IndexedFolder, onRemove: () -> Unit) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    BrutalSurface(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Filled.Folder, contentDescription = null)
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(folder.displayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)

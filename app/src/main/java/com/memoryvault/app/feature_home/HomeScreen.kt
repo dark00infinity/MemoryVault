@@ -5,6 +5,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import com.memoryvault.app.core.common.ui.Bento
+import com.memoryvault.app.core.common.ui.BrutalButton
+import com.memoryvault.app.core.common.ui.BrutalSurface
+import com.memoryvault.app.core.common.ui.MemoryPicture
+import com.memoryvault.app.core.common.ui.Sticker
+import com.memoryvault.app.core.common.ui.accentFor
+import com.memoryvault.app.core.common.ui.MemoryTile
+import com.memoryvault.app.feature_viewer.memoryKindLabel
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
@@ -56,6 +70,7 @@ fun HomeScreen(navController: NavController) {
     val searchViewModel: SearchViewModel = hiltViewModel()
     
     val recentMemories by viewModel.recentMemories.collectAsStateWithLifecycle()
+    val memoryCount by viewModel.memoryCount.collectAsStateWithLifecycle()
     val uploadState by uploadViewModel.uiState.collectAsStateWithLifecycle()
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
@@ -70,7 +85,8 @@ fun HomeScreen(navController: NavController) {
         )
     }
     
-    var showUploadMenu by remember { mutableStateOf(false) }
+    val snackbarHost = remember { SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     // The camera writes a plaintext original into the app's private cache before it is copied into the encrypted vault.
@@ -122,123 +138,51 @@ fun HomeScreen(navController: NavController) {
         if (uploadState.error != null) discardCameraFile()
     }
 
-    // Navigate to AddNote when upload completes
+    // A saved item is announced in a bar at the bottom, with a way to add a note; nobody is sent to a form they did not ask for.
+    val savedMessage = stringResource(R.string.upload_saved)
+    val addDetails = stringResource(R.string.upload_add_details)
     LaunchedEffect(uploadState.uploadedMemoryId) {
         uploadState.uploadedMemoryId?.let { memoryId ->
-            // The encrypted vault copy now exists — the plaintext external original,
-            // if this upload came from the in-app camera, is no longer needed.
+            // The encrypted vault copy now exists; the plaintext original of an in-app photo is no longer needed.
             discardCameraFile()
             uploadViewModel.resetState()
-            navController.navigate(Route.AddNote.createRoute(memoryId))
+            // Its own scope: the bar must stay up after the state above is cleared, which restarts this effect.
+            scope.launch {
+                val result = snackbarHost.showSnackbar(savedMessage, actionLabel = addDetails, duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed) navController.navigate(Route.AddNote.createRoute(memoryId))
+            }
         }
     }
 
+    var confirmNewVault by remember { mutableStateOf(false) }
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.home_tagline), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { navController.navigate(Route.Settings.route) }) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            if (recentMemories.isNotEmpty() || searchUiState.query.isNotEmpty() || uploadState.isUploading) {
-                ExtendedFloatingActionButton(
-                    onClick = { showUploadMenu = true },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_upload)) },
-                    text = { Text(stringResource(R.string.action_add)) },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-        },
+        snackbarHost = { SnackbarHost(snackbarHost) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
         ) {
-            TextField(
-                value = searchUiState.query,
-                onValueChange = searchViewModel::onQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text(stringResource(R.string.search_placeholder)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchUiState.query.isNotEmpty()) {
-                        IconButton(onClick = { searchViewModel.onQueryChange("") }) {
-                            Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.action_clear))
-                        }
-                    }
-                },
-                shape = RoundedCornerShape(28.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            HomeHeader(onSettings = { navController.navigate(Route.Settings.route) })
+            SearchBox(
+                query = searchUiState.query,
+                onChange = searchViewModel::onQueryChange,
+                onDone = { focusManager.clearFocus() },
             )
 
-            var confirmNewVault by remember { mutableStateOf(false) }
             if (viewModel.canStartNewVault) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            stringResource(R.string.vault_lost_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Text(
-                            stringResource(R.string.vault_lost_text),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Button(onClick = { confirmNewVault = true }) { Text(stringResource(R.string.vault_lost_action)) }
-                    }
-                }
+                NoticeCard(
+                    title = stringResource(R.string.vault_lost_title),
+                    text = stringResource(R.string.vault_lost_text),
+                    action = stringResource(R.string.vault_lost_action),
+                    onAction = { confirmNewVault = true },
+                )
             } else if (viewModel.databaseProblem) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            stringResource(R.string.database_problem_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Text(
-                            stringResource(R.string.database_problem_text),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                }
+                NoticeCard(
+                    title = stringResource(R.string.database_problem_title),
+                    text = stringResource(R.string.database_problem_text),
+                )
             }
 
             if (confirmNewVault) {
@@ -254,7 +198,6 @@ fun HomeScreen(navController: NavController) {
             }
 
             if (searchUiState.query.isNotEmpty()) {
-                // Search UI
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -263,13 +206,12 @@ fun HomeScreen(navController: NavController) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilledTonalButton(
+                    BrutalButton(
                         onClick = { focusManager.clearFocus(); searchViewModel.askCurrentQuestion() },
                         enabled = !searchUiState.isAnswering,
                     ) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(if (searchUiState.isAnswering) R.string.action_answering else R.string.action_ask))
+                        Text(stringResource(if (searchUiState.isAnswering) R.string.action_answering else R.string.action_ask), fontWeight = FontWeight.ExtraBold)
                     }
                     if (searchUiState.quickAnswer.isNotBlank() || searchUiState.answerError != null || searchUiState.isAnswering) {
                         TextButton(onClick = searchViewModel::clearAnswer) {
@@ -280,8 +222,8 @@ fun HomeScreen(navController: NavController) {
 
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (searchUiState.quickAnswer.isNotBlank() || searchUiState.answerError != null || searchUiState.isAnswering) {
                         item {
@@ -294,7 +236,7 @@ fun HomeScreen(navController: NavController) {
                         }
                     }
                     if (searchUiState.isSearching) {
-                        item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                        item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.outline) }
                     } else if (searchUiState.searchFailed) {
                         item {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
@@ -312,44 +254,21 @@ fun HomeScreen(navController: NavController) {
                             )
                         }
                     } else {
+                        if (searchUiState.results.isNotEmpty() && (searchUiState.quickAnswer.isNotBlank() || searchUiState.isAnswering)) {
+                            item { Sticker(stringResource(R.string.answer_matches), modifier = Modifier.padding(top = 8.dp), color = Bento.Mint) }
+                        }
                         items(searchUiState.results) { result ->
                             SearchResultCard(
                                 result = result,
-                                onClick = {
-                                    navController.navigate(Route.Viewer.createRoute(result.memoryItem.id))
-                                },
+                                onClick = { navController.navigate(Route.Viewer.createRoute(result.memoryItem.id)) },
                             )
                         }
                     }
                 }
             } else {
-                // Home UI
-                if ((recentMemories.isNotEmpty() || uploadState.isUploading) && aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
-                    AiModelBanner(
-                        state = aiState,
-                        sizeBytes = viewModel.aiModelSizeBytes,
-                        onDownload = downloadAi,
-                        onCancel = viewModel::cancelAiDownload,
-                        onUseMobileData = viewModel::useMobileDataNow,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
-                if (uploadState.isUploading) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(stringResource(R.string.uploading), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-
-                if (recentMemories.isEmpty() && !uploadState.isUploading) {
-                    HomeWelcome(onAdd = { showUploadMenu = true }, modifier = Modifier.weight(1f)) {
-                        if (aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
+                val aiBanner: (@Composable () -> Unit)? =
+                    if (aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
+                        {
                             AiModelBanner(
                                 state = aiState,
                                 sizeBytes = viewModel.aiModelSizeBytes,
@@ -358,48 +277,21 @@ fun HomeScreen(navController: NavController) {
                                 onUseMobileData = viewModel::useMobileDataNow,
                             )
                         }
+                    } else {
+                        null
                     }
-                } else if (recentMemories.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.recent_uploads),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                    )
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(recentMemories) { memory ->
-                            MemoryCard(
-                                memory = memory,
-                                onClick = {
-                                    navController.navigate(Route.Viewer.createRoute(memory.id))
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showUploadMenu) {
-        ModalBottomSheet(onDismissRequest = { showUploadMenu = false }) {
-            Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                Text(stringResource(R.string.add_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
-                UploadOption(stringResource(R.string.add_take_photo), Icons.Filled.CameraAlt) {
-                    showUploadMenu = false
-                    takePhoto()
-                }
-                UploadOption(stringResource(R.string.add_scan_document), Icons.Filled.CameraAlt) {
-                    showUploadMenu = false
-                    scanDocument()
-                }
-                UploadOption(stringResource(R.string.add_choose_file), Icons.Filled.AttachFile) {
-                    showUploadMenu = false
-                    filePicker.launch("*/*")
-                }
+                HomeGrid(
+                    memories = recentMemories,
+                    count = memoryCount,
+                    uploading = uploadState.isUploading,
+                    aiBanner = aiBanner,
+                    onPhoto = ::takePhoto,
+                    onScan = scanDocument,
+                    onFile = { filePicker.launch("*/*") },
+                    onNote = { navController.navigate(Route.NewNote.route) },
+                    onOpen = { navController.navigate(Route.Viewer.createRoute(it.id)) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -417,34 +309,187 @@ fun HomeScreen(navController: NavController) {
 }
 
 @Composable
-private fun HomeWelcome(onAdd: () -> Unit, modifier: Modifier = Modifier, modelBanner: @Composable () -> Unit) {
-    androidx.compose.foundation.lazy.LazyColumn(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+private fun HomeHeader(onSettings: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        item {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                Column(modifier = Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.home_library_label), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        BrutalSurface(modifier = Modifier.size(52.dp), color = Bento.Yellow, shape = RoundedCornerShape(14.dp)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Bookmark, contentDescription = null, modifier = Modifier.size(26.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.home_tagline), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        BrutalSurface(modifier = Modifier.size(52.dp), shape = RoundedCornerShape(14.dp), onClick = onSettings) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings), modifier = Modifier.size(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBox(query: String, onChange: (String) -> Unit, onDone: () -> Unit) {
+    BrutalSurface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        TextField(
+            value = query,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(stringResource(R.string.search_placeholder)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onChange("") }) {
+                        Icon(Icons.Filled.Clear, contentDescription = stringResource(R.string.action_clear))
                     }
-                    Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(stringResource(R.string.welcome_description), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Button(onClick = onAdd) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.welcome_action))
+                }
+            },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                cursorColor = MaterialTheme.colorScheme.outline,
+            ),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+        )
+    }
+}
+
+/** A message about the state of the saved items, with one action if there is one. */
+@Composable
+private fun NoticeCard(title: String, text: String, action: String? = null, onAction: () -> Unit = {}) {
+    BrutalSurface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        color = Bento.Coral,
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodySmall)
+            if (action != null) BrutalButton(onClick = onAction, color = Bento.Yellow) { Text(action, fontWeight = FontWeight.ExtraBold) }
+        }
+    }
+}
+
+/** The bento grid of the home screen: a count, four ways to add, then the latest items. */
+@Composable
+private fun HomeGrid(
+    memories: List<MemoryItem>,
+    count: Int,
+    uploading: Boolean,
+    aiBanner: (@Composable () -> Unit)?,
+    onPhoto: () -> Unit,
+    onScan: () -> Unit,
+    onFile: () -> Unit,
+    onNote: () -> Unit,
+    onOpen: (MemoryItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(span = full) {
+            BrutalSurface(modifier = Modifier.fillMaxWidth(), color = Bento.Beige) {
+                if (count > 0) {
+                    Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(count.toString(), style = MaterialTheme.typography.displayLarge)
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(stringResource(R.string.home_stat_label), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.home_stat_hint), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                } else {
+                    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Sticker(stringResource(R.string.home_library_label), color = Bento.Yellow)
+                        Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
+                        Text(stringResource(R.string.welcome_description), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.welcome_search_hint), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
-        item {
-            Text(stringResource(R.string.welcome_search_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+        if (uploading) {
+            item(span = full) {
+                BrutalSurface(modifier = Modifier.fillMaxWidth(), color = Bento.Yellow) {
+                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 3.dp, color = Bento.Ink)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.uploading), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
         }
-        item { modelBanner() }
+        aiBanner?.let { banner -> item(span = full) { banner() } }
+        item { QuickTile(stringResource(R.string.quick_photo), Icons.Filled.PhotoCamera, Bento.Yellow, onPhoto) }
+        item { QuickTile(stringResource(R.string.quick_scan), Icons.Filled.DocumentScanner, Bento.Mint, onScan) }
+        item { QuickTile(stringResource(R.string.quick_file), Icons.Filled.AttachFile, Bento.Sky, onFile) }
+        item { QuickTile(stringResource(R.string.quick_note), Icons.Filled.EditNote, Bento.Coral, onNote) }
+        if (memories.isNotEmpty()) {
+            item(span = full) {
+                Row(Modifier.padding(top = 10.dp)) { Sticker(stringResource(R.string.home_recent_label), color = Bento.Mint) }
+            }
+            itemsIndexed(memories, key = { _, memory -> memory.id }, span = { index, _ -> GridItemSpan(if (index == 0) maxLineSpan else 1) }) { index, memory ->
+                RecentTile(memory, wide = index == 0, onClick = { onOpen(memory) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    BrutalSurface(modifier = Modifier.fillMaxWidth(), color = color, onClick = onClick) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black)
+        }
+    }
+}
+
+@Composable
+private fun RecentTile(memory: MemoryItem, wide: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    BrutalSurface(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+        Column {
+            MemoryPicture(memory, Modifier.fillMaxWidth().aspectRatio(if (wide) 2.2f else 1.1f), iconSize = 44.dp)
+            HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = memory.title.ifBlank { memory.filename },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = if (wide) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Sticker(memoryKindLabel(memory), color = accentFor(memory.type, memory.origin == MemoryOrigin.NOTE))
+                    if (memory.status == com.memoryvault.app.core.domain.model.MemoryStatus.PROCESSING) {
+                        Sticker(stringResource(R.string.status_reading), color = Bento.Yellow)
+                    }
+                }
+                Text(
+                    text = PlatformFormats.date(context, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -475,42 +520,25 @@ private fun AiModelBanner(
     onUseMobileData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-    ) {
+    BrutalSurface(modifier = modifier.fillMaxWidth(), color = Bento.Yellow) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null)
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    stringResource(R.string.ai_banner_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+                Text(stringResource(R.string.ai_banner_title), style = MaterialTheme.typography.titleMedium)
             }
             when (state) {
                 is AiModelState.Downloading -> {
-                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    Text(
-                        stringResource(R.string.ai_downloading, state.progress),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Bento.Ink, trackColor = androidx.compose.ui.graphics.Color.White)
+                    Text(stringResource(R.string.ai_downloading, state.progress), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel), color = Bento.Ink) }
                 }
                 is AiModelState.WaitingForNetwork -> {
-                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    Text(
-                        stringResource(R.string.ai_waiting_network, state.progress),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onUseMobileData) { Text(stringResource(R.string.action_use_mobile_data)) }
-                        androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+                    LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth(), color = Bento.Ink, trackColor = androidx.compose.ui.graphics.Color.White)
+                    Text(stringResource(R.string.ai_waiting_network, state.progress), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BrutalButton(onClick = onUseMobileData, color = androidx.compose.ui.graphics.Color.White) { Text(stringResource(R.string.action_use_mobile_data), fontWeight = FontWeight.ExtraBold) }
+                        TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel), color = Bento.Ink) }
                     }
                 }
                 else -> {
@@ -518,10 +546,9 @@ private fun AiModelBanner(
                         if (state is AiModelState.Failed) stringResource(state.error.res, state.detail.orEmpty())
                         else stringResource(R.string.ai_banner_offer, PlatformFormats.gigabytes(sizeBytes)),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
-                    Button(onClick = onDownload) {
-                        Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download))
+                    BrutalButton(onClick = onDownload, color = androidx.compose.ui.graphics.Color.White) {
+                        Text(stringResource(if (state is AiModelState.Failed) R.string.action_try_again else R.string.action_download), fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -537,27 +564,99 @@ private fun QuickAnswerCard(
     modifier: Modifier = Modifier,
 ) {
     var reporting by remember { mutableStateOf(false) }
+    var showExcerpts by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = LocalContext.current
     if (reporting) {
         ReportAnswerDialog(onDismiss = { reporting = false }, onSend = { reason, note -> reporting = false; onReport(reason, note) })
     }
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // The saved text comes first: it is what the answer is based on and what to trust.
-            if (uiState.answerSources.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    BrutalSurface(modifier = modifier, color = Bento.Sky) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The answer is what was asked for, so it comes first. The items it is based on follow at once, because a
+            // written answer can be wrong and the person must be able to check it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.answer_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            val answered = uiState.quickAnswer.isNotBlank() && uiState.answerError == null && !uiState.isRetrievingAnswer
+            when {
+                uiState.answerError != null -> {
                     Text(
-                        text = stringResource(R.string.answer_sources),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        text = stringResource(uiState.answerError.res, ""),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
                     )
+                }
+                uiState.isRetrievingAnswer -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.answer_searching), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                uiState.quickAnswer.isBlank() && uiState.isAnswering -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.answer_writing), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                else -> {
+                    Text(text = uiState.quickAnswer, style = MaterialTheme.typography.titleMedium)
+                    if (uiState.answerSources.isNotEmpty() && answered) {
+                        Text(
+                            text = stringResource(R.string.answer_disclaimer),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Bento.Ink.copy(alpha = 0.75f),
+                        )
+                    }
+                    when (uiState.answerLevel) {
+                        com.memoryvault.app.ml.rag.AnswerLevel.FOUND ->
+                            Text(stringResource(R.string.answer_level_found), style = MaterialTheme.typography.labelSmall)
+                        com.memoryvault.app.ml.rag.AnswerLevel.CHECK ->
+                            Text(stringResource(R.string.answer_level_check), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black)
+                        else -> Unit
+                    }
+                    if (answered && !uiState.isAnswering) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(uiState.quickAnswer))
+                                android.widget.Toast.makeText(context, R.string.answer_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.answer_copy))
+                            }
+                            TextButton(onClick = { reporting = true }) { Text(stringResource(R.string.report_answer)) }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.answerSources.isNotEmpty()) {
+                HorizontalDivider(color = Bento.Ink)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.answer_sources),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { showExcerpts = !showExcerpts }) {
+                            Text(stringResource(if (showExcerpts) R.string.answer_excerpts_hide else R.string.answer_excerpts_show))
+                        }
+                    }
                     uiState.answerSources.forEach { source ->
                         SourceRow(
                             source = source,
                             highlightWords = uiState.highlightWords,
+                            showExcerpt = showExcerpts,
                             onClick = { navController.navigate(Route.Viewer.createRoute(source.fileId)) },
                         )
                     }
@@ -572,72 +671,12 @@ private fun QuickAnswerCard(
                     }
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        stringResource(if (uiState.answerSources.isNotEmpty()) R.string.answer_summary_title else R.string.answer_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                when {
-                    uiState.answerError != null -> {
-                        Text(
-                            text = stringResource(uiState.answerError.res, ""),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    uiState.isRetrievingAnswer -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.answer_searching), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    uiState.quickAnswer.isBlank() && uiState.isAnswering -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.answer_writing), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    else -> {
-                        Text(text = uiState.quickAnswer, style = MaterialTheme.typography.bodyMedium)
-                        if (uiState.answerSources.isNotEmpty() && uiState.quickAnswer.isNotBlank()) {
-                            Text(
-                                text = stringResource(R.string.answer_disclaimer),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        when (uiState.answerLevel) {
-                            com.memoryvault.app.ml.rag.AnswerLevel.FOUND ->
-                                Text(stringResource(R.string.answer_level_found), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            com.memoryvault.app.ml.rag.AnswerLevel.CHECK ->
-                                Text(stringResource(R.string.answer_level_check), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                            else -> Unit
-                        }
-                        if (uiState.quickAnswer.isNotBlank() && !uiState.isAnswering) {
-                            TextButton(onClick = { reporting = true }) { Text(stringResource(R.string.report_answer)) }
-                        }
-                    }
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun SourceRow(source: Source, highlightWords: List<String>, onClick: () -> Unit) {
+private fun SourceRow(source: Source, highlightWords: List<String>, showExcerpt: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -671,7 +710,7 @@ private fun SourceRow(source: Source, highlightWords: List<String>, onClick: () 
                 )
             }
         }
-        if (source.snippet.isNotBlank()) {
+        if (showExcerpt && source.snippet.isNotBlank()) {
             Text(
                 text = highlighted(source.snippet, highlightWords),
                 style = MaterialTheme.typography.bodySmall,
@@ -706,21 +745,14 @@ private fun SearchResultCard(
     onClick: () -> Unit,
 ) {
     val memory = result.memoryItem
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-    ) {
+    BrutalSurface(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                Icon(imageVector = memoryTypeIcon(memory.type), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            MemoryTile(memory, size = 60.dp)
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = memory.title.ifBlank { memory.filename },
                     style = MaterialTheme.typography.titleMedium,
@@ -737,68 +769,10 @@ private fun SearchResultCard(
                     )
                 }
                 Text(
-                    text = stringResource(
-                        R.string.saved_on,
-                        PlatformFormats.date(LocalContext.current, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = memoryKindLabel(memory) + "  ·  " + PlatformFormats.date(LocalContext.current, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun UploadOption(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        leadingContent = { Icon(icon, contentDescription = null) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
-}
-
-@Composable
-fun MemoryCard(memory: MemoryItem, onClick: () -> Unit) {
-    val context = LocalContext.current
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                Icon(imageVector = memoryTypeIcon(memory.type), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = memory.title.ifBlank { memory.filename },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (memory.userNote.isNotBlank()) {
-                    Text(
-                        text = memory.userNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = PlatformFormats.date(context, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (memory.status == com.memoryvault.app.core.domain.model.MemoryStatus.PROCESSING) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
         }
     }

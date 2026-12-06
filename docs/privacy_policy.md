@@ -1,12 +1,12 @@
-# MemoryVault privacy policy
+# NavMemo privacy policy
 
 Last updated: DATE OF PUBLICATION
 
-MemoryVault keeps your saved items and answers questions about them on your phone. This policy says what the app does with your data. It is written by the developer, CONTACT NAME; for any question write to CONTACT EMAIL.
+NavMemo keeps your saved items and answers questions about them on your phone. This policy says what the app does with your data. It is written by the developer, CONTACT NAME; for any question write to CONTACT EMAIL.
 
 ## What stays on your phone
 
-Everything you save in MemoryVault stays on your phone: photos, PDFs, text, notes, the text read from them, the search index, your questions and the answers. The app's database is encrypted, and saved files are encrypted on the phone. Answers are written by an AI model that runs on the phone. MemoryVault has no account, no server of its own and no advertising. We never receive your items or your questions.
+Everything you save in NavMemo stays on your phone: photos, PDFs, text, notes, the text read from them, the search index, your questions and the answers. The app's database is encrypted, and saved files are encrypted on the phone. Answers are written by an AI model that runs on the phone. NavMemo has no account, no server of its own and no advertising. We never receive your items or your questions.
 
 ## When the app uses the internet
 
@@ -30,7 +30,7 @@ Export vault makes a file protected by a passphrase you choose. Only you hold th
 
 ## Children
 
-MemoryVault is not directed at children under 13.
+NavMemo is not directed at children under 13.
 
 ## Changes
 

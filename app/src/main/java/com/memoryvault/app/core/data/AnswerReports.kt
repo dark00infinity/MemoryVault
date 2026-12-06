@@ -51,7 +51,7 @@ class AnswerReports @Inject constructor(private val dao: AnswerReportDao) {
             if (reports.isEmpty()) return null
             val format = SimpleDateFormat("d MMM yyyy HH:mm", Locale.ENGLISH)
             return buildString {
-                append("MemoryVault answer reports (app version ${reports.first().appVersion}, ${reports.size} reports)\n")
+                append("NavMemo answer reports (app version ${reports.first().appVersion}, ${reports.size} reports)\n")
                 append("Nothing here was sent by the app: you are reading a draft.\n")
                 reports.forEachIndexed { index, r ->
                     append("\n#${index + 1}  ${format.format(Date(r.createdAt))}  reason: ${r.reason}\n")

@@ -17,6 +17,8 @@ import javax.inject.Inject
 class MainViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val databaseGate: DatabaseGate,
+    /** The small pictures of saved photos; needs no database. */
+    val thumbnails: com.memoryvault.app.core.data.repository.ThumbnailStore,
 ) : ViewModel() {
 
     /** True once the database is open. No screen that reads saved items is built before. */

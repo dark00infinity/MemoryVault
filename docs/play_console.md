@@ -1,4 +1,4 @@
-# Play Console answers for MemoryVault
+# Play Console answers for NavMemo
 
 Ready to paste. Check each against the build you upload. Google's ML Kit text recognition sends usage data to Google ([its disclosure](https://developers.google.com/ml-kit/android-data-disclosure)), so "No data collected" would be false for this build. The answers below say so. If that telemetry is removed from the build, this section and the privacy policy change.
 
@@ -33,19 +33,19 @@ Everything else is No: location, personal info, financial info, health and fitne
 - Task: Network transfer, downloading the on-device AI model.
 - Justification (paste):
 
-  MemoryVault answers questions on the phone with an on-device AI model. The person starts a one-time download of the model file (about 2 GB, or 2.6 GB on phones that need the larger version) by tapping Download. A file of this size takes several minutes or more, and the person expects it to finish when they leave the app. The transfer runs as a foreground service with a progress notification, and they can cancel it in the app. It stops as soon as the download ends. The app never starts this service by itself except to resume a download the person started.
+  NavMemo answers questions on the phone with an on-device AI model. The person starts a one-time download of the model file (about 2 GB, or 2.6 GB on phones that need the larger version) by tapping Download. A file of this size takes several minutes or more, and the person expects it to finish when they leave the app. The transfer runs as a foreground service with a progress notification, and they can cancel it in the app. It stops as soon as the download ends. The app never starts this service by itself except to resume a download the person started.
 
 - Why not something else: a transfer of this size outlasts the limits of normal background work.
 
 **Demo video script, about 30 seconds. Use a fresh install on Wi-Fi.**
 
-1. Open MemoryVault. Show the home card: "Search works now. Want written answers too?"
+1. Open NavMemo. Show the home card: "Search works now. Want written answers too?"
 2. Tap **Download**. Allow notifications when asked.
 3. Show the progress bar moving on the card.
 4. Pull down the notification shade. Show "Downloading the on-device AI" with its progress.
 5. Press Home to leave the app.
 6. Open another app for a few seconds, then pull down the shade: the percentage has gone up.
-7. Return to MemoryVault, tap **Cancel** to show the person is in control, or let it finish.
+7. Return to NavMemo, tap **Cancel** to show the person is in control, or let it finish.
 
 Upload the video unlisted and paste the link.
 
