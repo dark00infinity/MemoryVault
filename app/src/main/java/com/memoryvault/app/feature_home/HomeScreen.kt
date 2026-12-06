@@ -47,6 +47,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.memoryvault.app.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import com.memoryvault.app.core.common.navigation.Route
 import com.memoryvault.app.core.common.text.Highlighter
 import com.memoryvault.app.core.common.ui.EmptyState
@@ -316,7 +318,7 @@ private fun HomeHeader(onSettings: () -> Unit) {
     ) {
         BrutalSurface(modifier = Modifier.size(52.dp), color = Bento.Yellow, shape = RoundedCornerShape(14.dp)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Bookmark, contentDescription = null, modifier = Modifier.size(26.dp))
+                Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(52.dp))
             }
         }
         Spacer(Modifier.width(12.dp))
