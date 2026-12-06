@@ -155,7 +155,8 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                             )
                         }
-                    } else {
+                    } else if (memory.type != com.memoryvault.app.core.domain.model.MemoryType.TEXT || text.isBlank()) {
+                        // A note or text file is shown in full below, so it needs no picture of its own.
                         MemoryTile(memory, size = 72.dp)
                     }
 

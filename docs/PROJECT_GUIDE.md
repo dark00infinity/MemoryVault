@@ -1,4 +1,4 @@
-# MemoryVault: project guide
+# NavMemo: project guide
 
 A complete walkthrough of the project for explaining it in an interview or a review: what it is, how data flows through it, why each design choice was made, what it cost, what was measured, and what did not work. The README is the short version; this is the long one.
 
@@ -28,7 +28,7 @@ Contents
 
 ## 1. The project in 30 seconds and in 2 minutes
 
-**30 seconds.** MemoryVault is an Android app that remembers things for you. You save photos, screenshots, PDFs and notes; later you ask in plain language ("when is my insurance premium due", "what is due next week", "who is my landlord") and get an answer with the source shown. All of it runs on the phone: text is read from images on-device, search uses an on-device embedding model, and answers are written by an on-device language model. Nothing is sent anywhere after a one-time model download, and the data is encrypted at rest.
+**30 seconds.** NavMemo is an Android app that remembers things for you. You save photos, screenshots, PDFs and notes; later you ask in plain language ("when is my insurance premium due", "what is due next week", "who is my landlord") and get an answer with the source shown. All of it runs on the phone: text is read from images on-device, search uses an on-device embedding model, and answers are written by an on-device language model. Nothing is sent anywhere after a one-time model download, and the data is encrypted at rest.
 
 **2 minutes.** It is a retrieval-augmented generation (RAG) system, built to fit a phone instead of a server. Saving an item encrypts the file, reads its text (ML Kit OCR for images and PDFs), splits it into chunks, embeds each chunk, and stores the text and vectors in an encrypted SQLCipher database. A question goes through a hybrid retrieval stage (semantic vectors plus IDF-weighted keywords, typo correction, date understanding, rank fusion), the best chunks go into a prompt for Gemma 4 E2B running on the GPU through LiteRT-LM, and the reply is checked before it is shown: a "not in your items" reply becomes a clear message, and any number or reference in the answer must exist in the retrieved text or the app shows the source sentence instead.
 

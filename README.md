@@ -1,22 +1,23 @@
-# MemoryVault
+# NavMemo
 
 An Android app that remembers things for you. Save photos, screenshots, files and short notes, then find them later by asking in plain language: *"was there an electricity bill last week?"* or *"who is my friend Aman?"*
 
 Everything is stored encrypted on your phone: your files with AES-256-GCM, and the searchable text, notes and search vectors in a SQLCipher (AES-256) database. The keys are random, made on your phone and kept in the Android Keystore; they are not tied to your fingerprint, and nothing is backed up to the cloud. There is no account, no cloud sync and no analytics.
 
 <p align="center">
-  <img src="docs/screenshots/search.png" width="23%" alt="Search results for 'hotel'" />
-  <img src="docs/screenshots/answer-bill.png" width="23%" alt="Answer to 'electricity bill due date'" />
-  <img src="docs/screenshots/answer-friend.png" width="23%" alt="Answer to 'who is Aman'" />
-  <img src="docs/screenshots/answer-not-found.png" width="23%" alt="Answer when nothing matches" />
+  <img src="docs/screenshots/01-home.png" width="23%" alt="Home: search box and tiles to add a photo, scan, file or note" />
+  <img src="docs/screenshots/03-answer.png" width="23%" alt="Answer to a question, with the source it came from" />
+  <img src="docs/screenshots/04-viewer.png" width="23%" alt="A saved receipt with Edit, Share and Delete" />
+  <img src="docs/screenshots/07-home-dark.png" width="23%" alt="Home in the dark theme" />
 </p>
 
-*Real queries on an emulator, answered on-device by Gemma 4 E2B: search as you type, then Ask for an answer with sources. When nothing matches, it says so and lists no sources.*
+*Real screens from a Galaxy S24, answered on-device by Gemma 4 E2B: search as you type, then Ask for an answer with its source.*
 
 ## Features
 
 - **Ask or search.** One box does both: keyword search, and natural-language questions answered from your own saved items with sources.
 - **Reads your photos and PDFs.** Text in photos, screenshots and PDF pages is extracted on-device (ML Kit OCR) so bills, receipts and notes become searchable.
+- **Write a note.** Type a note straight into the app; it is saved, encrypted and searchable like everything else.
 - **Add context.** After saving a photo you can attach a short note (for example, "he is my friend") that becomes part of what the search can find.
 - **Understands dates.** Ask about "yesterday", "45 days ago", "last friday", "last week" or a specific day such as "12 oct", and the answer comes from what you saved then. Words like "uploaded" or "saved" make the date mean when you saved it (and the answer lists everything saved then); otherwise the date is just part of the question, as in "is my bill due today?". If nothing was saved on that day, it says so. The model is told today's date and when each item was saved, and dates inside documents are labelled like "(tomorrow)" or "(3 days ago)", so questions such as "is my bill overdue?" or "how many days until check-in?" are answered correctly.
 - **Watched folders (optional).** Pick folders such as Screenshots or Downloads and new files are added automatically. Access uses Android's folder picker, so the app never asks for broad storage permission.
