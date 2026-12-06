@@ -8,11 +8,12 @@ import com.memoryvault.app.core.data.prefs.SettingsDataStore
 import com.memoryvault.app.core.domain.model.SavedListing
 import com.memoryvault.app.core.domain.repository.ModelRepository
 import com.memoryvault.app.ml.llm.LiteRtGenerator
-import com.memoryvault.app.ml.llm.LlamaCppGenerator
+import com.memoryvault.app.ml.llm.OutputConstraint
 import com.memoryvault.app.ml.llm.TextGenerator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
@@ -24,7 +25,7 @@ import javax.inject.Singleton
 
 /**
  * LLM inference abstraction. Supports streaming token generation.
- * When the model is loaded it runs on the on-device LiteRT-LM (or, for a GGUF model, llama.cpp) runtime; otherwise it answers with
+ * When the model is loaded it runs on the on-device LiteRT-LM runtime (GPU, or CPU when the GPU cannot be used); otherwise it answers with
  * the best matching sentence from the retrieved text, so the app works before the download.
  */
 interface LlmProvider {
@@ -50,6 +51,13 @@ class LlmService @Inject constructor(
     @Volatile
     private var stopRequested = false
 
+    /**
+     * For finding where text is lost on its way to the screen: called with a stage ("raw", "filtered", "model", "detector",
+     * "answer", "verifier", "typed") and the text at that stage. Null in the app; the quality harness sets it with -e trace on.
+     */
+    @Volatile
+    var streamTrace: ((String, String) -> Unit)? = null
+
     // Serialises native calls: the Search quick-answer and the chat flow share one engine.
     // stopGeneration() deliberately does NOT take this lock so it can interrupt a running call.
     private val engineMutex = Mutex()
@@ -73,7 +81,7 @@ class LlmService @Inject constructor(
             "\"which restaurant did I visit last month\" is OTHER\n" +
             "\"how much was the receipt I saved on Friday\" is OTHER\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, LIST_INTENT_TOKENS) ?: return true
+        val reply = complete(prompt, LIST_INTENT_TOKENS, greedy = greedyJudgements, constraint = constraint("(LIST|OTHER)")) ?: return true
         return !reply.trim().startsWith("OTHER", ignoreCase = true)
     }
 
@@ -96,7 +104,7 @@ class LlmService @Inject constructor(
             "\"who is my landlord\" is ONE\n" +
             "\"what appointments do I have\" is MANY\n" +
             "Question: \"${question.trim()}\" is"
-        val reply = complete(prompt, SEVERAL_INTENT_TOKENS) ?: return false
+        val reply = complete(prompt, SEVERAL_INTENT_TOKENS, greedy = greedyJudgements, constraint = constraint("(ONE|MANY)")) ?: return false
         return reply.trim().startsWith("MANY", ignoreCase = true)
     }
 
@@ -113,7 +121,7 @@ class LlmService @Inject constructor(
             "Question: \"what do I have tomorrow\" Item: \"Dentist appointment tomorrow at 9 AM.\" Answer: YES\n" +
             "Question: \"list my insurance policies\" Item: \"Gym membership expires in March.\" Answer: NO\n" +
             "Question: \"${question.trim()}\" Item: \"${itemText.trim().replace('\n', ' ').take(SET_ITEM_CHARS)}\" Answer:"
-        val reply = complete(prompt, SET_VERDICT_TOKENS) ?: return true
+        val reply = complete(prompt, SET_VERDICT_TOKENS, greedy = greedyJudgements, constraint = constraint("(YES|NO)")) ?: return true
         return !reply.trim().startsWith("NO", ignoreCase = true)
     }
 
@@ -133,15 +141,119 @@ class LlmService @Inject constructor(
         return context.getString(R.string.answer_set_header, matching.size) + "\n" + lines
     }
 
-    // The runtime follows the model file: ".litertlm" runs on LiteRT-LM (GPU or CPU), ".gguf" on llama.cpp.
+    /**
+     * Whether the one-word judgements (list or not, one or many, is this item one of them) are answered under a format
+     * the runtime enforces, so that the reply can only be one of the allowed words. Off in the app until a quality run
+     * shows it is no worse; on only to measure it (harness argument `-e constrain on`).
+     */
+    @Volatile
+    var constrainedJudgements: Boolean = false
+
+    /** Whether the one-word judgements take the most likely token (patch 05 / M6). Off only to measure what it changed (`-e greedy off`). */
+    @Volatile
+    var greedyJudgements: Boolean = true
+
+    /** Whether an answer's values are checked against the saved text only (patch 01 / H1), not the whole prompt. Off only to measure (`-e evidence prompt`). */
+    @Volatile
+    var verifyEvidenceOnly: Boolean = true
+
+    /**
+     * Whether a number the model garbled while copying is repaired to the value of the saved text it was meant to be
+     * (ValueSnapper) before the answer is checked. Off until it has been measured (harness: -e snap on).
+     */
+    @Volatile
+    var snapValues: Boolean = false
+
+    /** Groups the amounts of an answer again in the phone's way (see PromptBuilder.ungroupAmounts). Off in the app; -e ungroup on. */
+    @Volatile
+    var regroupAmounts: Boolean = false
+
+    /**
+     * Whether an answer is labelled "found" or "possibly, please check" (see [SlotCheck]). Off until a quality run shows that
+     * it catches wrong answers without turning right ones into "check"; on only to measure it (`-e levels on`).
+     */
+    @Volatile
+    var answerLevels: Boolean = false
+
+    /**
+     * The kind of value [question] asks for, from one short greedy call. [Slot.OTHER] when no model is loaded or the call
+     * fails, which the check treats as "not checked".
+     */
+    suspend fun askedSlot(question: String): Slot {
+        if (!isLoaded) return Slot.OTHER
+        val prompt = "Decide what kind of value a question asks for.\n" +
+            "AMOUNT: a price, a payment or another sum of money.\n" +
+            "DATE: a day, a date or a deadline.\n" +
+            "NUMBER: a quantity or a count that is not money.\n" +
+            "ID: a reference, account, policy, phone or serial number.\n" +
+            "PERSON: a name of a person.\n" +
+            "PLACE: a name of a place or an address.\n" +
+            "OTHER: anything else.\n" +
+            "Examples:\n" +
+            "\"how much is the rent\" is AMOUNT\n" +
+            "\"when is my passport valid till\" is DATE\n" +
+            "\"what is my policy number\" is ID\n" +
+            "\"who is my landlord\" is PERSON\n" +
+            "\"where is the party\" is PLACE\n" +
+            "\"how many kids are invited\" is NUMBER\n" +
+            "\"what is the wifi network called\" is OTHER\n" +
+            "Question: \"${question.trim()}\" is"
+        return SlotCheck.parse(complete(prompt, SLOT_TOKENS, greedy = greedyJudgements, constraint = constraint("(AMOUNT|DATE|NUMBER|ID|PERSON|PLACE|OTHER)")))
+    }
+
+    private fun constraint(pattern: String): OutputConstraint? =
+        if (constrainedJudgements) OutputConstraint.Regex(pattern) else null
+
+    // The model runs on LiteRT-LM (GPU, or CPU when the GPU cannot be used).
     private val liteRt: LiteRtGenerator by lazy { LiteRtGenerator(context) }
-    private val llama: LlamaCppGenerator by lazy { LlamaCppGenerator(context) }
 
     @Volatile
     private var active: TextGenerator? = null
 
+    /** The phone's memory class; replaced in tests. */
+    @androidx.annotation.VisibleForTesting
+    internal var ramTier: () -> com.memoryvault.app.ml.model.DeviceSupport.Tier = { com.memoryvault.app.ml.model.DeviceSupport.tier(context) }
+
+    /** True when the model is worth loading while the person is still typing: only on phones with plenty of memory. */
+    fun keepsModelWarm(): Boolean = ramTier() == com.memoryvault.app.ml.model.DeviceSupport.Tier.WARM
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    private var idleUnload: kotlinx.coroutines.Job? = null
+
+    /** How long the model stays loaded after its last use on a phone that does not keep it warm. */
+    @androidx.annotation.VisibleForTesting
+    internal var idleUnloadMillis: Long = IDLE_UNLOAD_MILLIS
+
+    /** Restarts the idle timer. On phones that keep the model warm nothing is scheduled. */
+    private fun touch() {
+        idleUnload?.cancel()
+        if (ramTier() == com.memoryvault.app.ml.model.DeviceSupport.Tier.WARM) return
+        idleUnload = scope.launch {
+            kotlinx.coroutines.delay(idleUnloadMillis)
+            unloadModel()
+        }
+    }
+
+    /**
+     * The system is running short of memory: free the model (it loads again at the next question). Waits for an answer that
+     * is being written, because freeing the model under it would end the answer.
+     */
+    suspend fun onMemoryPressure() {
+        if (active != null) unloadModel()
+    }
+
+    /** Replaces the real runtimes, for tests with a fake model. */
+    @androidx.annotation.VisibleForTesting
+    internal var generatorOverride: TextGenerator? = null
+
+    /** How long to wait for a model before giving up on it (see [GenerationWatchdog]); tests make it short. */
+    @androidx.annotation.VisibleForTesting
+    internal var limitsFor: (TextGenerator) -> WatchdogLimits = { generator ->
+        WatchdogLimits.forRuntime(gpu = (generator as? LiteRtGenerator)?.backendInUse == "gpu")
+    }
+
     private fun generatorFor(path: String): TextGenerator =
-        if (path.endsWith("." + TextGenerator.LLAMA_EXTENSION)) llama else liteRt
+        generatorOverride ?: liteRt
 
     override val notFoundMessage: String
         get() = context.getString(R.string.answer_not_found)
@@ -170,23 +282,50 @@ class LlmService @Inject constructor(
             // is the model reading the context, so the difference to streaming is small.
             val detector = NoAnswerDetector()
             val answer = StringBuilder()
-            engineMutex.withLock {
-                generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
-                    if (stopRequested) return@collect
-                    answer.append(detector.accept(token))
+            try {
+                engineMutex.withLock {
+                    generateWithModel(request.prompt, ANSWER_TOKENS).collect { token ->
+                        if (stopRequested) return@collect
+                        streamTrace?.invoke("model", token)
+                        val released = detector.accept(token)
+                        streamTrace?.invoke("detector", released)
+                        answer.append(released)
+                    }
                 }
+            } catch (e: GenerationStalledException) {
+                // The model was stopped; show what the saved text says instead of making the person wait for ever.
+                Log.w(TAG, "The model stalled: ${e.message}")
+                typed(tookTooLong(request), sanitizer)
+                return@flow
             }
             answer.append(detector.finish())
+            streamTrace?.invoke("answer", answer.toString())
             when {
                 detector.matched -> emit(notFoundMessage)
                 stopRequested -> if (answer.isNotEmpty()) emit(sanitizer.clean(answer.toString()))
                 else -> {
-                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), request.prompt)
+                    // Checked against the saved text only: the instructions' worked examples and today's date are not evidence.
+                    val evidence = if (verifyEvidenceOnly) request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) } else request.prompt
+                    var shownText = answer.toString()
+                    var unsupported = AnswerVerifier.unsupportedValues(shownText, evidence)
+                    if (unsupported.isNotEmpty() && snapValues) {
+                        // A number the model garbled while copying (see ValueSnapper): used only if the repaired answer passes the same check.
+                        val repaired = ValueSnapper.snap(shownText, evidence)
+                        if (repaired.replacements.isNotEmpty() && AnswerVerifier.unsupportedValues(repaired.text, evidence).isEmpty()) {
+                            streamTrace?.invoke("snapped", repaired.replacements.joinToString { "${it.first} -> ${it.second}" })
+                            shownText = repaired.text
+                            unsupported = emptyList()
+                        }
+                    }
+                    streamTrace?.invoke("verifier", if (unsupported.isEmpty()) "accepted" else "rejected, values not in the evidence: $unsupported")
                     if (unsupported.isEmpty()) {
-                        typed(answer.toString(), sanitizer)
+                        // The model read the amounts without grouping (PromptBuilder.ungroupAmounts): group them again for the person.
+                        if (regroupAmounts) shownText = AmountGrouping.regroup(shownText, evidence, context.resources.configuration.locales[0])
+                        typed(shownText, sanitizer)
                     } else {
                         // A value the saved text does not contain: do not show the answer, show what the text says.
-                        Log.w(TAG, "Answer rejected, values not in the context: $unsupported")
+                        // The count only: the values are amounts and reference numbers from the person's items.
+                        Log.w(TAG, "Answer rejected: ${unsupported.size} value(s) not in the saved text")
                         typed(extractiveAnswer(request), sanitizer)
                     }
                 }
@@ -196,8 +335,23 @@ class LlmService @Inject constructor(
         }
     }
 
+    /** What to show when the model had to be stopped: the closest text, if there is any, with the reason it is not a written answer. */
+    private fun tookTooLong(request: AnswerRequest): String {
+        // The best sentence if the text has one, otherwise the passage with the question's words (text read from a photo has no sentences).
+        val closest = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
+            ?: ExtractiveAnswerer.bestPassage(request.focusWords, request.chunks)
+        return if (closest == null) context.getString(R.string.answer_took_too_long_nothing)
+        else context.getString(R.string.answer_took_too_long, closest)
+    }
+
     /** The sentence of the retrieved text that best covers the question, or the not-found message. */
     private fun extractiveAnswer(request: AnswerRequest): String {
+        if (!isLoaded) {
+            // No model to write an answer: show the passage that holds the question's words, and say why it is not a sentence.
+            ExtractiveAnswerer.bestPassage(request.focusWords, request.chunks)?.let {
+                return context.getString(R.string.answer_closest_text, it)
+            }
+        }
         val sentence = ExtractiveAnswerer.bestSentence(request.question, request.chunks)
         return if (sentence == null) notFoundMessage else context.getString(R.string.answer_from_saved_items, sentence)
     }
@@ -206,7 +360,9 @@ class LlmService @Inject constructor(
     private suspend fun kotlinx.coroutines.flow.FlowCollector<String>.typed(text: String, sanitizer: ResponseSanitizer) {
         for ((index, word) in text.split(' ').withIndex()) {
             if (stopRequested) break
-            emit(sanitizer.clean(if (index == 0) word else " $word"))
+            val shown = sanitizer.clean(if (index == 0) word else " $word")
+            streamTrace?.invoke("typed", shown)
+            emit(shown)
         }
     }
 
@@ -234,7 +390,7 @@ class LlmService @Inject constructor(
         val reply = StringBuilder()
         try {
             engineMutex.withLock {
-                generateWithModel(prompt, EXPANSION_TOKENS).collect { reply.append(it) }
+                generateWithModel(prompt, EXPANSION_TOKENS, greedy = true).collect { reply.append(it) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -249,12 +405,12 @@ class LlmService @Inject constructor(
      * One short, stateless completion for checks that are not answers to the user. Null when no
      * model is loaded or the call fails.
      */
-    suspend fun complete(prompt: String, maxTokens: Int): String? {
+    suspend fun complete(prompt: String, maxTokens: Int, greedy: Boolean = false, constraint: OutputConstraint? = null): String? {
         if (!isLoaded) return null
         val reply = StringBuilder()
         try {
             engineMutex.withLock {
-                generateWithModel(prompt, maxTokens).collect { reply.append(it) }
+                generateWithModel(prompt, maxTokens, greedy, constraint).collect { reply.append(it) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -279,6 +435,7 @@ class LlmService @Inject constructor(
             try {
                 isLoaded = generator.load(path)
                 if (isLoaded) active = generator
+                if ((generator as? LiteRtGenerator)?.gpuFileFailed == true) onGpuFileFailed?.invoke()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -294,6 +451,24 @@ class LlmService @Inject constructor(
             active = null
             isLoaded = false
         }
+    }
+
+    /** Called when the GPU-only model file could not start (AiModelManager then offers the choices). */
+    @Volatile
+    var onGpuFileFailed: (() -> Unit)? = null
+
+    /** Debug builds only, see [LiteRtGenerator.simulatesGpuFailure]. */
+    fun simulatesGpuFailure(): Boolean = liteRt.simulatesGpuFailure()
+
+    suspend fun setSimulateGpuFailure(on: Boolean) {
+        unloadModel()
+        liteRt.setSimulateGpuFailure(on)
+    }
+
+    /** Lets the next model load try the GPU again, even if it failed on this phone before. */
+    suspend fun retryGpu() {
+        unloadModel()
+        liteRt.forgetGpuFailures()
     }
 
     override fun stopGeneration() {
@@ -318,31 +493,47 @@ class LlmService @Inject constructor(
      * Streams text from the loaded model. Every call is stateless: earlier questions never leak
      * into this one. Caller must hold [engineMutex].
      */
-    private fun generateWithModel(prompt: String, maxTokens: Int): Flow<String> = flow {
+    private fun generateWithModel(prompt: String, maxTokens: Int, greedy: Boolean = false, constraint: OutputConstraint? = null): Flow<String> = flow {
         val generator = active ?: return@flow
+        // The idle timer runs from the end of the last use.
+        idleUnload?.cancel()
         try {
-            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens).collect { raw ->
-                val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
-                if (txt.isNotEmpty()) emit(txt)
-            }
+            generator.generate(SYSTEM_PROMPT, prompt.trim(), maxTokens, greedy, constraint)
+                .withWatchdog(limitsFor(generator)) { generator.stop() }
+                .collect { raw ->
+                    streamTrace?.invoke("raw", raw)
+                    val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
+                    streamTrace?.invoke("filtered", txt)
+                    if (txt.isNotEmpty()) emit(txt)
+                }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: GenerationStalledException) {
+            // The model stays loaded: one slow answer does not mean it is broken. The caller decides what to show.
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Generation failed", e)
-            runCatching { generator.unload() }
-            active = null
-            isLoaded = false
+            // A prompt over the context window says nothing about the model: keep it loaded for the next question.
+            if (e.message?.contains("too long", ignoreCase = true) != true) {
+                runCatching { generator.unload() }
+                active = null
+                isLoaded = false
+            }
             emit("\n" + context.getString(R.string.error_answer_failed))
+        } finally {
+            touch()
         }
     }
 
     private companion object {
         const val TAG = "LlmService"
+        const val IDLE_UNLOAD_MILLIS = 3 * 60 * 1000L
         const val ANSWER_TOKENS = 1024
         const val EXPANSION_TOKENS = 48
         const val LIST_INTENT_TOKENS = 3
         const val SEVERAL_INTENT_TOKENS = 3
         const val SET_VERDICT_TOKENS = 3
+        const val SLOT_TOKENS = 4
         const val MAX_SET_ITEMS = 12
         const val SET_ITEM_CHARS = 300
         const val SET_LINE_CHARS = 160

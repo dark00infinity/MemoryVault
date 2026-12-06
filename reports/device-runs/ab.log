@@ -1,0 +1,13 @@
+START v2_retrieval 00:13:18
+END v2_retrieval 00:17:25
+START v1_answers 00:17:25
+END v1_answers 00:30:59
+START v2_answers 00:30:59
+END v2_answers 00:47:31
+START v2_locked 00:47:32
+END v2_locked 01:09:23
+START v2_heldout 01:09:23
+END v2_heldout 01:20:06
+START v2_english 01:20:06
+END v2_english 01:27:37
+ALLDONE 01:27:37

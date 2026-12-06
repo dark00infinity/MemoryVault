@@ -36,6 +36,7 @@ import androidx.navigation.navArgument
 import androidx.work.WorkManager
 import com.memoryvault.app.core.common.navigation.Route
 import com.memoryvault.app.core.common.theme.MemoryVaultTheme
+import com.memoryvault.app.core.common.ui.LoadingScreen
 import com.memoryvault.app.core.common.theme.ThemeMode
 import com.memoryvault.app.feature_home.HomeScreen
 import com.memoryvault.app.feature_settings.AboutScreen
@@ -62,10 +63,21 @@ class MainActivity : FragmentActivity() {
         super.onStop()
     }
 
+    /**
+     * What may open the lock: a strong biometric (a fingerprint or face that the phone's maker certifies as secure; a "weak"
+     * one can be fooled by a photo) or, from Android 11, the phone's PIN, pattern or password. Android 10 cannot combine
+     * the two in one prompt, so there it is a strong biometric with a cancel button.
+     */
+    private fun authenticators(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
+        }
+
     private fun canUseBiometrics(): Boolean {
         val manager = BiometricManager.from(this)
-        return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            BiometricManager.BIOMETRIC_SUCCESS
+        return manager.canAuthenticate(authenticators()) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
     private fun showBiometricPrompt(onSuccess: () -> Unit) {
@@ -81,8 +93,11 @@ class MainActivity : FragmentActivity() {
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle(getString(R.string.biometric_prompt_title))
             .setSubtitle(getString(R.string.biometric_prompt_subtitle))
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            .setNegativeButtonText(getString(R.string.action_cancel))
+            .setAllowedAuthenticators(authenticators())
+            .apply {
+                // With the device credential allowed, the prompt has its own way out and a cancel button is refused.
+                if (authenticators() and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) setNegativeButtonText(getString(R.string.action_cancel))
+            }
             .build()
         prompt.authenticate(promptInfo)
     }
@@ -95,6 +110,7 @@ class MainActivity : FragmentActivity() {
             val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
             val biometricEnabled by mainViewModel.biometricEnabled.collectAsStateWithLifecycle()
             val isUnlocked by mainViewModel.lock.unlocked.collectAsStateWithLifecycle()
+            val databaseReady by mainViewModel.databaseReady.collectAsStateWithLifecycle()
             // With the lock switched off the vault counts as open, so switching it on while using the
             // app does not lock the person out at once.
             LaunchedEffect(biometricEnabled, isUnlocked) {
@@ -123,6 +139,9 @@ class MainActivity : FragmentActivity() {
                         showBiometricPrompt(onSuccess = { mainViewModel.lock.unlock() })
                     }
                     BiometricLockScreen(onUnlockClick = { showBiometricPrompt(onSuccess = { mainViewModel.lock.unlock() }) })
+                } else if (!databaseReady) {
+                    // Still being opened, or upgraded after an update, in the background.
+                    LoadingScreen()
                 } else {
                 val navController = rememberNavController()
                 NavHost(

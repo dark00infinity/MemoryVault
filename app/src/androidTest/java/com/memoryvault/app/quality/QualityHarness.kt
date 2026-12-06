@@ -28,7 +28,6 @@ import com.memoryvault.app.ml.ocr.PdfTextExtractor
 import com.memoryvault.app.ml.rag.AnswerRequest
 import com.memoryvault.app.core.data.room.toDomain
 import com.memoryvault.app.ml.rag.Chunker
-import com.memoryvault.app.ml.rag.EvidenceSelector
 import com.memoryvault.app.ml.rag.ChunkKeywordSearch
 import com.memoryvault.app.ml.rag.EmbeddingService
 import com.memoryvault.app.ml.rag.LlmService
@@ -40,32 +39,57 @@ import com.memoryvault.app.ml.vector.VectorStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
 
 /** A fully wired copy of the app's search and answer path over the [Corpus], using the real engines. */
-class QualityHarness private constructor(val context: Context, private val docs: List<Doc>) {
+class QualityHarness private constructor(val context: Context, private val docs: List<Doc>, private val embedderFile: File?, private val databaseName: String?) {
+
+    /** The stages of the last answer: model (raw generator output), answer (after the no-answer check), verifier, snapped. */
+    private val stages = LinkedHashMap<String, StringBuilder>()
+
+    @Volatile
+    private var answerStarted = 0L
 
     lateinit var db: MemoryVaultDatabase
     lateinit var pipeline: RetrievalPipeline
     lateinit var llm: LlmService
     lateinit var store: VectorStore
+    lateinit var engine: TextEmbedderEngine
     lateinit var keywordSearch: ChunkKeywordSearch
     lateinit var promptBuilder: PromptBuilder
+    private lateinit var repository: MemoryRepositoryImpl
+    private lateinit var service: FileProcessingService
 
-    /** -e runtime llama uses the llama.cpp model; anything else uses the LiteRT-LM one the app downloads. */
+    /** The LiteRT-LM model the app downloads (-e answerModel <file in models/> tries another, such as a larger Gemma). */
     val modelFile: File get() {
-        val llama = InstrumentationRegistry.getArguments().getString("runtime") == "llama"
-        return File(context.filesDir, if (llama) "models/gemma-4-e2b-it-q4km.gguf" else "models/$MODEL_ID.litertlm")
+        val other = InstrumentationRegistry.getArguments().getString("answerModel")
+        return File(context.filesDir, if (other != null) "models/$other" else "models/$MODEL_ID.litertlm")
     }
     val modelAvailable: Boolean get() = modelFile.exists() && modelFile.length() > 1_000_000_000L
 
     private suspend fun build(): QualityHarness {
-        db = Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
-        val engine = TextEmbedderEngine(context)
+        // A name: an encrypted file, as in the app, that outlives the test (restart tests). Otherwise it exists only in memory.
+        db = if (databaseName != null) com.memoryvault.app.di.DatabaseModule.build(context, databaseName) else Room.inMemoryDatabaseBuilder(context, MemoryVaultDatabase::class.java).build()
+        // -e sharedEngine on: the engine of the app itself, as in real use, instead of a second one beside it.
+        val shared = InstrumentationRegistry.getArguments().getString("sharedEngine") == "on"
+        engine = if (shared) {
+            val app = context.applicationContext as com.memoryvault.app.MemoryVaultApplication
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) { app.embeddingModel.get().state.first { it is com.memoryvault.app.ml.model.EmbeddingModelState.Ready } }
+            app.textEmbedder
+        } else {
+            TextEmbedderEngine(context)
+        }
         // -e embedder <file name in the app's files folder> tries another embedding model.
-        InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
+        if (!shared) {
+            InstrumentationRegistry.getArguments().getString("embedder")?.let { engine.useModel(File(context.filesDir, it)) }
+            embedderFile?.let { engine.useModel(it) }
+        }
+        // EmbeddingGemma 2 (a .litertlm file) only: -e dim 768|512|256|128 sets the vector length, -e prefix qa uses the question-answering task text for questions.
+        InstrumentationRegistry.getArguments().getString("dim")?.toIntOrNull()?.let { engine.outputDimension = it }
+        if (InstrumentationRegistry.getArguments().getString("prefix") == "qa") engine.queryPrefix = TextEmbedderEngine.V2_QUERY_PREFIX_QA
         val embeddings = EmbeddingService(engine)
         store = VectorStore(embeddings, db.chunkDao())
         val storage = object : FileStorageRepository {
@@ -75,12 +99,14 @@ class QualityHarness private constructor(val context: Context, private val docs:
             override suspend fun getStorageUsed() = 0L
             override fun getFilesDir() = context.filesDir.absolutePath
         }
-        val repository = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), store, storage)
+        repository = MemoryRepositoryImpl(db, db.memoryDao(), db.chunkDao(), store, storage)
         val ocr = OcrService(context)
-        val service = FileProcessingService(
+        service = FileProcessingService(
             context, db, repository, storage, db.chunkDao(), ocr, PdfTextExtractor(context, ocr),
             Chunker(), embeddings, store,
             ChunkDateIndexer(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), db.chunkDao()),
+            // -e pacing off: no rests between items, to compare.
+            if (InstrumentationRegistry.getArguments().getString("pacing") == "off") com.memoryvault.app.ml.storage.IndexingPacer(pauseMillis = 0) else com.memoryvault.app.ml.storage.IndexingPacer(),
         )
 
         val dir = File(context.cacheDir, "quality").apply { deleteRecursively(); mkdirs() }
@@ -88,7 +114,8 @@ class QualityHarness private constructor(val context: Context, private val docs:
             val (bytes, mime, type) = when (doc.kind) {
                 Kind.TEXT -> Triple(doc.lines.joinToString("\n").toByteArray(), "text/plain", MemoryType.TEXT)
                 Kind.IMAGE -> Triple(png(doc.lines), "image/png", MemoryType.IMAGE)
-                Kind.PDF -> Triple(PdfFixtures.simple(*doc.pdfPages.toTypedArray()), "application/pdf", MemoryType.PDF)
+                Kind.PDF -> Triple(if (doc.fontSize > 0) PdfFixtures.compact(doc.pdfPages, doc.fontSize, doc.leading) else PdfFixtures.simple(*doc.pdfPages.toTypedArray()), "application/pdf", MemoryType.PDF)
+                Kind.SCAN_PDF -> Triple(PdfFixtures.scanned(doc.pdfPages), "application/pdf", MemoryType.PDF)
             }
             val file = File(dir, doc.name).apply { writeBytes(bytes) }
             val saved = Calendar.getInstance().apply {
@@ -125,7 +152,52 @@ class QualityHarness private constructor(val context: Context, private val docs:
         val settings = SettingsDataStore(context)
         settings.setActiveModel(MODEL_ID)
         llm = LlmService(context, models, settings)
+        // -e constrain on makes the one-word judgements answer under an enforced format (regex), to measure it.
+        llm.constrainedJudgements = InstrumentationRegistry.getArguments().getString("constrain") == "on"
+        // -e greedy off: judgements sampled as before patch 05. -e evidence prompt: values checked against the whole prompt as before patch 01.
+        // Runtime tuning (task P5.3): -e temperature 0 | 0.3 | 1.0, -e maxTokens 2048, -e speculative on|off, -e bench on (logs LiteRtBench).
+        InstrumentationRegistry.getArguments().let { args ->
+            args.getString("temperature")?.toDoubleOrNull()?.let { com.memoryvault.app.ml.llm.LiteRtGenerator.temperature = it }
+            args.getString("maxTokens")?.toIntOrNull()?.let { com.memoryvault.app.ml.llm.LiteRtGenerator.maxContextTokens = it }
+            when (args.getString("speculative")) { "on" -> true; "off" -> false; else -> null }
+                .let { com.memoryvault.app.ml.llm.LiteRtGenerator.speculativeDecoding = it }
+            com.memoryvault.app.ml.llm.LiteRtGenerator.benchmark = args.getString("bench") == "on"
+            // -e backend cpu: LiteRT-LM on the CPU only (the path a phone without a usable GPU takes).
+            com.memoryvault.app.ml.llm.LiteRtGenerator.forceCpu = args.getString("backend") == "cpu"
+            // -e activation f32 | f16: the number type of the activations (the GPU's precision; see LiteRtGenerator.activationDataType).
+            com.memoryvault.app.ml.llm.LiteRtGenerator.activationDataType = when (args.getString("activation")) {
+                "f32" -> com.google.ai.edge.litertlm.ActivationDataType.FLOAT32
+                "f16" -> com.google.ai.edge.litertlm.ActivationDataType.FLOAT16
+                else -> null
+            }
+        }
+        // -e levels on: labels answers found / possibly right (task P5.2), to measure what the slot check catches.
+        llm.answerLevels = InstrumentationRegistry.getArguments().getString("levels") == "on"
+        llm.greedyJudgements = InstrumentationRegistry.getArguments().getString("greedy") != "off"
+        llm.verifyEvidenceOnly = InstrumentationRegistry.getArguments().getString("evidence") != "prompt"
+        // -e snap on: a garbled number is repaired to the value of the saved text before the answer is checked (ValueSnapper).
+        llm.snapValues = InstrumentationRegistry.getArguments().getString("snap") == "on"
+        // -e trace on: every stage of the answer text goes to the log (tag STREAM), to find where letters are lost.
+        // Every run keeps the stages of the last answer (see OutcomeLog.stageSource); -e trace on also writes them to the log.
+        val traceOn = InstrumentationRegistry.getArguments().getString("trace") == "on"
+        llm.streamTrace = { stage, text ->
+            if (stage != "typed") synchronized(stages) {
+                // Time to the first token of the answer, from the start of its generation (see answer()).
+                if (stage == "model" && "model" !in stages && answerStarted > 0) stages["ttftMs"] = StringBuilder((System.nanoTime() - answerStarted).div(1_000_000).toString())
+                stages.getOrPut(stage) { StringBuilder() }.append(text)
+            }
+            if (traceOn) android.util.Log.i("STREAM", "$stage|" + text.replace("\n", "\\n"))
+        }
+        OutcomeLog.stageSource = { synchronized(stages) { stages.mapValues { it.value.toString() } } }
+        if (traceOn) com.memoryvault.app.ml.llm.LiteRtGenerator.trace = { event -> android.util.Log.i("STREAM", "library|$event") }
         promptBuilder = PromptBuilder(DateAnnotator(resolver, dates))
+        // -e notice off: the instructions without the sentence that says the saved text is data (task P3.1).
+        promptBuilder.dataNotice = InstrumentationRegistry.getArguments().getString("notice") != "off"
+        // -e header on: each chunk after an item's first carries the item's first line in its source line.
+        promptBuilder.headerLine = InstrumentationRegistry.getArguments().getString("header") == "on"
+        // -e ungroup on: amounts without grouping commas in the prompt, grouped again in the shown answer.
+        promptBuilder.ungroupAmounts = InstrumentationRegistry.getArguments().getString("ungroup") == "on"
+        llm.regroupAmounts = promptBuilder.ungroupAmounts
         pipeline = RetrievalPipeline(
             store, db.memoryDao(), db.chunkDao(), keywordSearch,
             promptBuilder, resolver, llm,
@@ -135,37 +207,87 @@ class QualityHarness private constructor(val context: Context, private val docs:
         InstrumentationRegistry.getArguments().getString("top")?.toIntOrNull()?.let { pipeline.topChunks = it }
         // -e dates off measures the app without the dates written inside the items.
         pipeline.datesInItems = InstrumentationRegistry.getArguments().getString("dates") != "off"
+        // -e expansion off stops the model from rewriting questions that share no rare word with the saved text;
+        // -e correctedDense off drops the second semantic search on the spell-corrected question (both for the near-miss ablation).
+        pipeline.useExpansion = InstrumentationRegistry.getArguments().getString("expansion") != "off"
+        pipeline.useCorrectedDense = InstrumentationRegistry.getArguments().getString("correctedDense") != "off"
+        // -e contextTokens N | off: another context budget in estimated tokens, or the earlier 4,000 characters.
+        InstrumentationRegistry.getArguments().getString("contextTokens")?.let { pipeline.contextTokenBudget = it.toIntOrNull() }
+        // -e perFile off | N: how many chunks of one file may reach the answer (default 2, task P6.2).
+        InstrumentationRegistry.getArguments().getString("perFile")?.let { pipeline.perFileLimit = it.toIntOrNull() }
         return this
+    }
+
+    /** The background re-embedding the app runs after the search model changed (FileProcessingService.reindexIfNeeded). */
+    suspend fun reindex() = service.reindexIfNeeded()
+
+    /** An item as the app saves it before reading it: [file] kept, status PROCESSING. */
+    suspend fun addPending(file: File, type: MemoryType, mime: String) {
+        val now = System.currentTimeMillis()
+        repository.insertMemory(
+            MemoryItem(
+                id = file.name, filename = file.name, title = file.name.substringBeforeLast('.'), uploadDate = now, modifiedDate = now,
+                mimeType = mime, size = file.length(), userNote = "", localPath = file.absolutePath, status = MemoryStatus.PROCESSING,
+                type = type, capturedDate = now,
+            ),
+        )
+    }
+
+    /** Reads an item that was saved earlier, as the background work does. */
+    suspend fun process(id: String) = service.processFile(id)
+
+    /** Saves a real image file as an item, saved at [savedMillis], and reads it as the app does. */
+    suspend fun addImage(file: File, savedMillis: Long) {
+        repository.insertMemory(
+            MemoryItem(
+                id = file.name, filename = file.name, title = file.name.substringBeforeLast('.'),
+                uploadDate = savedMillis, modifiedDate = savedMillis, mimeType = "image/jpeg", size = file.length(),
+                userNote = "", localPath = file.absolutePath, status = MemoryStatus.PROCESSING,
+                type = MemoryType.IMAGE, capturedDate = savedMillis,
+            ),
+        )
+        service.processFile(file.name)
+    }
+
+    /**
+     * Saves [bytes] as an item of the given kind and runs the real processing on it; returns the item as it ended up
+     * (READY, or ERROR with its message). For files that are not what their name says.
+     */
+    suspend fun addRaw(name: String, bytes: ByteArray, mime: String, type: MemoryType): MemoryItem {
+        val dir = File(context.cacheDir, "quality").apply { mkdirs() }
+        val file = File(dir, name).apply { writeBytes(bytes) }
+        val now = System.currentTimeMillis()
+        repository.insertMemory(
+            MemoryItem(
+                id = name, filename = name, title = name.substringBeforeLast('.'),
+                uploadDate = now, modifiedDate = now, mimeType = mime, size = bytes.size.toLong(),
+                localPath = file.absolutePath, status = MemoryStatus.PROCESSING, type = type, capturedDate = now,
+            ),
+        )
+        service.processFile(name)
+        return repository.getMemoryById(name)!!
     }
 
     /** What the user would see for [question]: the retrieval result and the model's streamed answer. */
     suspend fun answer(question: String): Pair<com.memoryvault.app.core.domain.model.RetrievalResult, String> {
         val trimmed = question.trim()
+        synchronized(stages) { stages.clear() }
         llm.ensureModelLoaded()
         val retrieval = pipeline.retrieve(trimmed)
         val text = StringBuilder()
-        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked)
-        // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
-        // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
-        val mode = InstrumentationRegistry.getArguments().getString("mode")
-        val select = mode == "select" || mode == "gate"
-        if (select && retrieval.listing == null && retrieval.dateNote == null && retrieval.chunks.isNotEmpty()) {
-            val memories = retrieval.chunks.map { it.fileId }.distinct().mapNotNull { db.memoryDao().getMemoryById(it)?.toDomain() }
-            val selection = EvidenceSelector { prompt, tokens -> llm.complete(prompt, tokens) }
-                .select(trimmed, retrieval.chunks, memories.associate { it.id to it.filename })
-            android.util.Log.i("SELECT", "${trimmed} | votes=${selection.votes} | abstained=${selection.abstained} | " +
-                selection.lines.joinToString(" // ") { "${it.sourceName}: ${it.text}" })
-            if (selection.abstained) return retrieval to llm.notFoundMessage
-            if (mode == "select") {
-                val chosen = selection.lines.map { it.chunk.copy(text = it.text) }
-                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null)
-            }
-        }
+        val request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence)
+        answerStarted = System.nanoTime()
         llm.generateStream(request).collect { text.append(it) }
+        // The prompt as sent, in characters, next to the time to first token.
+        synchronized(stages) {
+            stages["promptChars"] = StringBuilder(request.prompt.length.toString())
+            // The whole answer, from the start of its generation to its last word (time to first token plus writing).
+            stages["answerMs"] = StringBuilder(((System.nanoTime() - answerStarted) / 1_000_000).toString())
+        }
         return retrieval to text.toString()
     }
 
-    private fun png(lines: List<String>): ByteArray {
+    fun png(lines: List<String>): ByteArray {
         val bitmap = Bitmap.createBitmap(1200, 150 + lines.size * 90, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
@@ -181,7 +303,7 @@ class QualityHarness private constructor(val context: Context, private val docs:
     companion object {
         const val MODEL_ID = "gemma-4-e2b-it-litertlm"
 
-        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs): QualityHarness = QualityHarness(context, docs).build()
+        suspend fun create(context: Context, docs: List<Doc> = Corpus.docs, embedderFile: File? = null, databaseName: String? = null): QualityHarness = QualityHarness(context, docs, embedderFile, databaseName).build()
 
         /**
          * Does [answer] contain what [expected] says, however it is written? Amounts and times are compared

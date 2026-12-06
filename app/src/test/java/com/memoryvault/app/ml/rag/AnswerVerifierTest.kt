@@ -103,6 +103,25 @@ class AnswerVerifierTest {
     }
 
     @Test
+    fun `the end or the beginning of a longer number is not that number`() {
+        assertFalse(AnswerVerifier.isSupported("You pay Rs 284.", "Total Rs 1,284"))
+        assertFalse(AnswerVerifier.isSupported("You pay Rs 128.", "Total Rs 1,284"))
+        assertTrue(AnswerVerifier.isSupported("It weighs 5 kg.", "Weight 5kg"))
+        assertTrue(AnswerVerifier.isSupported("You pay 500.", "Total Rs.500"))
+    }
+
+    @Test
+    fun `numbers in another order are a different value`() {
+        assertFalse(AnswerVerifier.isSupported("Due 12/10/2026.", "Due 10/12/2026"))
+        assertFalse(AnswerVerifier.isSupported("You pay Rs 50.100.", "Total Rs 100.50"))
+    }
+
+    @Test
+    fun `a whole date written the other way round is accepted`() {
+        assertTrue(AnswerVerifier.isSupported("Due 06-12-2026.", "Due 2026-12-06"))
+    }
+
+    @Test
     fun `digit groups are compared as whole numbers`() {
         // "28" is not found just because "2" and "8" are.
         assertFalse(AnswerVerifier.isSupported("Due in 28 days.", "Due in 2 days, on the 8th."))

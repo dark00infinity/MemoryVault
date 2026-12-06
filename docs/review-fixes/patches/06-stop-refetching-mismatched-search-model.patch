@@ -1,0 +1,73 @@
+From: MemoryVault review <noreply@localhost>
+Subject: [PATCH] Stop re-downloading the search model when the server file no longer matches
+
+EmbeddingModelCatalog pins a SHA-256 and size but downloads from a ".../latest/..." address. When
+Google publishes a new file there, every attempt fails the checksum, and the Wi-Fi worker used to retry
+with backoff and again on every app start, fetching 184 MB each time. Checksum mismatches are now
+counted. After three, the background worker stops, search stays on the bundled model, and "Download
+now" still works. A versioned URL could not be checked from the review environment
+(storage.googleapis.com is blocked there): replace DOWNLOAD_URL with a numbered path such as
+.../int4int8/1/embedding_gemma.task once you confirm it serves the pinned file.
+---
+ app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelManager.kt
+ app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelWorker.kt
+
+diff --git a/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelManager.kt b/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelManager.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelManager.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelManager.kt
+@@ -65,6 +65,16 @@
+     private val partFile get() = File(modelsDir, EmbeddingModelCatalog.FILE_NAME + ".part")
+     private val lock = Mutex()
+     private val downloader = ModelDownloader()
++    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
++
++    private fun checksumFailures(): Int = prefs.getInt(KEY_CHECKSUM_FAILURES, 0)
++
++    /**
++     * Whether the background download should still try. After [MAX_CHECKSUM_FAILURES] downloads that did not match the
++     * pinned checksum (the file on the server was replaced) it stops, search stays on the bundled model, and the
++     * person can still start a download by hand.
++     */
++    fun autoDownloadAllowed(): Boolean = checksumFailures() < MAX_CHECKSUM_FAILURES
+ 
+     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+ 
+@@ -140,8 +150,12 @@
+                 val actual = DownloadPolicy.sha256Hex(partFile)
+                 if (!actual.equals(EmbeddingModelCatalog.SHA256, ignoreCase = true)) {
+                     downloader.discard(partFile)
++                    // The address names the "latest" file while the checksum is pinned, so a new upload by Google fails
++                    // here every time. Counted, so the automatic download stops fetching 184 MB again and again.
++                    prefs.edit().putInt(KEY_CHECKSUM_FAILURES, checksumFailures() + 1).apply()
+                     throw UserFacingException(UserMessage.DOWNLOAD_CORRUPT)
+                 }
++                prefs.edit().remove(KEY_CHECKSUM_FAILURES).apply()
+                 finalFile.delete()
+                 if (!partFile.renameTo(finalFile)) throw UserFacingException(UserMessage.MODEL_SAVE_FAILED)
+                 downloader.discard(partFile)
+@@ -175,4 +189,10 @@
+         val existing = if (partFile.exists()) partFile.length() else 0L
+         return ((existing * 100) / EmbeddingModelCatalog.SIZE_BYTES).toInt().coerceIn(0, 99)
+     }
++
++    private companion object {
++        const val PREFS = "embedding_model"
++        const val KEY_CHECKSUM_FAILURES = "checksum_failures"
++        const val MAX_CHECKSUM_FAILURES = 3
++    }
+ }
+diff --git a/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelWorker.kt b/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelWorker.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelWorker.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/model/EmbeddingModelWorker.kt
+@@ -27,7 +27,9 @@
+ ) : CoroutineWorker(appContext, workerParams) {
+ 
+     override suspend fun doWork(): Result {
+-        if (!manager.download()) return Result.retry()
++        // The file on the server no longer matches the pinned checksum: stop downloading it in the background.
++        if (!manager.autoDownloadAllowed()) return Result.success()
++        if (!manager.download()) return if (manager.autoDownloadAllowed()) Result.retry() else Result.success()
+         // Replace, not keep: a re-index that is already running may have just missed the cleared vectors.
+         ReindexWorker.enqueue(WorkManager.getInstance(applicationContext), replace = true)
+         return Result.success()
+-- 

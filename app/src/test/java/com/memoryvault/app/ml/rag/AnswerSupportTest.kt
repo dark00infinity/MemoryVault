@@ -145,4 +145,34 @@ class ExtractiveAnswererTest {
         ExtractiveAnswerer.bestSentence("where is the filler", many)
         assertTrue((System.nanoTime() - start) / 1_000_000 < 5_000)
     }
+
+    // Text read from a screenshot: no sentences, and the name of a thing is far from its price.
+    private val listing = chunk(
+        "T S Spinny A60 2023 Maruti Suzuki Grand Vitara Alpha Plus Dual Tone Intelligent Hybrid eCVT 37K km Hybrid - " +
+            "Automatic Assured High quality, less driven Spinny Car Hub, Gaur City, Noida Valid for 1 day Car price 12.4 Lakh",
+    )
+
+    @Test
+    fun `a passage with the asked words is found in text without sentences`() {
+        val passage = ExtractiveAnswerer.bestPassage(listOf("grand", "vitara", "price"), listOf(chunk("Booking for the train"), listing))
+        assertNotNull(passage)
+        assertTrue(passage!!.contains("Grand Vitara"))
+        assertTrue(passage.contains("12.4 Lakh"))
+    }
+
+    @Test
+    fun `a passage needs two of the asked words`() {
+        assertNull(ExtractiveAnswerer.bestPassage(listOf("netflix", "password"), listOf(listing)))
+    }
+
+    @Test
+    fun `a single asked word is enough when it is the only one`() {
+        assertNotNull(ExtractiveAnswerer.bestPassage(listOf("vitara"), listOf(listing)))
+    }
+
+    @Test
+    fun `no words or no text give no passage`() {
+        assertNull(ExtractiveAnswerer.bestPassage(emptyList(), listOf(listing)))
+        assertNull(ExtractiveAnswerer.bestPassage(listOf("vitara"), emptyList()))
+    }
 }

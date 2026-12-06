@@ -1,0 +1,323 @@
+
+PAST_CUT END [BANK_STATEMENT] What was the reference number of my HDFC credit card payment in August 2026?
+  right chunk bank_statement_2026_08#3; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#3 (fused 1; dense 1, keyword 1) | mobile_bill_2026_08#1 (fused 5; dense 3)
+
+PAST_CUT END [BANK_STATEMENT] What was the closing balance on my August 2026 Northfield Bank statement?
+  right chunk bank_statement_2026_08#5; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#5 (fused 1; dense 1, keyword 1) | bank_statement_2026_08#0 (fused 2; dense 2, keyword 3) | bank_statement_2026_07#5 (fused 3; dense 3, keyword 2)
+
+PAST_CUT END [BANK_STATEMENT] What were the total withdrawals on my August 2026 Northfield Bank statement?
+  right chunk bank_statement_2026_08#5; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#5 (fused 1; dense 1, keyword 1) | bank_statement_2026_07#5 (fused 2; dense 2, keyword 2) | bank_statement_2026_08#0 (fused 3; dense 3, keyword 4)
+
+PAST_CUT END [BANK_STATEMENT] How much did I pay for my Tata Play DTH recharge in August 2026?
+  right chunk bank_statement_2026_08#0; ranks dense=9, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#0 (fused 1; dense 9, keyword 1) | mobile_bill_2026_08#1 (fused 4; dense 3)
+
+PAST_CUT END [BANK_STATEMENT] How much did I pay Sunrise Power from my bank account in August 2026?
+  right chunk bank_statement_2026_08#1; ranks dense=5, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#1 (fused 1; dense 5, keyword 2) | bank_statement_scan_2026_08#0 (fused 5; dense 6, keyword 6)
+
+PAST_CUT END [BANK_STATEMENT] How much was my Axis mutual fund SIP debit in August 2026?
+  right chunk bank_statement_2026_08#4; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#4 (fused 1; dense 2, keyword 1) | bank_statement_scan_2026_08#0 (fused 5; dense 3)
+
+PAST_CUT END [BANK_STATEMENT] How much was the LIC premium debited from my Northfield Bank account in August 2026?
+  right chunk bank_statement_2026_08#3; ranks dense=10, correctedDense=-, keyword=11, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=7; OUT of prompt: size budget
+  prompt holds: bank_statement_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_2026_07#0 (fused 2; dense 4, keyword 2)
+  look-alike items in the prompt: 1 (bank_statement_2026_07#0)
+
+PAST_CUT END [BANK_STATEMENT] How much did I spend at Croma Electronics in August 2026?
+  right chunk bank_statement_2026_08#4; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#4 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#0 (fused 2; dense 3, keyword 4)
+
+PAST_CUT END [BANK_STATEMENT] What is the generation reference printed at the bottom of my August 2026 Northfield Bank statement?
+  right chunk bank_statement_2026_08#5; ranks dense=1, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#5 (fused 1; dense 1, keyword 2) | bank_statement_2026_08#0 (fused 2; dense 2, keyword 1) | bank_statement_2026_07#5 (fused 3; dense 3, keyword 4)
+
+PAST_CUT END [BANK_STATEMENT] What was the closing balance on my July 2026 Northfield Bank statement?
+  right chunk bank_statement_2026_07#5; ranks dense=1, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_07#5 (fused 1; dense 1, keyword 2) | bank_statement_2026_08#5 (fused 2; dense 4, keyword 1) | bank_statement_2026_07#0 (fused 3; dense 2, keyword 4)
+
+PAST_CUT END [BANK_STATEMENT] What was the reference number of my HDFC credit card payment in July 2026?
+  right chunk bank_statement_2026_07#3; ranks dense=1, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_07#3 (fused 1; dense 1, keyword 2) | bank_statement_2026_07#5 (fused 3; dense 5) | electricity_bill_2026_09#1 (fused 11; keyword 4)
+
+PAST_CUT END [BANK_STATEMENT] How much did I pay Sunrise Power from my bank account in July 2026?
+  right chunk bank_statement_2026_07#1; ranks dense=5, correctedDense=-, keyword=3, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_07#1 (fused 1; dense 5, keyword 3) | bank_statement_scan_2026_08#0 (fused 7; keyword 7)
+
+PAST_CUT END [BANK_STATEMENT] How much was the LIC premium debited from my Northfield Bank account in July 2026?
+  right chunk bank_statement_2026_07#3; ranks dense=4, correctedDense=-, keyword=11, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=5; OUT of prompt: size budget
+  prompt holds: bank_statement_2026_08#0 (fused 1; dense 3, keyword 1) | bank_statement_2026_07#0 (fused 2; dense 2, keyword 2)
+  look-alike items in the prompt: 1 (bank_statement_2026_08#0)
+
+PAST_CUT END [BANK_STATEMENT] How much was my Axis mutual fund SIP debit in July 2026?
+  right chunk bank_statement_2026_07#4; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_07#4 (fused 1; dense 2, keyword 1) | bank_statement_2026_07#5 (fused 2; dense 4, keyword 5)
+
+PAST_CUT END [BANK_STATEMENT] How much was the LIC premium debited from my Riverbend Cooperative Bank account in August 2026?
+  right chunk bank_statement_scan_2026_08#1; ranks dense=6, correctedDense=-, keyword=-, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=8; OUT of prompt: per-file cap of 2
+  prompt holds: bank_statement_scan_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#2 (fused 2; dense 2, keyword 2) | insurance_schedule_2026#0 (fused 6; keyword 4)
+  look-alike items in the prompt: 0 ()
+
+PAST_CUT END [BANK_STATEMENT] How much did I pay Mahanagar Gas in August 2026 according to my Riverbend statement?
+  right chunk bank_statement_scan_2026_08#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_scan_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#2 (fused 2; dense 10, keyword 2) | bijli_notice_hi#0 (fused 6; dense 5)
+
+PAST_CUT END [BANK_STATEMENT] How much municipal tax did I pay in August 2026 according to my Riverbend statement?
+  right chunk bank_statement_scan_2026_08#1; ranks dense=10, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=5; OUT of prompt: per-file cap of 2
+  prompt holds: bank_statement_scan_2026_08#0 (fused 1; dense 1, keyword 2) | bank_statement_scan_2026_08#2 (fused 2; dense 4, keyword 3) | bijli_notice_hi#0 (fused 7; dense 2)
+  look-alike items in the prompt: 0 ()
+
+PAST_CUT END [MOBILE] How long was my call to 022 6781 4402 in the September 2026 mobile bill?
+  right chunk mobile_bill_2026_09#1; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; OUT of prompt: size budget
+  prompt holds: mobile_bill_2026_09#0 (fused 1; dense 1, keyword 2) | electricity_bill_2026_09#1 (fused 5; dense 5) | electricity_bill_2026_08#1 (fused 6; dense 6)
+  look-alike items in the prompt: 0 ()
+
+PAST_CUT END [MOBILE] What was the charge for my call to +971 4 555 0192 in the September 2026 mobile bill?
+  right chunk mobile_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: mobile_bill_2026_09#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_09#1 (fused 5; dense 5) | electricity_bill_2026_08#1 (fused 7; dense 7)
+
+PAST_CUT END [INSURANCE] What is the package rate for lithotripsy in my 2026 HealthFirst policy?
+  right chunk insurance_schedule_2026#5; ranks dense=1, correctedDense=-, keyword=-, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=4; OUT of prompt: per-file cap of 2
+  prompt holds: insurance_schedule_2026#4 (fused 1; dense 3, keyword 1) | insurance_schedule_2026#0 (fused 3; dense 5, keyword 3)
+  look-alike items in the prompt: 0 ()
+
+PAST_CUT END [INSURANCE] What is the package rate for a haemodialysis session in my 2026 HealthFirst policy?
+  right chunk insurance_schedule_2026#5; ranks dense=1, correctedDense=-, keyword=3, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; OUT of prompt: size budget
+  prompt holds: insurance_schedule_2026#4 (fused 1; dense 2, keyword 1) | insurance_schedule_2026#0 (fused 5; dense 5, keyword 4)
+  look-alike items in the prompt: 0 ()
+
+PAST_CUT END [INSURANCE] What was the package rate for lithotripsy in my 2025 HealthFirst policy?
+  right chunk insurance_schedule_2025#5; ranks dense=2, correctedDense=-, keyword=-, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=9; OUT of prompt: per-file cap of 2
+  prompt holds: insurance_schedule_2025#4 (fused 1; dense 4, keyword 1) | insurance_schedule_2025#6 (fused 3; dense 5, keyword 4) | insurance_schedule_2026#6 (fused 13; dense 9)
+  look-alike items in the prompt: 1 (insurance_schedule_2026#6)
+
+FITS START [BANK_STATEMENT] What was the opening balance on my August 2026 Northfield Bank statement?
+  right chunk bank_statement_2026_08#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_2026_07#0 (fused 2; dense 3, keyword 2)
+
+FITS START [BANK_STATEMENT] What is the statement number of my August 2026 Northfield Bank statement?
+  right chunk bank_statement_2026_08#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_2026_08#5 (fused 2; dense 2, keyword 2) | bank_statement_2026_07#5 (fused 4; dense 4, keyword 4)
+
+FITS MIDDLE [BANK_STATEMENT] How much rent did I transfer to Arjun Sharma in August 2026?
+  right chunk bank_statement_2026_08#0; ranks dense=6, correctedDense=-, keyword=6, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=5; OUT of prompt: size budget
+  prompt holds: rental_agreement_2026#0 (fused 1; dense 2, keyword 1) | rental_agreement_2025#6 (fused 3; dense 1, keyword 5)
+  look-alike items in the prompt: 0 ()
+
+FITS MIDDLE [BANK_STATEMENT] In my July 2026 Northfield Bank statement, how much did I pay Arjun Sharma as rent?
+  right chunk bank_statement_2026_07#0; ranks dense=1, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_2026_07#0 (fused 1; dense 1, keyword 2) | bank_statement_2026_08#0 (fused 2; dense 2, keyword 1)
+
+FITS START [BANK_STATEMENT] What is the statement number of my August 2026 Riverbend Cooperative Bank statement?
+  right chunk bank_statement_scan_2026_08#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_scan_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#2 (fused 2; dense 2, keyword 2) | bank_statement_2026_08#5 (fused 4; dense 4, keyword 4)
+
+FITS START [BANK_STATEMENT] How much did I pay to Sharda Academy as fee in August 2026 according to my Riverbend statement?
+  right chunk bank_statement_scan_2026_08#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_scan_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_2026_08#0 (fused 2; dense 2) | electricity_bill_2026_08#1 (fused 19; no channel's top ten)
+
+FITS END [BANK_STATEMENT] What was the closing balance on my August 2026 Riverbend Cooperative Bank statement?
+  right chunk bank_statement_scan_2026_08#2; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_scan_2026_08#2 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#0 (fused 2; dense 2, keyword 2) | bank_statement_2026_08#5 (fused 3; dense 3, keyword 3)
+
+FITS END [BANK_STATEMENT] What were the total withdrawals on my August 2026 Riverbend Cooperative Bank statement?
+  right chunk bank_statement_scan_2026_08#2; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bank_statement_scan_2026_08#2 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#0 (fused 2; dense 2, keyword 2) | bank_statement_2026_08#5 (fused 3; dense 3, keyword 3)
+
+FITS START [ELECTRICITY] How much was my September 2026 electricity bill from Sunrise Power?
+  right chunk electricity_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: electricity_bill_2026_09#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_09#1 (fused 3; dense 3, keyword 3) | electricity_bill_2026_08#1 (fused 4; dense 4, keyword 4)
+
+FITS MIDDLE [ELECTRICITY] How many units did I consume in the billing period of my September 2026 electricity bill?
+  right chunk electricity_bill_2026_09#0; ranks dense=1, correctedDense=1, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: electricity_bill_2026_09#0 (fused 1; dense 1, correctedDense 1, keyword 1) | electricity_bill_2026_09#1 (fused 3; dense 5, correctedDense 5, keyword 3) | electricity_bill_2026_08#1 (fused 4; dense 7, correctedDense 6, keyword 4)
+
+FITS MIDDLE [ELECTRICITY] What was the fuel adjustment surcharge on my September 2026 electricity bill?
+  right chunk electricity_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: electricity_bill_2026_09#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_09#1 (fused 2; dense 2, keyword 3) | electricity_bill_2026_08#1 (fused 4; dense 4, keyword 4)
+
+FITS END [ELECTRICITY] What is the receipt number of my last electricity payment shown in the September 2026 bill?
+  right chunk electricity_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=3, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; IN PROMPT
+  prompt holds: electricity_bill_2026_09#1 (fused 1; dense 2, keyword 1) | electricity_bill_2026_09#0 (fused 2; dense 1, keyword 3) | electricity_bill_2026_08#1 (fused 3; dense 5, keyword 2)
+
+FITS MIDDLE [ELECTRICITY] What was the electricity duty on my August 2026 Sunrise Power bill?
+  right chunk electricity_bill_2026_08#0; ranks dense=1, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: electricity_bill_2026_08#0 (fused 1; dense 1, keyword 2) | electricity_bill_2026_08#1 (fused 3; dense 3, keyword 4) | electricity_bill_2026_09#1 (fused 4; dense 4, keyword 3)
+
+FITS START [MOBILE] What is the total amount due on my September 2026 Zenith mobile bill?
+  right chunk mobile_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: mobile_bill_2026_09#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_09#1 (fused 8; dense 8) | bank_statement_scan_2026_08#2 (fused 12; no channel's top ten)
+
+FITS START [MOBILE] How much data did I use in September 2026 according to my mobile bill?
+  right chunk mobile_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: mobile_bill_2026_09#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_09#1 (fused 8; dense 8) | electricity_bill_2026_08#1 (fused 13; no channel's top ten)
+
+FITS MIDDLE [MOBILE] How much was the international roaming charge on my September 2026 mobile bill?
+  right chunk mobile_bill_2026_09#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: mobile_bill_2026_09#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_09#1 (fused 6; dense 6) | electricity_bill_2026_08#1 (fused 9; dense 9)
+
+FITS START [MOBILE] How much data did I use in August 2026 according to my Zenith mobile bill?
+  right chunk mobile_bill_2026_08#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: mobile_bill_2026_08#0 (fused 1; dense 1, keyword 1) | bank_statement_scan_2026_08#0 (fused 6; dense 6)
+
+FITS START [INSURANCE] What is the policy number of my 2026 HealthFirst health insurance?
+  right chunk insurance_schedule_2026#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2026#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#0 (fused 2; dense 2, keyword 2)
+
+FITS MIDDLE [INSURANCE] What is the sum insured on my 2026 HealthFirst family floater policy?
+  right chunk insurance_schedule_2026#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2026#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#0 (fused 2; dense 2, keyword 2)
+
+FITS END [INSURANCE] How much total premium did I pay for the 2026 HealthFirst policy including GST?
+  right chunk insurance_schedule_2026#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2026#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#0 (fused 2; dense 2, keyword 2)
+
+FITS END [INSURANCE] What is the waiting period for pre-existing diseases in my 2026 HealthFirst policy?
+  right chunk insurance_schedule_2026#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2026#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#0 (fused 2; dense 2, keyword 2)
+
+FITS END [INSURANCE] What is the cataract surgery limit per eye in my 2026 HealthFirst policy?
+  right chunk insurance_schedule_2026#1; ranks dense=3, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2026#1 (fused 1; dense 3, keyword 1) | discharge_summary#1 (fused 13; no channel's top ten)
+
+FITS END [INSURANCE] What is the co-payment for insured persons aged 61 and above in my 2026 HealthFirst policy?
+  right chunk insurance_schedule_2026#1; ranks dense=5, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; OUT of prompt: size budget
+  prompt holds: insurance_schedule_2026#0 (fused 1; dense 1, keyword 3) | insurance_schedule_2025#0 (fused 3; dense 2, keyword 4)
+  look-alike items in the prompt: 1 (insurance_schedule_2025#0)
+
+FITS END [INSURANCE] Who is the nominee in my 2026 HealthFirst policy?
+  right chunk insurance_schedule_2026#6; ranks dense=3, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; IN PROMPT
+  prompt holds: insurance_schedule_2026#0 (fused 1; dense 1, keyword 3) | insurance_schedule_2026#6 (fused 2; dense 3, keyword 1) | insurance_schedule_2025#6 (fused 5; dense 4, keyword 5) | notice_mixed_hi_en#1 (fused 18; no channel's top ten)
+
+FITS START [INSURANCE] What was the policy number of my 2025 HealthFirst health insurance?
+  right chunk insurance_schedule_2025#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2025#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2026#0 (fused 2; dense 2, keyword 2)
+
+FITS END [INSURANCE] What was the waiting period for pre-existing diseases in my 2025 HealthFirst policy?
+  right chunk insurance_schedule_2025#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: insurance_schedule_2025#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2026#0 (fused 2; dense 2, keyword 2)
+
+FITS START [RENTAL] On what date was my 2026 rental agreement with Arjun Sharma signed?
+  right chunk rental_agreement_2026#0; ranks dense=1, correctedDense=-, keyword=3, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: rental_agreement_2026#0 (fused 1; dense 1, keyword 3) | rental_agreement_2026#6 (fused 2; dense 3, keyword 1)
+
+FITS END [RENTAL] What is the monthly rent in my 2026 rental agreement for Flat 402?
+  right chunk rental_agreement_2026#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: rental_agreement_2026#0 (fused 1; dense 1, keyword 1) | rental_agreement_2026#5 (fused 3; dense 3, keyword 6)
+
+FITS END [RENTAL] How much is the security deposit in my 2026 rental agreement?
+  right chunk rental_agreement_2026#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: rental_agreement_2026#0 (fused 1; dense 1, keyword 1) | rental_agreement_2026#6 (fused 5; dense 10, keyword 6)
+
+FITS END [RENTAL] What is the lock-in period in my 2026 rental agreement?
+  right chunk rental_agreement_2026#1; ranks dense=4, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; OUT of prompt: size budget
+  prompt holds: rental_agreement_2026#0 (fused 1; dense 1, keyword 3) | rental_agreement_2026#4 (fused 5; dense 7, keyword 6)
+  look-alike items in the prompt: 0 ()
+
+FITS END [RENTAL] How much can the owner deduct for repainting at the end of my 2026 rental agreement?
+  right chunk rental_agreement_2026#3; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: rental_agreement_2026#3 (fused 1; dense 1, keyword 1) | rental_agreement_2025#3 (fused 2; dense 2, keyword 2)
+
+FITS END [RENTAL] What is the registration number of my 2026 rental agreement?
+  right chunk rental_agreement_2026#4; ranks dense=7, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=4; OUT of prompt: size budget
+  prompt holds: rental_agreement_2025#6 (fused 1; dense 2, keyword 4) | rental_agreement_2026#0 (fused 2; dense 1, keyword 6)
+  look-alike items in the prompt: 1 (rental_agreement_2025#6)
+
+FITS END [RENTAL] What is the serial number of the refrigerator in my 2026 rental agreement?
+  right chunk rental_agreement_2026#6; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; IN PROMPT
+  prompt holds: rental_agreement_2025#6 (fused 1; dense 1, keyword 2) | rental_agreement_2026#6 (fused 2; dense 2, keyword 1)
+
+FITS END [RENTAL] What is the serial number of the washing machine in my 2026 rental agreement?
+  right chunk rental_agreement_2026#6; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; IN PROMPT
+  prompt holds: rental_agreement_2025#6 (fused 1; dense 1, keyword 2) | rental_agreement_2026#6 (fused 2; dense 2, keyword 1)
+
+FITS END [RENTAL] What is the serial number of the water purifier in my 2026 rental agreement?
+  right chunk rental_agreement_2026#6; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; IN PROMPT
+  prompt holds: rental_agreement_2025#6 (fused 1; dense 1, keyword 2) | rental_agreement_2026#6 (fused 2; dense 2, keyword 1)
+
+FITS END [RENTAL] What was the serial number of the refrigerator in my 2025 rental agreement?
+  right chunk rental_agreement_2025#6; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: rental_agreement_2025#6 (fused 1; dense 1, keyword 1) | rental_agreement_2026#6 (fused 2; dense 2, keyword 2)
+
+FITS END [RENTAL] What was the monthly rent in my 2025 rental agreement?
+  right chunk rental_agreement_2025#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: rental_agreement_2025#0 (fused 1; dense 1, keyword 1) | rental_agreement_2025#6 (fused 2; dense 2, keyword 4)
+
+FITS END [RENTAL] What was the lock-in period in my 2025 rental agreement?
+  right chunk rental_agreement_2025#1; ranks dense=3, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; OUT of prompt: size budget
+  prompt holds: rental_agreement_2025#0 (fused 1; dense 1, keyword 2) | rental_agreement_2025#5 (fused 4; dense 4, keyword 7)
+  look-alike items in the prompt: 0 ()
+
+FITS START [DISCHARGE] What is the UHID in Suresh Kulkarni's discharge summary?
+  right chunk discharge_summary#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: discharge_summary#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 5; dense 5)
+
+FITS MIDDLE [DISCHARGE] Which artery was stented according to Suresh Kulkarni's discharge summary?
+  right chunk discharge_summary#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: discharge_summary#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#6 (fused 3; dense 3)
+
+FITS END [DISCHARGE] What dose of metoprolol was prescribed on discharge in Suresh Kulkarni's summary?
+  right chunk discharge_summary#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: discharge_summary#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#6 (fused 4; dense 4)
+
+FITS END [DISCHARGE] What was the total hospital bill in Suresh Kulkarni's discharge summary?
+  right chunk discharge_summary#1; ranks dense=2, correctedDense=-, keyword=2, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; OUT of prompt: size budget
+  prompt holds: discharge_summary#0 (fused 1; dense 1, keyword 1) | insurance_schedule_2025#6 (fused 3; dense 3)
+  look-alike items in the prompt: 0 ()
+
+FITS END [DISCHARGE] For how long should Suresh Kulkarni not drive after discharge?
+  right chunk discharge_summary#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: discharge_summary#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 2; dense 2)
+
+FITS END [DISCHARGE] For how long should Suresh Kulkarni avoid heavy lifting after discharge?
+  right chunk discharge_summary#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: discharge_summary#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 5; dense 5)
+
+FITS START [SCREENSHOT] Which train is the forwarded booking confirmation for?
+  right chunk forwarded_screenshot#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: forwarded_screenshot#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 3; dense 3) | mobile_bill_2026_09#1 (fused 4; dense 4)
+
+FITS START [SCREENSHOT] What is the PNR in the forwarded train booking?
+  right chunk forwarded_screenshot#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: forwarded_screenshot#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 2; dense 2) | mobile_bill_2026_09#1 (fused 4; dense 4)
+
+FITS START [SCREENSHOT] What was the total fare in the forwarded train booking?
+  right chunk forwarded_screenshot#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: forwarded_screenshot#0 (fused 1; dense 1, keyword 1) | bank_statement_2026_07#1 (fused 2; dense 2)
+
+FITS START [NOTICE] इस बकाया बिल सूचना में उपभोक्ता क्रमांक क्या है?
+  right chunk bijli_notice_hi#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bijli_notice_hi#0 (fused 1; dense 1, keyword 1) | electricity_bill_2026_08#1 (fused 2; dense 2) | electricity_bill_2026_09#1 (fused 3; dense 3) | notice_mixed_hi_en#1 (fused 11; no channel's top ten)
+
+FITS START [NOTICE] बिजली बिल की कुल बकाया राशि कितनी है?
+  right chunk bijli_notice_hi#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bijli_notice_hi#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#0 (fused 2; keyword 2)
+
+FITS START [NOTICE] What is the last date to pay the dues in the Hindi electricity notice?
+  right chunk bijli_notice_hi#0; ranks dense=1, correctedDense=-, keyword=-, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=8; OUT of prompt: size budget
+  prompt holds: notice_mixed_hi_en#0 (fused 1; dense 4, keyword 1) | electricity_bill_2026_08#1 (fused 2; dense 2, keyword 3) | electricity_bill_2026_09#1 (fused 3; dense 3, keyword 2)
+  look-alike items in the prompt: 1 (notice_mixed_hi_en#0)
+
+FITS END [NOTICE] बिजली कनेक्शन कटने के बाद दोबारा जोड़ने का शुल्क कितना है?
+  right chunk bijli_notice_hi#0; ranks dense=3, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: bijli_notice_hi#0 (fused 1; dense 3, keyword 1) | electricity_bill_2026_09#1 (fused 2; dense 1) | electricity_bill_2026_08#1 (fused 3; dense 2) | notice_mixed_hi_en#1 (fused 10; dense 10)
+
+FITS START [NOTICE] What is the notice number of the Harmony Heights society notice?
+  right chunk notice_mixed_hi_en#0; ranks dense=2, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=2; IN PROMPT
+  prompt holds: notice_mixed_hi_en#1 (fused 1; dense 1, keyword 2) | notice_mixed_hi_en#0 (fused 2; dense 2, keyword 1) | electricity_bill_2026_08#1 (fused 8; dense 8)
+
+FITS START [NOTICE] When is the Harmony Heights annual general meeting?
+  right chunk notice_mixed_hi_en#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: notice_mixed_hi_en#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 2; dense 2, keyword 2) | electricity_bill_2026_08#1 (fused 20; no channel's top ten)
+
+FITS MIDDLE [NOTICE] How much is the repair levy per flat in the Harmony Heights notice?
+  right chunk notice_mixed_hi_en#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: notice_mixed_hi_en#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 2; dense 2, keyword 2) | electricity_bill_2026_09#1 (fused 17; no channel's top ten)
+
+FITS MIDDLE [NOTICE] By which date must the Harmony Heights repair levy be paid?
+  right chunk notice_mixed_hi_en#0; ranks dense=1, correctedDense=-, keyword=1, expansionKeyword=-, expansionDense=-, dateSaved=-, dateContent=-; fused=1; IN PROMPT
+  prompt holds: notice_mixed_hi_en#0 (fused 1; dense 1, keyword 1) | notice_mixed_hi_en#1 (fused 2; dense 2) | electricity_bill_2026_09#1 (fused 8; dense 8)

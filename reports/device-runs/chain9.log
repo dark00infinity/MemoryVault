@@ -1,0 +1,6 @@
+pushed 19:12:15 battery=100
+START gpufile_longdoc 19:12:16 battery=100
+END gpufile_longdoc 19:29:07 battery=100
+START shipping_longdoc 19:29:08 battery=100
+END shipping_longdoc 19:42:28 battery=100
+ALLDONE 19:42:28 battery=100

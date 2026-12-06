@@ -2,8 +2,6 @@ package com.memoryvault.app.core.data.repository
 
 import android.content.Context
 import android.net.Uri
-import androidx.security.crypto.EncryptedFile
-import androidx.security.crypto.MasterKey
 import com.memoryvault.app.core.common.util.FileLimits
 import com.memoryvault.app.core.common.util.FileNames
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
@@ -11,13 +9,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Stores uploaded files locally using EncryptedFile for at-rest encryption.
- * All files are encrypted with the Android Keystore-backed master key.
+ * Stores uploaded files locally, encrypted at rest with [FileCipher] (Tink streaming AEAD; the keyset is sealed by an
+ * Android Keystore key). Files saved by earlier versions with androidx EncryptedFile are read the same way.
  */
 @Singleton
 class FileStorageRepositoryImpl @Inject constructor(
@@ -25,33 +24,30 @@ class FileStorageRepositoryImpl @Inject constructor(
 ) : FileStorageRepository {
 
     private val storageDir: File by lazy {
-        File(context.filesDir, "stored_files").apply { mkdirs() }
+        File(context.filesDir, STORAGE_DIR).apply { mkdirs() }
     }
 
-    private val masterKey: MasterKey by lazy {
-        MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
+    private val cipher = FileCipher(context)
+
+    companion object {
+        /** Where the encrypted files are kept, inside the app's files folder. */
+        const val STORAGE_DIR = "stored_files"
     }
 
     override suspend fun copyUriToInternal(uri: Uri, filename: String): String = withContext(Dispatchers.IO) {
         val safeName = FileNames.safe(filename, fallback = "file")
         // The random part keeps two files saved in the same millisecond from colliding
-        // (EncryptedFile refuses to overwrite an existing file).
+        // (an existing file is never overwritten).
         val dest = File(storageDir, "${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}_$safeName")
-        // Use EncryptedFile to write the file securely
-        val encryptedFile = EncryptedFile.Builder(
-            context,
-            dest,
-            masterKey,
-            EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB,
-        ).build()
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                encryptedFile.openFileOutput().use { output ->
+                cipher.openOutput(dest).use { output ->
                     FileLimits.copyCapped(input, output)
                 }
             } ?: throw IllegalStateException("Cannot open URI: $uri")
+            // To disk now: a phone that restarts by itself loses what is still in its write cache, and the item would then
+            // point at a file of zeros (seen on a Galaxy S24 with its first firmware).
+            RandomAccessFile(dest, "rw").use { it.fd.sync() }
         } catch (e: Exception) {
             // Don't leave a half-written encrypted file behind.
             runCatching { dest.delete() }
@@ -63,16 +59,10 @@ class FileStorageRepositoryImpl @Inject constructor(
     override suspend fun readFile(path: String): ByteArray = withContext(Dispatchers.IO) {
         val file = File(path)
         if (!file.exists()) return@withContext ByteArray(0)
-        val encryptedFile = EncryptedFile.Builder(
-            context,
-            file,
-            masterKey,
-            EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB,
-        ).build()
         // Let decrypt failures propagate — callers already treat readFile failures as
         // "unreadable" (runCatching/getOrNull); silently returning raw ciphertext as if
         // it were plaintext would hide real corruption (e.g. a lost Keystore key).
-        encryptedFile.openFileInput().use { it.readBytes() }
+        cipher.openInput(file).use { it.readBytes() }
     }
 
     override suspend fun deleteFile(path: String) {

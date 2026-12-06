@@ -80,7 +80,7 @@ class PlatformFormatsTest {
 
     @Test
     fun `gigabytes have one decimal`() {
-        assertEquals("2.9", PlatformFormats.gigabytes(3_106_738_272L).replace(',', '.'))
+        assertEquals("2.0", PlatformFormats.gigabytes(2_008_432_640L).replace(',', '.'))
     }
 
     @Test

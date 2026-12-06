@@ -29,6 +29,8 @@ data class SearchUiState(
     val answerSources: List<Source> = emptyList(),
     val highlightWords: List<String> = emptyList(),
     val answerError: UserMessage? = null,
+    /** How far the app stands behind the answer; null unless the levels are switched on. */
+    val answerLevel: com.memoryvault.app.ml.rag.AnswerLevel? = null,
 )
 
 @HiltViewModel
@@ -36,7 +38,17 @@ class SearchViewModel @Inject constructor(
     private val searchMemoriesUseCase: SearchMemoriesUseCase,
     private val retrievalPipeline: RetrievalPipeline,
     private val llmService: LlmService,
+    private val answerReports: com.memoryvault.app.core.data.AnswerReports,
 ) : ViewModel() {
+
+    /** Keeps the question, the answer shown and which items stood behind it, so the person can report it. */
+    fun reportAnswer(reason: com.memoryvault.app.core.data.ReportReason, note: String) {
+        val state = _uiState.value
+        if (state.quickAnswer.isBlank()) return
+        viewModelScope.launch {
+            answerReports.save(state.query, state.quickAnswer, state.answerSources.map { it.fileId }, reason, note)
+        }
+    }
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
@@ -63,7 +75,7 @@ class SearchViewModel @Inject constructor(
         if (query.length >= 2) {
             // Start loading the language model while the user is still typing, so the
             // first answer does not also pay the model load time.
-            if (!warmedUp) {
+            if (!warmedUp && llmService.keepsModelWarm()) {
                 warmedUp = true
                 viewModelScope.launch { llmService.ensureModelLoaded() }
             }
@@ -101,6 +113,7 @@ class SearchViewModel @Inject constructor(
                 quickAnswer = "",
                 answerSources = emptyList(),
                 answerError = null,
+                answerLevel = null,
             )
             try {
                 llmService.ensureModelLoaded()
@@ -113,7 +126,7 @@ class SearchViewModel @Inject constructor(
                     answerSources = retrievalResult.sources,
                     highlightWords = retrievalResult.highlightWords,
                 )
-                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked)).collect { token ->
+                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence)).collect { token ->
                     _uiState.value = _uiState.value.copy(
                         quickAnswer = _uiState.value.quickAnswer + token,
                     )
@@ -121,10 +134,17 @@ class SearchViewModel @Inject constructor(
                 // The sources were only the closest matches; listing them under a
                 // "not found" reply would suggest they contain the answer.
                 val notFound = _uiState.value.quickAnswer == llmService.notFoundMessage
+                val level = if (llmService.answerLevels && retrievalResult.listing == null && !retrievalResult.several && !notFound) {
+                    val slot = llmService.askedSlot(question)
+                    retrievalPipeline.answerLevel(slot, _uiState.value.quickAnswer, retrievalResult.evidence, refused = false)
+                } else {
+                    null
+                }
                 _uiState.value = _uiState.value.copy(
                     isAnswering = false,
                     isRetrievingAnswer = false,
                     answerSources = if (notFound) emptyList() else _uiState.value.answerSources,
+                    answerLevel = level,
                 )
             } catch (e: CancellationException) {
                 throw e

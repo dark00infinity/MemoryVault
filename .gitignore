@@ -14,3 +14,7 @@ keystore.properties
 .kotlin/
 .claude/
 .agents/
+
+# transient output of device runs (the result files and notes in reports/device-runs are kept)
+reports/device-runs/*.out
+reports/device-runs/sets.log

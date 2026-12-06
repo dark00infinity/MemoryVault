@@ -1,0 +1,17 @@
+START cpu_english 00:46:35 battery=78 temp=364
+RESTART (the first start did not reach the phone) 00:58:46
+START cpu_english 00:58:46 battery=79 temp=344
+END cpu_english 00:59:07 battery=79 temp=342
+START cpu_heldout 00:59:07 battery=79 temp=342
+END cpu_heldout 00:59:28 battery=79 temp=341
+START cpu_locked 00:59:29 battery=79 temp=341
+END cpu_locked 00:59:50 battery=79 temp=340
+ALLDONE 00:59:50 battery=79 temp=340
+RESTART (the lab test package was missing; reinstalled) 01:00:12
+START cpu_english 01:00:13 battery=79 temp=339
+END cpu_english 01:09:45 battery=78 temp=401
+START cpu_heldout 01:09:46 battery=78 temp=401
+END cpu_heldout 01:19:10 battery=77 temp=407
+START cpu_locked 01:19:10 battery=77 temp=407
+END cpu_locked 01:42:38 battery=75 temp=417
+ALLDONE 01:42:39 battery=75 temp=417

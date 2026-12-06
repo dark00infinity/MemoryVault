@@ -6,7 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.memoryvault.app.core.data.repository.MemoryRepositoryImpl
 import com.memoryvault.app.core.data.room.ChunkEntity
-import com.memoryvault.app.core.data.room.LikePattern
+import com.memoryvault.app.core.data.room.FtsQuery
 import com.memoryvault.app.core.data.room.MemoryEntity
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
 import com.memoryvault.app.core.domain.repository.FileStorageRepository
@@ -175,11 +175,31 @@ class DatabaseIntegrationTest {
     }
 
     @Test
-    fun `chunk text search is case insensitive and finds substrings`() = runTest {
+    fun `chunk text search is case insensitive and matches whole words and word beginnings`() = runTest {
         val dao = db.chunkDao()
-        dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking")))
-        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("insurance"), 50).map { it.id })
-        assertEquals(listOf("c1"), dao.findMatching(LikePattern.contains("surance pol"), 50).map { it.id })
+        dao.insertChunks(listOf(chunk("c1", "f", "Health INSURANCE policy"), chunk("c2", "f", "hotel booking"), chunk("c3", "f", "my parents")))
+        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.term("insurance")!!, 50).map { it.id })
+        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.term("insur")!!, 50).map { it.id })
+        assertEquals(listOf("c1"), dao.findMatching(FtsQuery.phrase("insurance pol")!!, 50).map { it.id })
+        assertEquals(1, dao.countMatching(FtsQuery.term("hotel")!!))
+        // Not inside a word: "rent" used to match "parents".
+        assertTrue(dao.findMatching(FtsQuery.term("rent")!!, 50).isEmpty())
+        assertTrue(dao.findMatching(FtsQuery.term("surance")!!, 50).isEmpty())
+    }
+
+    @Test
+    fun `the full-text index follows inserts, updates and deletes`() = runTest {
+        val dao = db.chunkDao()
+        dao.insertChunks(listOf(chunk("c1", "gone", "passport renewal"), chunk("c2", "kept", "passport copy")))
+        assertEquals(2, dao.countMatching(FtsQuery.term("passport")!!))
+        dao.deleteChunksForFile("gone")
+        assertEquals(listOf("c2"), dao.findMatching(FtsQuery.term("passport")!!, 50).map { it.id })
+        // A vector being saved rewrites the row; the text must still be found exactly once.
+        dao.updateEmbedding("c2", ByteArray(8), "m")
+        assertEquals(1, dao.countMatching(FtsQuery.term("passport")!!))
+        db.memoryDao().insertMemory(memory("doctor_appointment.txt", id = "d", note = "Dr Rao"))
+        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("doctor")!!))
+        assertEquals(listOf("d"), db.memoryDao().searchLabels(FtsQuery.term("rao")!!))
     }
 
     @Test
@@ -320,6 +340,26 @@ class DatabaseIntegrationTest {
     fun `unicode text is stored and searched`() = runTest {
         db.memoryDao().insertMemory(memory("hindi.txt", text = "बिजली का बिल जमा करना है"))
         assertEquals(listOf("hindi.txt"), repo.searchMemories("बिजली").map { it.memoryItem.filename })
+    }
+
+    @Test
+    fun `a word found in very many items gives only the newest hundred of them`() = runTest {
+        (1..130).forEach { db.memoryDao().insertMemory(memory("n$it.txt", text = "receipt", captured = it.toLong(), id = "n$it")) }
+        // Enough items without the word that it still counts as telling them apart.
+        (1..1_000).forEach { db.memoryDao().insertMemory(memory("other$it.txt", text = "letter", id = "o$it")) }
+        val found = repo.searchMemories("receipt").map { it.memoryItem.id }
+        assertEquals((130 downTo 31).map { "n$it" }, found)
+    }
+
+    @Test
+    fun `saved vectors are read a page at a time, each after the last row of the one before`() = runTest {
+        val dao = db.chunkDao()
+        dao.insertChunks((1..5).map { chunk("c$it", "f", "x") })
+        (1..5).forEach { dao.updateEmbedding("c$it", ByteArray(4), "m") }
+        val first = dao.getEmbeddingRows(2, 0, "m")
+        val second = dao.getEmbeddingRows(2, first.last().rowId, "m")
+        val third = dao.getEmbeddingRows(2, second.last().rowId, "m")
+        assertEquals(listOf("c1", "c2", "c3", "c4", "c5"), (first + second + third).map { it.id })
     }
 
     @Test

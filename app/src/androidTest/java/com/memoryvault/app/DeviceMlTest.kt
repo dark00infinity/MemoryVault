@@ -86,7 +86,8 @@ class DeviceMlTest {
 
     @Test
     fun garbageBytesGiveNoText() = runBlocking {
-        assertEquals("", ocr.recognizeText(ByteArray(500) { it.toByte() }).trim())
+        val failure = runCatching { ocr.recognizeText(ByteArray(500) { it.toByte() }) }.exceptionOrNull()
+        assertTrue(failure is com.memoryvault.app.core.common.error.UserFacingException)
     }
 
     // ---- PDF ----

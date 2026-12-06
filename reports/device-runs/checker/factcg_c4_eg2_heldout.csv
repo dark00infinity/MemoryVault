@@ -1,0 +1,74 @@
+file,id,group,correct,score,question
+c4_eg2_heldout.jsonl,ddaeff584b0f,fact,1,0.0967,where am I staying in Goa
+c4_eg2_heldout.jsonl,8fcefedeb09a,fact,1,0.1114,who is the host of my Goa stay
+c4_eg2_heldout.jsonl,35c8f0cf41df,fact,1,0.2156,how much did the Goa booking cost
+c4_eg2_heldout.jsonl,c50dfcf2701b,fact,1,0.1690,which vaccine did I get
+c4_eg2_heldout.jsonl,ee43ebc53188,fact,1,0.3188,what is my vaccination batch number
+c4_eg2_heldout.jsonl,708148c32f34,fact,1,0.1251,when do I have to return my library books
+c4_eg2_heldout.jsonl,c936efaae80f,fact,1,0.1215,what is my library card number
+c4_eg2_heldout.jsonl,f1b771c1738e,fact,1,0.3661,when does Netflix renew
+c4_eg2_heldout.jsonl,5db7edc9b697,fact,1,0.1608,how much do I pay for Netflix
+c4_eg2_heldout.jsonl,328ea3de64f9,fact,1,0.1353,which card is my streaming subscription charged to
+c4_eg2_heldout.jsonl,4150cd0fd2d7,fact,1,0.2784,when is my car service due
+c4_eg2_heldout.jsonl,35ed06b61315,fact,1,0.0974,where do I get my car serviced
+c4_eg2_heldout.jsonl,23ff4025b217,fact,1,0.1487,how much did my last car service cost
+c4_eg2_heldout.jsonl,6d1667810761,fact,1,0.0946,when is the school annual day
+c4_eg2_heldout.jsonl,eb49d5c8a4ae,fact,1,0.1425,who do I RSVP to for the school event
+c4_eg2_heldout.jsonl,2e2db00dc637,fact,1,0.2332,how much is the term fee
+c4_eg2_heldout.jsonl,38c5263654da,fact,1,0.1583,what is Priya's phone number
+c4_eg2_heldout.jsonl,e5815f1a588e,fact,0,0.1860,when is Priya's birthday
+c4_eg2_heldout.jsonl,2c9cb6cea4a8,fact,1,0.2998,what is Priya's email
+c4_eg2_heldout.jsonl,b296fa18a532,fact,1,0.3061,when is my root canal
+c4_eg2_heldout.jsonl,63f3a73145a0,fact,1,0.1570,what is my dentist's name
+c4_eg2_heldout.jsonl,e31ff601cfb6,fact,1,0.1255,how much is my tax refund
+c4_eg2_heldout.jsonl,97062818c0f9,fact,1,0.3131,how much was the Spice Garden bill
+c4_eg2_heldout.jsonl,d60af4f02c42,fact,1,0.3708,how much is the office rent
+c4_eg2_heldout.jsonl,fdb6feac1c56,fact,1,0.2190,when does my office lease end
+c4_eg2_heldout.jsonl,6df1f286d08c,fact,1,0.3150,who owns Project Atlas
+c4_eg2_heldout.jsonl,772a5052b1e4,fact,1,0.1713,what is blocking Atlas
+c4_eg2_heldout.jsonl,29fc4f6cbdab,fact,1,0.1915,how long should I simmer the curry
+c4_eg2_heldout.jsonl,39c0f373be95,fact,1,0.1224,when does my car insurance renew
+c4_eg2_heldout.jsonl,69dc20327eaa,fact,1,0.0812,what is the roadside assistance number
+c4_eg2_heldout.jsonl,62e9cd9cdf55,fact,1,0.2270,when does my fixed deposit mature
+c4_eg2_heldout.jsonl,1d41493c17a9,fact,1,0.2202,what interest rate does my FD pay
+c4_eg2_heldout.jsonl,ec9da9d77610,fact,1,0.1162,where is Neha and Karan's wedding
+c4_eg2_heldout.jsonl,6bbede5ac1dd,fact,1,0.1491,when should I RSVP for the wedding
+c4_eg2_heldout.jsonl,629ddd15fccf,fact,1,0.1597,when is my passport renewal appointment
+c4_eg2_heldout.jsonl,45a85683bd12,fact,1,0.0837,what should I bring to the passport office
+c4_eg2_heldout.jsonl,d0caab292575,fact,1,0.1812,how much salary did I get
+c4_eg2_heldout.jsonl,213723afc30e,fact,1,0.1162,what is the office guest wifi password
+c4_eg2_heldout.jsonl,37fede02e9ed,fact,1,0.0865,booking reference for the Delhi flight
+c4_eg2_heldout.jsonl,8566f6631b95,fact,1,0.1611,what medicines do I take at night
+c4_eg2_heldout.jsonl,fb660c43bfec,fact,1,0.1081,when do I take metformin
+c4_eg2_heldout.jsonl,31681ba0acb5,fact,1,0.2479,when is Bruno's vaccination due
+c4_eg2_heldout.jsonl,02d2db25cc17,fact,1,0.1218,who is Bruno's vet
+c4_eg2_heldout.jsonl,57f49eaad08a,fact,1,0.2373,how much was my last Uber ride
+c4_eg2_heldout.jsonl,148155cc1579,fact,1,0.2911,how much is my internet bill
+c4_eg2_heldout.jsonl,918f5610597f,fact,1,0.0885,what is my Jio customer ID
+c4_eg2_heldout.jsonl,490267b03ab5,fact,1,0.2100,who has my spare house key
+c4_eg2_heldout.jsonl,4b688e0c8a05,fact,1,0.0941,what is the plumber's number
+c4_eg2_heldout.jsonl,3d095d355db5,fact,1,0.1452,what is on my to do list
+c4_eg2_heldout.jsonl,c1e12b37c910,paraphrase,1,0.1426,where will I be sleeping near the beach
+c4_eg2_heldout.jsonl,a3616d6c4279,paraphrase,1,0.2787,how much am I paying for streaming each month
+c4_eg2_heldout.jsonl,a6f6fd26cd32,paraphrase,1,0.2252,what do I owe the school
+c4_eg2_heldout.jsonl,04418ba23e90,paraphrase,1,0.1523,who should I call about my teeth
+c4_eg2_heldout.jsonl,daa81d1dedb0,paraphrase,1,0.1889,what will the government pay back to me
+c4_eg2_heldout.jsonl,844b4eba7531,paraphrase,1,0.0658,who do I contact if my car breaks down
+c4_eg2_heldout.jsonl,339aaca588b9,paraphrase,1,0.2102,when do I get my savings back with interest
+c4_eg2_heldout.jsonl,0c2b160e252d,paraphrase,1,0.1009,which tablets are for my sugar
+c4_eg2_heldout.jsonl,abe693450ce5,paraphrase,1,0.2539,who looks after my dog's health
+c4_eg2_heldout.jsonl,ed57b0f0260a,paraphrase,1,0.0631,how do I get into my flat if I lose my key
+c4_eg2_heldout.jsonl,a06ee1d8ae6c,paraphrase,1,0.1746,who fixes leaking taps
+c4_eg2_heldout.jsonl,eb751c279224,messy,1,0.1679,pls tell me wat time my dentist thing is
+c4_eg2_heldout.jsonl,5faf738eb4ea,messy,1,0.1539,netflix
+c4_eg2_heldout.jsonl,e30aeeb9c743,messy,0,0.1412,AI-101
+c4_eg2_heldout.jsonl,501c2e559983,messy,1,0.2369,wehn does my passprt appointment hapen
+c4_eg2_heldout.jsonl,a3d3313511e5,messy,1,0.1362,WHEN IS THE WEDDING
+c4_eg2_heldout.jsonl,1ce8d8eb8c8a,messy,1,0.0877,tax refund??
+c4_eg2_heldout.jsonl,9b6a5f05f198,nearmiss,0,0.1904,who is my accountant
+c4_eg2_heldout.jsonl,16c15141739c,date,1,0.3503,what did I save yesterday
+c4_eg2_heldout.jsonl,6f51f10c2a9e,date,1,0.4466,what did I upload 3 days ago
+c4_eg2_heldout.jsonl,610dc1da38e9,date,1,0.6725,anything saved 5 days ago
+c4_eg2_heldout.jsonl,78f4f45b895e,date,1,0.4682,what did I save today
+c4_eg2_heldout.jsonl,094d64de6273,reasoning,0,0.2999,which bills are due this week
+c4_eg2_heldout.jsonl,defbe32efa11,reasoning,1,0.2470,how many days until the school annual day

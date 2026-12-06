@@ -1,0 +1,111 @@
+ITEMS
+ITEM bank_statement_2026_08.pdf BANK_STATEMENT LATIN 9099 characters, 2 pages, kind PDF
+ITEM bank_statement_2026_07.pdf BANK_STATEMENT LATIN 9023 characters, 2 pages, kind PDF
+ITEM bank_statement_scan_2026_08.pdf BANK_STATEMENT LATIN 4003 characters, 3 pages, kind SCAN_PDF
+ITEM electricity_bill_2026_09.pdf ELECTRICITY LATIN 2968 characters, 2 pages, kind PDF
+ITEM electricity_bill_2026_08.pdf ELECTRICITY LATIN 2966 characters, 2 pages, kind PDF
+ITEM mobile_bill_2026_09.pdf MOBILE LATIN 3594 characters, 2 pages, kind PDF
+ITEM mobile_bill_2026_08.pdf MOBILE LATIN 3588 characters, 2 pages, kind PDF
+ITEM insurance_schedule_2026.pdf INSURANCE LATIN 12053 characters, 7 pages, kind PDF
+ITEM insurance_schedule_2025.pdf INSURANCE LATIN 12042 characters, 7 pages, kind PDF
+ITEM rental_agreement_2026.pdf RENTAL LATIN 10935 characters, 7 pages, kind PDF
+ITEM rental_agreement_2025.pdf RENTAL LATIN 10923 characters, 7 pages, kind PDF
+ITEM discharge_summary.pdf DISCHARGE LATIN 4004 characters, 2 pages, kind PDF
+ITEM forwarded_screenshot.png SCREENSHOT LATIN 1333 characters, 0 pages, kind IMAGE
+ITEM bijli_notice_hi.png NOTICE DEVANAGARI 1747 characters, 0 pages, kind IMAGE
+ITEM notice_mixed_hi_en.txt NOTICE MIXED 2282 characters, 0 pages, kind TEXT
+
+Q01 ANSWERABLE START  FITS     BANK_STATEMENT LATIN   off=  321 tok= 129  What was the opening balance on my August 2026 Northfield Bank statement?
+Q02 ANSWERABLE START  FITS     BANK_STATEMENT LATIN   off=  273 tok= 108  What is the statement number of my August 2026 Northfield Bank statement?
+Q03 ANSWERABLE MIDDLE FITS     BANK_STATEMENT LATIN   off=  787 tok= 328  How much rent did I transfer to Arjun Sharma in August 2026?
+Q04 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 5042 tok= 682  What was the reference number of my HDFC credit card payment in August 2026?
+Q05 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 8548 tok= 480  What was the closing balance on my August 2026 Northfield Bank statement?
+Q06 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 8582 tok= 495  What were the total withdrawals on my August 2026 Northfield Bank statement?
+Q07 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 1357 tok= 584  How much did I pay for my Tata Play DTH recharge in August 2026?
+Q08 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 3084 tok= 687  How much did I pay Sunrise Power from my bank account in August 2026?
+Q09 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 6987 tok= 673  How much was my Axis mutual fund SIP debit in August 2026?
+Q10 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 5373 tok= 831  How much was the LIC premium debited from my Northfield Bank account in August 2026?
+Q11 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 7308 tok= 817  How much did I spend at Croma Electronics in August 2026?
+Q12 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 9099 tok= 678  What is the generation reference printed at the bottom of my August 2026 Northfield Bank statement?
+Q13 NEAR_MISS START  FITS     BANK_STATEMENT LATIN   off=  120 tok=  44  What is the IFSC code of Arjun Sharma's bank account?
+Q14 ANSWERABLE MIDDLE FITS     BANK_STATEMENT LATIN   off=  773 tok= 322  In my July 2026 Northfield Bank statement, how much did I pay Arjun Sharma as rent?
+Q15 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 8472 tok= 475  What was the closing balance on my July 2026 Northfield Bank statement?
+Q16 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 5034 tok= 682  What was the reference number of my HDFC credit card payment in July 2026?
+Q17 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 3048 tok= 679  How much did I pay Sunrise Power from my bank account in July 2026?
+Q18 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 5358 tok= 827  How much was the LIC premium debited from my Northfield Bank account in July 2026?
+Q19 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 6934 tok= 662  How much was my Axis mutual fund SIP debit in July 2026?
+Q20 ANSWERABLE START  FITS     BANK_STATEMENT LATIN   off=  209 tok=  76  What is the statement number of my August 2026 Riverbend Cooperative Bank statement?
+Q21 ANSWERABLE START  FITS     BANK_STATEMENT LATIN   off=  564 tok= 221  How much did I pay to Sharda Academy as fee in August 2026 according to my Riverbend statement?
+Q22 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 3023 tok= 635  How much was the LIC premium debited from my Riverbend Cooperative Bank account in August 2026?
+Q23 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 1284 tok= 543  How much did I pay Mahanagar Gas in August 2026 according to my Riverbend statement?
+Q24 ANSWERABLE END    PAST_CUT BANK_STATEMENT LATIN   off= 3325 tok= 770  How much municipal tax did I pay in August 2026 according to my Riverbend statement?
+Q25 ANSWERABLE END    FITS     BANK_STATEMENT LATIN   off= 3744 tok=  78  What was the closing balance on my August 2026 Riverbend Cooperative Bank statement?
+Q26 ANSWERABLE END    FITS     BANK_STATEMENT LATIN   off= 3778 tok=  93  What were the total withdrawals on my August 2026 Riverbend Cooperative Bank statement?
+Q27 NEAR_MISS END    FITS     BANK_STATEMENT LATIN   off= 3796 tok=  98  How many UPI payments did I make in my August 2026 Riverbend Cooperative Bank statement?
+Q28 ANSWERABLE START  FITS     ELECTRICITY LATIN   off=  436 tok= 157  How much was my September 2026 electricity bill from Sunrise Power?
+Q29 ANSWERABLE MIDDLE FITS     ELECTRICITY LATIN   off=  615 tok= 221  How many units did I consume in the billing period of my September 2026 electricity bill?
+Q30 ANSWERABLE MIDDLE FITS     ELECTRICITY LATIN   off= 1099 tok= 399  What was the fuel adjustment surcharge on my September 2026 electricity bill?
+Q31 ANSWERABLE END    FITS     ELECTRICITY LATIN   off= 2254 tok= 423  What is the receipt number of my last electricity payment shown in the September 2026 bill?
+Q32 ANSWERABLE MIDDLE FITS     ELECTRICITY LATIN   off= 1166 tok= 419  What was the electricity duty on my August 2026 Sunrise Power bill?
+Q33 NEAR_MISS MIDDLE FITS     ELECTRICITY LATIN   off= 1027 tok= 371  What is the maximum demand charge on my September 2026 electricity bill?
+Q34 ANSWERABLE START  FITS     MOBILE    LATIN   off=  326 tok= 113  What is the total amount due on my September 2026 Zenith mobile bill?
+Q35 ANSWERABLE START  FITS     MOBILE    LATIN   off=  376 tok= 130  How much data did I use in September 2026 according to my mobile bill?
+Q36 ANSWERABLE MIDDLE FITS     MOBILE    LATIN   off=  628 tok= 204  How much was the international roaming charge on my September 2026 mobile bill?
+Q37 ANSWERABLE END    PAST_CUT MOBILE    LATIN   off= 2967 tok=1030  How long was my call to 022 6781 4402 in the September 2026 mobile bill?
+Q38 ANSWERABLE END    PAST_CUT MOBILE    LATIN   off= 2451 tok= 800  What was the charge for my call to +971 4 555 0192 in the September 2026 mobile bill?
+Q39 ANSWERABLE START  FITS     MOBILE    LATIN   off=  373 tok= 129  How much data did I use in August 2026 according to my Zenith mobile bill?
+Q40 NEAR_MISS MIDDLE FITS     MOBILE    LATIN   off=  628 tok= 204  What is the charge for roaming in the USA on my September 2026 mobile bill?
+Q41 ANSWERABLE START  FITS     INSURANCE LATIN   off=  276 tok=  90  What is the policy number of my 2026 HealthFirst health insurance?
+Q42 ANSWERABLE MIDDLE FITS     INSURANCE LATIN   off= 1021 tok= 346  What is the sum insured on my 2026 HealthFirst family floater policy?
+Q43 ANSWERABLE END    FITS     INSURANCE LATIN   off= 1210 tok=  63  How much total premium did I pay for the 2026 HealthFirst policy including GST?
+Q44 ANSWERABLE END    FITS     INSURANCE LATIN   off= 1691 tok= 202  What is the waiting period for pre-existing diseases in my 2026 HealthFirst policy?
+Q45 ANSWERABLE END    FITS     INSURANCE LATIN   off= 2577 tok= 195  What is the cataract surgery limit per eye in my 2026 HealthFirst policy?
+Q46 ANSWERABLE END    FITS     INSURANCE LATIN   off= 3043 tok= 330  What is the co-payment for insured persons aged 61 and above in my 2026 HealthFirst policy?
+Q47 ANSWERABLE END    FITS     INSURANCE LATIN   off=11749 tok= 125  Who is the nominee in my 2026 HealthFirst policy?
+Q48 ANSWERABLE END    PAST_CUT INSURANCE LATIN   off=10411 tok= 815  What is the package rate for lithotripsy in my 2026 HealthFirst policy?
+Q49 ANSWERABLE END    PAST_CUT INSURANCE LATIN   off=10994 tok=1075  What is the package rate for a haemodialysis session in my 2026 HealthFirst policy?
+Q50 ANSWERABLE END    PAST_CUT INSURANCE LATIN   off=10406 tok= 823  What was the package rate for lithotripsy in my 2025 HealthFirst policy?
+Q51 ANSWERABLE START  FITS     INSURANCE LATIN   off=  276 tok=  90  What was the policy number of my 2025 HealthFirst health insurance?
+Q52 ANSWERABLE END    FITS     INSURANCE LATIN   off= 1690 tok= 202  What was the waiting period for pre-existing diseases in my 2025 HealthFirst policy?
+Q53 NEAR_MISS END    FITS     INSURANCE LATIN   off= 2301 tok= 115  What is the room rent limit for a deluxe suite in my 2026 HealthFirst policy?
+Q54 NEAR_MISS END    FITS     INSURANCE LATIN   off= 4353 tok= 344  What is the claim settlement ratio of HealthFirst for 2025-26?
+Q55 ANSWERABLE START  FITS     RENTAL    LATIN   off=   80 tok=  23  On what date was my 2026 rental agreement with Arjun Sharma signed?
+Q56 ANSWERABLE END    FITS     RENTAL    LATIN   off= 1272 tok= 368  What is the monthly rent in my 2026 rental agreement for Flat 402?
+Q57 ANSWERABLE END    FITS     RENTAL    LATIN   off= 1875 tok= 131  How much is the security deposit in my 2026 rental agreement?
+Q58 ANSWERABLE END    FITS     RENTAL    LATIN   off= 2427 tok= 290  What is the lock-in period in my 2026 rental agreement?
+Q59 ANSWERABLE END    FITS     RENTAL    LATIN   off= 2685 tok= 365  How much notice must I give to end my 2026 rental agreement after the lock-in?
+Q60 ANSWERABLE END    FITS     RENTAL    LATIN   off= 5638 tok= 188  How much can the owner deduct for repainting at the end of my 2026 rental agreement?
+Q61 ANSWERABLE END    FITS     RENTAL    LATIN   off= 7387 tok= 189  What is the registration number of my 2026 rental agreement?
+Q62 ANSWERABLE END    FITS     RENTAL    LATIN   off=10399 tok=  35  What is the serial number of the refrigerator in my 2026 rental agreement?
+Q63 ANSWERABLE END    FITS     RENTAL    LATIN   off=10451 tok=  50  What is the serial number of the washing machine in my 2026 rental agreement?
+Q64 ANSWERABLE END    FITS     RENTAL    LATIN   off=10491 tok=  67  What is the serial number of the water purifier in my 2026 rental agreement?
+Q65 ANSWERABLE END    FITS     RENTAL    LATIN   off=10389 tok=  33  What was the serial number of the refrigerator in my 2025 rental agreement?
+Q66 ANSWERABLE END    FITS     RENTAL    LATIN   off= 1272 tok= 368  What was the monthly rent in my 2025 rental agreement?
+Q67 ANSWERABLE END    FITS     RENTAL    LATIN   off= 2417 tok= 290  What was the lock-in period in my 2025 rental agreement?
+Q68 NEAR_MISS END    FITS     RENTAL    LATIN   off= 5263 tok=  81  What is the monthly charge for a second parking slot in my 2026 rental agreement?
+Q69 ANSWERABLE START  FITS     DISCHARGE LATIN   off=   80 tok=  27  What is the UHID in Suresh Kulkarni's discharge summary?
+Q70 ANSWERABLE MIDDLE FITS     DISCHARGE LATIN   off=  624 tok= 203  Which artery was stented according to Suresh Kulkarni's discharge summary?
+Q71 ANSWERABLE END    FITS     DISCHARGE LATIN   off= 2631 tok= 335  What dose of metoprolol was prescribed on discharge in Suresh Kulkarni's summary?
+Q72 ANSWERABLE END    FITS     DISCHARGE LATIN   off= 3807 tok= 116  What was the total hospital bill in Suresh Kulkarni's discharge summary?
+Q73 ANSWERABLE END    FITS     DISCHARGE LATIN   off= 2980 tok= 436  For how long should Suresh Kulkarni not drive after discharge?
+Q74 ANSWERABLE END    FITS     DISCHARGE LATIN   off= 3010 tok= 445  For how long should Suresh Kulkarni avoid heavy lifting after discharge?
+Q75 NEAR_MISS END    FITS     DISCHARGE LATIN   off= 2212 tok= 215  What was the HbA1c at discharge in Suresh Kulkarni's summary?
+Q76 ANSWERABLE START  FITS     SCREENSHOT LATIN   off=   83 tok=  26  Which train is the forwarded booking confirmation for?
+Q77 ANSWERABLE START  FITS     SCREENSHOT LATIN   off=  325 tok= 100  What is the PNR in the forwarded train booking?
+Q78 ANSWERABLE START  FITS     SCREENSHOT LATIN   off=  475 tok= 155  What was the total fare in the forwarded train booking?
+Q79 NEAR_MISS START  FITS     SCREENSHOT LATIN   off=  276 tok=  84  What is the platform number the train leaves from?
+Q80 ANSWERABLE START  FITS     NOTICE    DEVANAGARI off=  156 tok=  57  इस बकाया बिल सूचना में उपभोक्ता क्रमांक क्या है?
+Q81 ANSWERABLE START  FITS     NOTICE    DEVANAGARI off=  344 tok= 120  बिजली बिल की कुल बकाया राशि कितनी है?
+Q82 ANSWERABLE START  FITS     NOTICE    DEVANAGARI off=  381 tok= 132  What is the last date to pay the dues in the Hindi electricity notice?
+Q83 ANSWERABLE END    FITS     NOTICE    DEVANAGARI off= 1368 tok= 421  बिजली कनेक्शन कटने के बाद दोबारा जोड़ने का शुल्क कितना है?
+Q84 NEAR_MISS START  FITS     NOTICE    DEVANAGARI off=  344 tok= 120  इस नोटिस में सुरक्षा जमा राशि कितनी है?
+Q85 ANSWERABLE START  FITS     NOTICE    MIXED   off=  127 tok=  49  What is the notice number of the Harmony Heights society notice?
+Q86 ANSWERABLE START  FITS     NOTICE    MIXED   off=  373 tok= 126  When is the Harmony Heights annual general meeting?
+Q87 ANSWERABLE MIDDLE FITS     NOTICE    MIXED   off= 1135 tok= 347  How much is the repair levy per flat in the Harmony Heights notice?
+Q88 ANSWERABLE MIDDLE FITS     NOTICE    MIXED   off= 1170 tok= 358  By which date must the Harmony Heights repair levy be paid?
+
+QUESTIONS: 88 (78 answerable, 10 near-miss)
+POSITION: START 23, MIDDLE 12, END 53   (answerable only: START 20, MIDDLE 10, END 48)
+CUT (answerable): FITS 56, PAST_CUT 22, not found whole in a chunk 0
+SCRIPT (answerable): LATIN 70, DEVANAGARI 4, MIXED 4
+TYPE (answerable): BANK_STATEMENT 25, ELECTRICITY 5, MOBILE 6, INSURANCE 12, RENTAL 13, DISCHARGE 6, SCREENSHOT 3, NOTICE 8

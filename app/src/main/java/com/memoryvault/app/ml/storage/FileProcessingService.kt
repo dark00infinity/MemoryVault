@@ -32,7 +32,7 @@ import javax.inject.Singleton
  * 1. Extract text (PDF text / image OCR / text file read)
  * 2. Chunk the text
  * 3. Generate embeddings for each chunk
- * 4. Store chunks in Room and vectors in ObjectBox
+ * 4. Store chunks and their vectors in the database (the in-memory search index is updated after the commit)
  * 5. Update the memory item status to READY
  */
 @Singleton
@@ -48,19 +48,40 @@ class FileProcessingService @Inject constructor(
     private val embeddingService: EmbeddingService,
     private val vectorStore: VectorStore,
     private val chunkDates: ChunkDateIndexer,
+    private val pacer: IndexingPacer,
 ) {
-    suspend fun processFile(memoryId: String) = withContext(Dispatchers.IO) {
+    /** One item at a time, with a short rest after every few (see [IndexingPacer]). */
+    suspend fun processFile(memoryId: String) = pacer.paced { process(memoryId) }
+
+    private val attempts = ProcessingAttempts(context)
+
+    private suspend fun process(memoryId: String) = withContext(Dispatchers.IO) {
         val memory = memoryRepository.getMemoryById(memoryId) ?: return@withContext
+        // An item that has taken the process down every time it was tried is given up on, or it would be handed back at
+        // every start for ever.
+        if (attempts.begin(memoryId) > ProcessingAttempts.MAX_UNFINISHED) {
+            attempts.end(memoryId)
+            memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = UserMessage.PROCESSING_FAILED.name))
+            return@withContext
+        }
+        suspend fun giveUp(kind: UserMessage) {
+            // Roll back any chunks/embeddings already written this run so a failed
+            // file's content doesn't stay permanently searchable under an ERROR status.
+            chunkDao.deleteChunksForFile(memoryId)
+            vectorStore.deleteByFileId(memoryId)
+            memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = kind.name))
+            attempts.end(memoryId)
+        }
         try {
             val file = File(memory.localPath)
             if (!file.exists()) {
                 memoryRepository.updateMemory(memory.copy(status = MemoryStatus.ERROR, errorMessage = UserMessage.FILE_NOT_FOUND.name))
+                attempts.end(memoryId)
                 return@withContext
             }
 
-            // Delete old chunks and vectors before re-processing (handles re-index after note save)
-            chunkDao.deleteChunksForFile(memoryId)
-            vectorStore.deleteByFileId(memoryId)
+            // The old chunks (a re-index after a note was saved) stay searchable while the new text is read and embedded;
+            // they are replaced in the one transaction below.
 
             // Read file bytes through the storage repository (handles EncryptedFile decryption).
             // A read failure is a real error (corrupt file, lost key); treating it as "empty"
@@ -122,14 +143,15 @@ class FileProcessingService @Inject constructor(
             // The item may have been deleted while the text was being read and embedded. The check
             // is made inside the transaction, which writers take one at a time, so a deletion
             // either completed before it (and nothing is written) or waits until after.
-            database.withTransaction {
-                if (memoryRepository.getMemoryById(memoryId) == null) return@withTransaction
+            val written = database.withTransaction {
+                if (memoryRepository.getMemoryById(memoryId) == null) return@withTransaction false
+                chunkDao.deleteChunksForFile(memoryId)
                 if (chunks.isNotEmpty()) {
                     val entities = chunks.map { it.toEntity() }
                     chunkDao.insertChunks(entities)
                     chunkDates.index(entities)
                     chunks.zip(embeddings).forEach { (chunk, embedding) ->
-                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding.vector, embedding.modelId)
+                        vectorStore.insert(chunk.id, memoryId, chunk.text, embedding.vector, embedding.modelId, indexNow = false)
                     }
                 }
                 memoryRepository.updateMemory(
@@ -138,24 +160,30 @@ class FileProcessingService @Inject constructor(
                         ocrText = ocrText,
                         extractedText = finalExtractedText,
                         chunkIds = chunks.map { it.id },
+                        chunkerVersion = chunker.version,
                     ),
                 )
+                true
             }
+            // The in-memory index follows the database only once the transaction has committed. A search in between
+            // may still find an old vector; it is dropped because its chunk is gone (see VectorStore.search).
+            if (written) {
+                vectorStore.deleteByFileId(memoryId)
+                chunks.zip(embeddings).forEach { (chunk, embedding) ->
+                    vectorStore.addToIndex(chunk.id, memoryId, embedding.vector, embedding.modelId)
+                }
+            }
+            attempts.end(memoryId)
         } catch (e: CancellationException) {
             // Superseded by a newer run for the same memory (e.g. a note was just saved):
             // stay out of its way instead of writing an ERROR from a stale snapshot.
+            attempts.end(memoryId)
             throw e
         } catch (e: Exception) {
-            // Roll back any chunks/embeddings already written this run so a failed
-            // file's content doesn't stay permanently searchable under an ERROR status.
-            chunkDao.deleteChunksForFile(memoryId)
-            vectorStore.deleteByFileId(memoryId)
-            memoryRepository.updateMemory(
-                memory.copy(
-                    status = MemoryStatus.ERROR,
-                    errorMessage = ((e as? UserFacingException)?.kind ?: UserMessage.PROCESSING_FAILED).name,
-                ),
-            )
+            giveUp((e as? UserFacingException)?.kind ?: UserMessage.PROCESSING_FAILED)
+        } catch (e: OutOfMemoryError) {
+            // The item is too much for this phone's memory; what was allocated for it is free again by now.
+            giveUp(UserMessage.PROCESSING_FAILED)
         }
     }
 
@@ -183,9 +211,11 @@ class FileProcessingService @Inject constructor(
                 }
                 if (label.isEmpty()) chunk.text else "$label. ${chunk.text}"
             }
-            val embeddings = embeddingService.embedLabelled(labelled)
-            batch.zip(embeddings).forEach { (chunk, embedding) ->
-                vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding.vector, embedding.modelId)
+            pacer.paced(items = batch.size) {
+                val embeddings = embeddingService.embedLabelled(labelled)
+                batch.zip(embeddings).forEach { (chunk, embedding) ->
+                    vectorStore.insert(chunk.id, chunk.fileId, chunk.text, embedding.vector, embedding.modelId)
+                }
             }
         }
     }

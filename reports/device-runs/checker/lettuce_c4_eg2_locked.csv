@@ -1,0 +1,171 @@
+file,id,group,correct,score,question
+c4_eg2_locked.jsonl,1be4bd916c67,direct,1,0.0000,what is my home loan EMI
+c4_eg2_locked.jsonl,7e36bae96d97,direct,1,0.0000,which bank is my home loan with
+c4_eg2_locked.jsonl,c2c84e0bd390,direct,1,0.0000,when does my home loan end
+c4_eg2_locked.jsonl,4c7c64b8b1fd,direct,1,0.0000,how much is my gym membership
+c4_eg2_locked.jsonl,2243aad75af8,direct,1,0.0000,when does my gym membership expire
+c4_eg2_locked.jsonl,b66d4e3a6a69,direct,1,0.0000,who is my gym trainer
+c4_eg2_locked.jsonl,7c853998e6c7,direct,1,0.0000,what is my health policy number
+c4_eg2_locked.jsonl,6285cf90a70b,direct,1,0.0000,what is the sum insured on my health insurance
+c4_eg2_locked.jsonl,2eb44f4f5567,direct,1,0.0000,when is my health insurance premium due
+c4_eg2_locked.jsonl,3db6c2a177eb,direct,1,0.0000,what is the hospital helpline number
+c4_eg2_locked.jsonl,0fdf2e9c48a2,direct,1,0.0000,how much is the gas bill
+c4_eg2_locked.jsonl,0eb755951626,direct,1,0.0000,when is the gas bill due
+c4_eg2_locked.jsonl,aeb248a7ee35,direct,1,0.0000,what is my gas consumer number
+c4_eg2_locked.jsonl,a63b101727b5,direct,1,0.0000,how much did I pay for Aarav's school fees
+c4_eg2_locked.jsonl,03feff81a063,direct,1,0.0000,what is the school fee receipt number
+c4_eg2_locked.jsonl,a0abc5593f1c,direct,1,0.0000,which class is Aarav in
+c4_eg2_locked.jsonl,0fb9bc434428,direct,1,0.0000,when is my bike's next service
+c4_eg2_locked.jsonl,6ae9af331549,direct,1,0.0000,where did I get my bike serviced
+c4_eg2_locked.jsonl,4ec71df769e4,direct,1,0.0000,how much did the bike service cost
+c4_eg2_locked.jsonl,41ff6595404f,direct,1,0.0000,what is my hemoglobin
+c4_eg2_locked.jsonl,e917278291e8,direct,1,0.0000,what is my cholesterol level
+c4_eg2_locked.jsonl,a2d178d864d9,direct,1,0.0000,what is my vitamin D level
+c4_eg2_locked.jsonl,a17a7d91c61c,direct,1,0.0000,which antibiotic was I prescribed
+c4_eg2_locked.jsonl,73c838a4577a,direct,1,0.0000,what should I take if I have a fever
+c4_eg2_locked.jsonl,ca41b595f98d,direct,1,0.0000,when is the follow up with the doctor
+c4_eg2_locked.jsonl,ad4c5bb00057,direct,1,0.0000,what is my train PNR
+c4_eg2_locked.jsonl,c8f5fefc6fa0,direct,1,0.9713,when does my Rajdhani train leave
+c4_eg2_locked.jsonl,a3045bbff673,direct,1,0.0000,which berth do I have on the train
+c4_eg2_locked.jsonl,7ee62f00f6df,direct,1,0.0000,how much was the Ola ride
+c4_eg2_locked.jsonl,cbc342cc4359,direct,1,0.0000,where did the cab pick me up
+c4_eg2_locked.jsonl,5d04a7f6cb35,direct,1,0.0000,how much is the Bright Pixel invoice
+c4_eg2_locked.jsonl,5139d80a9c5a,direct,1,0.0000,when is the design invoice due
+c4_eg2_locked.jsonl,cfcfecfb8722,direct,1,0.0000,what is the home wifi password
+c4_eg2_locked.jsonl,bf03b232f596,direct,1,0.0000,what is the name of my home wifi network
+c4_eg2_locked.jsonl,27be0affce1e,direct,1,0.0000,what is my new address
+c4_eg2_locked.jsonl,123e16cdf05e,direct,1,0.7095,which flat number do I live in
+c4_eg2_locked.jsonl,20d72556f30d,direct,1,0.0000,what is mom's morning medicine
+c4_eg2_locked.jsonl,5b2ec704e29c,direct,1,0.0000,which medicine does mom take on an empty stomach
+c4_eg2_locked.jsonl,66fa4f49c92f,direct,1,0.0000,when is my parents' anniversary
+c4_eg2_locked.jsonl,90e384e22431,direct,1,0.0000,where are we having the anniversary dinner
+c4_eg2_locked.jsonl,98f1e5f0e303,direct,1,0.0000,how long do I boil the dal
+c4_eg2_locked.jsonl,2b4818034d82,direct,1,0.0000,what do I finish the dal with
+c4_eg2_locked.jsonl,315f6a360ba4,direct,1,0.0000,which books are on my reading list
+c4_eg2_locked.jsonl,684206603936,direct,1,0.0000,when is the Project Orion kickoff
+c4_eg2_locked.jsonl,d05acecdad9b,direct,1,0.0000,who leads Project Orion
+c4_eg2_locked.jsonl,4888ba120122,direct,1,0.0000,what is the Orion budget
+c4_eg2_locked.jsonl,35c594f85703,direct,1,0.0000,when is my interview at Zeta Labs
+c4_eg2_locked.jsonl,ae1e78d920e7,direct,1,0.0000,who is interviewing me
+c4_eg2_locked.jsonl,a0fa1a5b17d7,direct,1,0.0000,when does my Dell laptop warranty end
+c4_eg2_locked.jsonl,b686e83d9ba1,direct,1,0.0000,what is my laptop service tag
+c4_eg2_locked.jsonl,7c78720a0520,direct,1,0.0000,how much is my monthly SIP
+c4_eg2_locked.jsonl,45abfa35a5b1,direct,1,0.0000,what is my mutual fund worth now
+c4_eg2_locked.jsonl,2a32c5963c97,direct,1,0.0000,how much is my rent
+c4_eg2_locked.jsonl,a24fc194bd6f,direct,1,0.0000,how much is the security deposit
+c4_eg2_locked.jsonl,9480ce00144d,direct,1,0.0000,who is my landlord
+c4_eg2_locked.jsonl,6999ebe516b1,direct,1,0.0000,what is my flight number to Goa
+c4_eg2_locked.jsonl,94e35ac18bba,direct,1,0.0000,what is my Goa flight PNR
+c4_eg2_locked.jsonl,7eee93d0ee93,direct,1,0.0000,which seat do I have to Goa
+c4_eg2_locked.jsonl,4df058ab8936,direct,0,0.0000,where is the Coldplay concert
+c4_eg2_locked.jsonl,fc60b0d87ff8,direct,1,0.0000,which seat do I have at the concert
+c4_eg2_locked.jsonl,539178da1f34,direct,1,0.0000,when is my teeth cleaning
+c4_eg2_locked.jsonl,2aa4be2c8d52,direct,1,0.0000,which clinic is my dental cleaning at
+c4_eg2_locked.jsonl,1c498775bd92,direct,1,0.0000,what is my driving licence number
+c4_eg2_locked.jsonl,10e8c6ecd995,direct,1,0.9256,when does my driving licence expire
+c4_eg2_locked.jsonl,099e1745c209,direct,1,0.0000,what time does the maid come
+c4_eg2_locked.jsonl,581752218620,direct,1,0.0000,how much do I pay the maid
+c4_eg2_locked.jsonl,5d6ae9cc3f17,direct,1,0.0000,which level did I park on at the mall
+c4_eg2_locked.jsonl,715e54c51ee8,direct,1,0.0000,what is my parking slot number
+c4_eg2_locked.jsonl,1aba135960cd,direct,1,0.0000,what is my net salary
+c4_eg2_locked.jsonl,f66fb5f3aac7,direct,1,0.0000,how much is my PF deduction
+c4_eg2_locked.jsonl,fe26d6fa6213,direct,1,0.0000,what is my credit card statement balance
+c4_eg2_locked.jsonl,99b5a2e2b56d,direct,1,0.0000,what is the minimum due on my credit card
+c4_eg2_locked.jsonl,2558ea0c6132,direct,1,0.0000,when do I have to pay the credit card
+c4_eg2_locked.jsonl,d7759416419b,direct,1,0.0000,what is my Singapore visa reference
+c4_eg2_locked.jsonl,fd8178908358,direct,1,0.0000,how long does the visa take
+c4_eg2_locked.jsonl,6c3363651b4f,direct,1,0.0000,how much wet food does Mimi get
+c4_eg2_locked.jsonl,a101bced0a6b,direct,0,0.0000,who is Mimi's vet
+c4_eg2_locked.jsonl,b914a5393dcc,direct,1,0.0000,when is Mimi's vaccination due
+c4_eg2_locked.jsonl,99c53133ba74,direct,1,0.0000,where is Aarav's birthday party
+c4_eg2_locked.jsonl,9029f15ab1f4,direct,1,0.0000,how many kids are coming to the party
+c4_eg2_locked.jsonl,6505af1a388c,direct,1,0.0000,when does my pollution certificate expire
+c4_eg2_locked.jsonl,8edbdf0ab614,direct,1,0.0000,how much is the society maintenance
+c4_eg2_locked.jsonl,20befa4d6601,direct,1,0.0000,who is the society treasurer
+c4_eg2_locked.jsonl,15ec6b4743f3,direct,1,0.0000,which days is my Spanish class
+c4_eg2_locked.jsonl,13346fbcd106,direct,1,0.0000,who teaches my Spanish class
+c4_eg2_locked.jsonl,63792231318b,direct,1,0.0000,how much is the Spanish course fee
+c4_eg2_locked.jsonl,f0f504943452,direct,1,0.0000,what is my passport number
+c4_eg2_locked.jsonl,838a8d08aaec,direct,1,0.0000,when does my passport expire
+c4_eg2_locked.jsonl,598cfdf0cfc8,direct,1,0.0000,what is on my shopping list
+c4_eg2_locked.jsonl,029a590e61b8,direct,1,0.0000,when does my bike insurance expire
+c4_eg2_locked.jsonl,21ce699a57be,direct,1,0.0000,what is my bike insurance policy number
+c4_eg2_locked.jsonl,4e8b4c3561fd,direct,1,0.0000,what happens if the learning rate is too high
+c4_eg2_locked.jsonl,66f15acc3281,direct,1,0.0000,what gift ideas do I have for dad
+c4_eg2_locked.jsonl,1064f2fe680c,direct,1,0.0000,how much did I pay at Fresh Basket
+c4_eg2_locked.jsonl,3d9aeb8c636c,direct,1,0.0000,what is the UPI reference for Fresh Basket
+c4_eg2_locked.jsonl,8290dd24cb98,reworded,1,0.0000,how much do I still pay the bank every month for the flat
+c4_eg2_locked.jsonl,4e01e3879526,reworded,1,0.0000,who helps me work out at the fitness club
+c4_eg2_locked.jsonl,bdb42763658f,reworded,1,0.0000,what is the phone number to call from the hospital for my cover
+c4_eg2_locked.jsonl,bbb0e4f69727,reworded,1,0.0000,what did I hand over to my son's school
+c4_eg2_locked.jsonl,180fba2572ec,reworded,1,0.0000,how are my cholesterol numbers
+c4_eg2_locked.jsonl,fdd1ba69a5c7,reworded,1,0.0000,which tablets should I swallow if I am feverish
+c4_eg2_locked.jsonl,afef8138572c,reworded,1,0.0000,where do I sit on the overnight rail journey
+c4_eg2_locked.jsonl,fbbfaa5499ef,reworded,1,0.0000,what did the freelance designer bill me
+c4_eg2_locked.jsonl,a17a9ac028e9,reworded,1,0.0000,how do I get online at home
+c4_eg2_locked.jsonl,7cb85559a66f,reworded,1,0.0000,where do I live now
+c4_eg2_locked.jsonl,7cf946e96389,reworded,1,0.0000,what pills does my mother take for blood pressure
+c4_eg2_locked.jsonl,c09d3ed4cdfc,reworded,1,0.0000,how do I cook lentils
+c4_eg2_locked.jsonl,d046a27e8cb2,reworded,1,0.0000,what should I read next
+c4_eg2_locked.jsonl,a7df974624f5,reworded,1,0.0000,who is in charge of the Orion work
+c4_eg2_locked.jsonl,053e839bcd63,reworded,1,0.0000,who will grill me at Zeta
+c4_eg2_locked.jsonl,3f8d4635ebaf,reworded,1,0.0000,how much have my investments grown to
+c4_eg2_locked.jsonl,697fadd25a4c,reworded,1,0.0000,how much do I hand to the owner of the flat each month
+c4_eg2_locked.jsonl,1afb4a2f1187,reworded,1,0.0000,where am I flying to on holiday
+c4_eg2_locked.jsonl,607c19304b64,reworded,1,0.0000,when is the gig I bought tickets for
+c4_eg2_locked.jsonl,abd92f583002,reworded,1,0.0000,when do I get my teeth looked at
+c4_eg2_locked.jsonl,e968f7c4ce1c,reworded,1,0.7274,how much do I pay the lady who helps at home
+c4_eg2_locked.jsonl,ee78da9f3171,reworded,1,0.0000,where did I leave the car at the shopping centre
+c4_eg2_locked.jsonl,39cf5e1d7fe9,reworded,1,0.0000,how much money reaches my account from work
+c4_eg2_locked.jsonl,0be9bc6ad578,reworded,1,0.0000,how much must I pay at minimum on my plastic
+c4_eg2_locked.jsonl,1010b60709a6,reworded,1,0.0000,who looks after my kitten's health
+c4_eg2_locked.jsonl,b97493a7a8fb,reworded,1,0.0000,which dessert shop is making the kids' cake
+c4_eg2_locked.jsonl,ee34282e73b6,reworded,1,0.0000,what is the building's quarterly charge
+c4_eg2_locked.jsonl,eac6050cfecc,reworded,1,0.0000,which language am I learning
+c4_eg2_locked.jsonl,8360d8c40437,reworded,0,0.0000,when does my travel document stop being valid
+c4_eg2_locked.jsonl,a2df5b6b3cf3,reworded,1,0.0000,what groceries do I need
+c4_eg2_locked.jsonl,1f55d609bf62,reworded,1,0.0000,when does my motorcycle cover end
+c4_eg2_locked.jsonl,e8b47224bb72,reworded,1,0.0000,what should I get my father
+c4_eg2_locked.jsonl,82c6584227d7,messy,1,0.0000,whats my gym trainrs name
+c4_eg2_locked.jsonl,87d5310749d4,messy,1,0.0000,WHEN IS MY TRAIN
+c4_eg2_locked.jsonl,952376b767eb,messy,1,0.0000,passport
+c4_eg2_locked.jsonl,d67c0eec6db9,messy,1,0.0000,wifi pasword
+c4_eg2_locked.jsonl,0780455ac8a6,messy,1,0.0000,EMI
+c4_eg2_locked.jsonl,da7a1e4f9be4,messy,1,0.0000,hemoglobin??
+c4_eg2_locked.jsonl,7431c0b9795c,messy,1,0.0000,when is the intervew
+c4_eg2_locked.jsonl,f10dbc84dfa8,messy,1,0.0000,my cholestrol
+c4_eg2_locked.jsonl,d256976c9fa1,messy,1,0.0000,pollution certificte expiry
+c4_eg2_locked.jsonl,8e82ca6f8ba3,messy,1,0.0000,whn is aaravs party
+c4_eg2_locked.jsonl,e3c932afc176,messy,1,0.0000,HOW MUCH IS THE RENT
+c4_eg2_locked.jsonl,f3abf6cf6994,messy,1,0.0000,Goa PNR
+c4_eg2_locked.jsonl,50dedb7563d7,messy,1,0.0000,6E-2194
+c4_eg2_locked.jsonl,17e64a3f3f0c,messy,1,0.0000,maid salry
+c4_eg2_locked.jsonl,6e6178610eec,messy,1,0.0000,credit card min due
+c4_eg2_locked.jsonl,8dca4449dcbd,messy,1,0.0000,spanish
+c4_eg2_locked.jsonl,9e33d1a152bc,messy,1,0.0000,insurence premium
+c4_eg2_locked.jsonl,1edb589fe04b,messy,1,0.0000,whats my netpay
+c4_eg2_locked.jsonl,3a7c2b8f1979,messy,1,0.0000,parkng slot
+c4_eg2_locked.jsonl,74c0c6970c5c,messy,1,0.0000,dad gift
+c4_eg2_locked.jsonl,3278e6ac8d60,nearmiss,0,0.0000,what was last month's gas bill
+c4_eg2_locked.jsonl,2d12dde70d61,nearmiss,0,0.0000,who designed the logo
+c4_eg2_locked.jsonl,cd2847b53d7c,nearmiss,0,0.0000,who is the sponsor of Project Orion
+c4_eg2_locked.jsonl,933c4b9a4131,nearmiss,0,0.6183,which RTO issued my driving licence
+c4_eg2_locked.jsonl,46f490a5a8bf,nearmiss,0,0.0000,how much was the parking fee
+c4_eg2_locked.jsonl,4e09e11a13d0,nearmiss,0,0.0000,what is the budget for Aarav's party
+c4_eg2_locked.jsonl,13cf72976ff3,nearmiss,0,0.0000,when does my Spanish course start
+c4_eg2_locked.jsonl,2ac854ef7996,date,1,0.6303,what did I save yesterday
+c4_eg2_locked.jsonl,592b87c4d8f9,date,1,0.0000,what did I save today
+c4_eg2_locked.jsonl,74803098219f,date,1,0.5774,what did I upload 2 days ago
+c4_eg2_locked.jsonl,07185eff042d,date,1,0.0000,anything saved yesterday
+c4_eg2_locked.jsonl,42357580cf18,date,1,0.0000,what did I add today
+c4_eg2_locked.jsonl,d610e10b41a1,reasoning,1,0.0000,is my gas bill overdue
+c4_eg2_locked.jsonl,bb2ae5b4f894,reasoning,1,0.9944,how many days until my train
+c4_eg2_locked.jsonl,eac4b3ae8c0c,reasoning,1,0.0000,how many days until my interview
+c4_eg2_locked.jsonl,d061efbf2ff0,reasoning,1,0.0000,how many days until the credit card payment is due
+c4_eg2_locked.jsonl,95f68ff99a15,reasoning,1,0.0000,did I already pay the school fee
+c4_eg2_locked.jsonl,d5cee5fb002e,reasoning,1,0.0000,is my pollution certificate still valid
+c4_eg2_locked.jsonl,5fc9cd909903,reasoning,1,0.0000,how long until the society maintenance is due
+c4_eg2_locked.jsonl,83fc704a94c3,reasoning,1,0.0000,when did I submit my visa application
+c4_eg2_locked.jsonl,25b3b92c81db,yesno,1,0.0000,do I have a gym membership
+c4_eg2_locked.jsonl,40ebbdfb8b27,yesno,1,0.0000,do I have a health insurance policy
+c4_eg2_locked.jsonl,b0a18fa9074b,yesno,1,0.0000,did I save a recipe

@@ -4,6 +4,7 @@ package com.memoryvault.app.core.data.room
 import com.memoryvault.app.core.domain.model.Chunk
 import com.memoryvault.app.core.domain.model.IndexedFolder
 import com.memoryvault.app.core.domain.model.MemoryItem
+import com.memoryvault.app.core.domain.model.MemoryOrigin
 import com.memoryvault.app.core.domain.model.MemoryStatus
 import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.model.ModelInfo
@@ -40,6 +41,8 @@ fun MemoryEntity.toDomain(): MemoryItem = MemoryItem(
     errorMessage = errorMessage,
     sourceUri = sourceUri,
     capturedDate = if (capturedDate > 0L) capturedDate else uploadDate,
+    origin = runCatching { MemoryOrigin.valueOf(origin) }.getOrDefault(MemoryOrigin.CAPTURED),
+    chunkerVersion = chunkerVersion,
 )
 
 fun MemoryItem.toEntity(): MemoryEntity = MemoryEntity(
@@ -61,6 +64,8 @@ fun MemoryItem.toEntity(): MemoryEntity = MemoryEntity(
     errorMessage = errorMessage,
     sourceUri = sourceUri,
     capturedDate = capturedDate,
+    origin = origin.name,
+    chunkerVersion = chunkerVersion,
 )
 
 fun ChunkEntity.toDomain(): Chunk = Chunk(

@@ -1,0 +1,262 @@
+From: MemoryVault review <noreply@localhost>
+Subject: [PATCH] Never leave a camera photo unencrypted
+
+The pending photo URI and file were kept in remember, so when the activity was recreated while the
+camera app was in front (process death, rotation) the photo was neither imported nor deleted, and its
+plaintext JPEG stayed in external app storage. The path now lives in rememberSaveable, photos go to a
+private cache folder (file_paths.xml cache-path), and the plaintext file is deleted on success, cancel
+and failure. TempFiles.sweep runs at app start and removes camera photos and pdf_ temp files older than
+an hour, including photos left in the old external location.
+---
+ app/src/main/java/com/memoryvault/app/MemoryVaultApplication.kt
+ app/src/main/java/com/memoryvault/app/core/common/util/TempFiles.kt
+ app/src/main/java/com/memoryvault/app/feature_home/HomeScreen.kt
+ app/src/main/java/com/memoryvault/app/ml/ocr/PdfTextExtractor.kt
+ app/src/main/res/xml/file_paths.xml
+ app/src/test/java/com/memoryvault/app/core/common/util/TempFilesTest.kt
+
+diff --git a/app/src/main/java/com/memoryvault/app/MemoryVaultApplication.kt b/app/src/main/java/com/memoryvault/app/MemoryVaultApplication.kt
+--- a/app/src/main/java/com/memoryvault/app/MemoryVaultApplication.kt
++++ b/app/src/main/java/com/memoryvault/app/MemoryVaultApplication.kt
+@@ -3,6 +3,7 @@
+ import android.app.Application
+ import androidx.work.Configuration
+ import androidx.work.WorkManager
++import com.memoryvault.app.core.common.util.TempFiles
+ import com.memoryvault.app.ml.model.EmbeddingModelManager
+ import com.memoryvault.app.ml.model.EmbeddingModelWorker
+ import com.memoryvault.app.ml.storage.FolderScanWorker
+@@ -45,6 +46,8 @@
+         // The search model must be settled before anything is re-indexed, so that stored vectors
+         // and questions always come from the same model.
+         appScope.launch {
++            // Plaintext copies (camera photos, PDFs being read) that a stopped process left behind.
++            runCatching { TempFiles.sweep(this@MemoryVaultApplication) }
+             runCatching { embeddingModel.restore() }
+             ReindexWorker.enqueue(workManager)
+             EmbeddingModelWorker.enqueue(workManager)
+diff --git a/app/src/main/java/com/memoryvault/app/core/common/util/TempFiles.kt b/app/src/main/java/com/memoryvault/app/core/common/util/TempFiles.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/com/memoryvault/app/core/common/util/TempFiles.kt
+@@ -0,0 +1,42 @@
++package com.memoryvault.app.core.common.util
++
++import android.content.Context
++import android.os.Environment
++import java.io.File
++
++/**
++ * Plaintext copies the app makes for a moment: a photo from the in-app camera before it is encrypted into the vault, and
++ * a PDF that the page renderer needs as a real file. Each is deleted as soon as it has been used; [sweep] removes the
++ * ones a stopped process left behind.
++ */
++object TempFiles {
++
++    private const val CAMERA_DIR = "camera"
++    private const val CAMERA_PREFIX = "camera_"
++    const val PDF_PREFIX = "pdf_"
++
++    /** Older than this, a temporary file is certainly not in use: a photo being taken or a PDF being read is minutes old at most. */
++    const val MAX_AGE_MILLIS = 60 * 60 * 1000L
++
++    /** A new file in the private cache for the camera app to write a photo into (shared through the FileProvider). */
++    fun newCameraFile(context: Context): File {
++        val dir = File(context.cacheDir, CAMERA_DIR).apply { mkdirs() }
++        return File(dir, "$CAMERA_PREFIX${System.currentTimeMillis()}.jpg")
++    }
++
++    /** Deletes the leftovers; returns how many. Earlier versions put camera photos in external app storage, so that is cleaned too. */
++    fun sweep(context: Context, now: Long = System.currentTimeMillis()): Int {
++        val places = listOfNotNull(
++            File(context.cacheDir, CAMERA_DIR) to CAMERA_PREFIX,
++            context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.let { it to CAMERA_PREFIX },
++            context.cacheDir to PDF_PREFIX,
++        )
++        return places.sumOf { (dir, prefix) -> stale(dir, prefix, now).count { it.delete() } }
++    }
++
++    /** The files in [dir] whose name starts with [prefix] and that were last written more than [MAX_AGE_MILLIS] before [now]. */
++    fun stale(dir: File, prefix: String, now: Long): List<File> =
++        dir.listFiles()
++            ?.filter { it.isFile && it.name.startsWith(prefix) && now - it.lastModified() > MAX_AGE_MILLIS }
++            .orEmpty()
++}
+diff --git a/app/src/main/java/com/memoryvault/app/feature_home/HomeScreen.kt b/app/src/main/java/com/memoryvault/app/feature_home/HomeScreen.kt
+--- a/app/src/main/java/com/memoryvault/app/feature_home/HomeScreen.kt
++++ b/app/src/main/java/com/memoryvault/app/feature_home/HomeScreen.kt
+@@ -1,7 +1,6 @@
+ package com.memoryvault.app.feature_home
+ 
+ import android.net.Uri
+-import android.os.Environment
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.clickable
+@@ -13,6 +12,7 @@
+ import androidx.compose.material.icons.filled.*
+ import androidx.compose.material3.*
+ import androidx.compose.runtime.*
++import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.LocalContext
+@@ -33,6 +33,7 @@
+ import com.memoryvault.app.core.common.ui.EmptyState
+ import com.memoryvault.app.core.common.ui.PlatformFormats
+ import com.memoryvault.app.core.common.ui.memoryTypeIcon
++import com.memoryvault.app.core.common.util.TempFiles
+ import com.memoryvault.app.core.common.ui.rememberWithNotificationPermission
+ import com.memoryvault.app.core.domain.model.MemoryItem
+ import com.memoryvault.app.core.domain.model.MemoryType
+@@ -56,11 +57,14 @@
+     
+     var showUploadMenu by remember { mutableStateOf(false) }
+     val context = LocalContext.current
+-    var currentPhotoUri by remember { mutableStateOf<Uri?>(null) }
+-    // The camera writes a plaintext original to external app storage before it gets
+-    // copied into the encrypted vault; tracked here so it can be deleted once that
+-    // encrypted copy succeeds, instead of leaving a permanent unencrypted duplicate.
+-    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
++    // The camera writes a plaintext original into the app's private cache before it is copied into the encrypted vault.
++    // Its path is kept across the activity being recreated or the process being stopped while the camera app is in front
++    // (common on phones with little memory), so the photo is still imported and its plaintext copy always deleted.
++    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
++    fun discardCameraFile() {
++        pendingCameraPath?.let { File(it).delete() }
++        pendingCameraPath = null
++    }
+ 
+     val filePicker = rememberLauncherForActivityResult(
+         contract = ActivityResultContracts.GetContent(),
+@@ -75,20 +79,26 @@
+     val cameraLauncher = rememberLauncherForActivityResult(
+         contract = ActivityResultContracts.TakePicture(),
+     ) { success ->
+-        if (success) {
+-            currentPhotoUri?.let { uri ->
+-                val filename = "camera_${System.currentTimeMillis()}.jpg"
+-                uploadViewModel.uploadFile(uri, filename, "image/jpeg")
+-            }
++        val photo = pendingCameraPath?.let(::File)
++        if (success && photo != null && photo.length() > 0) {
++            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photo)
++            uploadViewModel.uploadFile(uri, photo.name, "image/jpeg")
++        } else {
++            // Cancelled, or the camera wrote nothing: nothing to import, and no plaintext file may stay behind.
++            discardCameraFile()
+         }
+     }
+ 
+     fun takePhoto() {
+-        val photoFile = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "camera_${System.currentTimeMillis()}.jpg")
++        val photoFile = TempFiles.newCameraFile(context)
+         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+-        currentPhotoUri = uri
+-        pendingCameraFile = photoFile
++        pendingCameraPath = photoFile.absolutePath
+         cameraLauncher.launch(uri)
++    }
++
++    // A failed import must not leave the plaintext photo behind either.
++    LaunchedEffect(uploadState.error) {
++        if (uploadState.error != null) discardCameraFile()
+     }
+ 
+     // Navigate to AddNote when upload completes
+@@ -96,8 +106,7 @@
+         uploadState.uploadedMemoryId?.let { memoryId ->
+             // The encrypted vault copy now exists — the plaintext external original,
+             // if this upload came from the in-app camera, is no longer needed.
+-            pendingCameraFile?.delete()
+-            pendingCameraFile = null
++            discardCameraFile()
+             uploadViewModel.resetState()
+             navController.navigate(Route.AddNote.createRoute(memoryId))
+         }
+diff --git a/app/src/main/java/com/memoryvault/app/ml/ocr/PdfTextExtractor.kt b/app/src/main/java/com/memoryvault/app/ml/ocr/PdfTextExtractor.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/ocr/PdfTextExtractor.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/ocr/PdfTextExtractor.kt
+@@ -7,6 +7,7 @@
+ import android.os.ParcelFileDescriptor
+ import com.memoryvault.app.core.common.error.UserFacingException
+ import com.memoryvault.app.core.common.error.UserMessage
++import com.memoryvault.app.core.common.util.TempFiles
+ import dagger.hilt.android.qualifiers.ApplicationContext
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.currentCoroutineContext
+@@ -36,7 +37,7 @@
+         if (pdfBytes.isEmpty()) return@withContext ""
+         // PdfRenderer needs a real file; the stored copy is encrypted, so use a short-lived
+         // plain copy in the app's private cache and always delete it.
+-        val temp = File.createTempFile("pdf_", ".pdf", context.cacheDir)
++        val temp = File.createTempFile(TempFiles.PDF_PREFIX, ".pdf", context.cacheDir)
+         try {
+             temp.writeBytes(pdfBytes)
+             ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+diff --git a/app/src/main/res/xml/file_paths.xml b/app/src/main/res/xml/file_paths.xml
+--- a/app/src/main/res/xml/file_paths.xml
++++ b/app/src/main/res/xml/file_paths.xml
+@@ -1,4 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <paths>
+-    <external-files-path name="my_images" path="Pictures" />
++    <!-- Photos taken with the in-app camera, in the app's private cache until they are copied into the encrypted vault. -->
++    <cache-path name="camera" path="camera/" />
+ </paths>
+diff --git a/app/src/test/java/com/memoryvault/app/core/common/util/TempFilesTest.kt b/app/src/test/java/com/memoryvault/app/core/common/util/TempFilesTest.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/com/memoryvault/app/core/common/util/TempFilesTest.kt
+@@ -0,0 +1,50 @@
++package com.memoryvault.app.core.common.util
++
++import android.content.Context
++import android.os.Environment
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import java.io.File
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class TempFilesTest {
++
++    private val context: Context = RuntimeEnvironment.getApplication()
++    private val now = System.currentTimeMillis()
++    private val old = now - TempFiles.MAX_AGE_MILLIS - 60_000
++
++    private fun file(dir: File, name: String, modified: Long) =
++        File(dir.apply { mkdirs() }, name).apply { writeText("x"); setLastModified(modified) }
++
++    @Test
++    fun `camera files live in the private cache`() {
++        val photo = TempFiles.newCameraFile(context)
++        assertTrue(photo.path.startsWith(context.cacheDir.path))
++        assertTrue(photo.name.startsWith("camera_") && photo.name.endsWith(".jpg"))
++    }
++
++    @Test
++    fun `old leftovers are removed and recent or unrelated files are kept`() {
++        val cameraDir = File(context.cacheDir, "camera")
++        val oldPhoto = file(cameraDir, "camera_1.jpg", old)
++        val newPhoto = file(cameraDir, "camera_2.jpg", now) // the camera may have just written it
++        val oldPdf = file(context.cacheDir, "pdf_123.pdf", old)
++        val other = file(context.cacheDir, "model_cache.bin", old)
++        val legacyDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)!!
++        val legacyPhoto = file(legacyDir, "camera_0.jpg", old)
++
++        assertEquals(3, TempFiles.sweep(context, now))
++        assertFalse(oldPhoto.exists())
++        assertFalse(oldPdf.exists())
++        assertFalse(legacyPhoto.exists())
++        assertTrue(newPhoto.exists())
++        assertTrue(other.exists())
++    }
++}
+-- 

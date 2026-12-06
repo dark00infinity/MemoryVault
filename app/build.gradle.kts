@@ -19,27 +19,34 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+fun signingValue(property: String, environment: String): String? =
+    keystoreProperties.getProperty(property) ?: System.getenv(environment)
+
 android {
     namespace = "com.memoryvault.app"
-    compileSdk = 36
+    // 36.1 (SDK extension level 20): androidx.pdf needs a compile SDK of extension level 19 or higher. The app still targets 36.
+    compileSdk {
+        version = release(36) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.memoryvault.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        // The upload key comes from keystore.properties (git-ignored) or MEMORYVAULT_* environment variables, never from a committed file.
+        if (signingValue("storeFile", "MEMORYVAULT_STORE_FILE") != null) {
             create("release") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(signingValue("storeFile", "MEMORYVAULT_STORE_FILE")!!)
+                storePassword = signingValue("storePassword", "MEMORYVAULT_STORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "MEMORYVAULT_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "MEMORYVAULT_KEY_PASSWORD")
             }
         }
     }
@@ -49,13 +56,22 @@ android {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 
+    // The measurement build: a debug build under its own application id (com.memoryvault.app.lab), so quality runs and
+    // experiments have their own data folder and can never open, change or re-embed the real vault of the installed app.
+    // Build and test it with -Plab: ./gradlew :app:assembleLab :app:assembleLabAndroidTest -Plab
+    testBuildType = if (project.hasProperty("lab")) "lab" else "debug"
+
     buildTypes {
+        create("lab") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".lab"
+            matchingFallbacks += "debug"
+        }
         release {
-            if (keystorePropertiesFile.exists()) {
+            if (signingValue("storeFile", "MEMORYVAULT_STORE_FILE") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // The llama.cpp engine is built for arm64-v8a and x86_64 only, so 32-bit
-            // ABIs would crash on first AI use; ship arm64 only for real devices.
+            // The native engines (LiteRT-LM, SQLCipher) are shipped for arm64-v8a and x86_64; ship arm64 only for real devices.
             // For a release build that must run on the emulator: -Pabis=arm64-v8a,x86_64
             val abis = (project.findProperty("abis") as String?) ?: "arm64-v8a"
             ndk { abiFilters += abis.split(",").map { it.trim() } }
@@ -65,6 +81,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // The release build (R8 and all) under the lab application id and debug key, to run it on the phone next to the real app.
+        create("labRelease") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".lab"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 
@@ -92,9 +115,8 @@ android {
     }
 
     packaging {
-        // The GGUF engine discovers its ggml CPU backend libraries by scanning the
-        // native library directory, so they must be extracted to disk at install
-        // time instead of being loaded straight from inside the APK.
+        // Native libraries are extracted to disk at install time. Needed first by llama.cpp (removed, task P9.4); every
+        // measurement of LiteRT-LM on the phone was made this way, so it stays until a device run shows the other works.
         jniLibs { useLegacyPackaging = true }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -143,9 +165,9 @@ dependencies {
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
-
-    // Coil
-    implementation(libs.coil.compose)
+    implementation(libs.androidx.pdf.document.service)
+    implementation(libs.mlkit.text.recognition.devanagari)
+    implementation(libs.mlkit.document.scanner)
 
     // ML Kit OCR
 
@@ -157,30 +179,30 @@ dependencies {
     // SAF folder auto-indexing
     implementation(libs.androidx.documentfile)
 
-    // On-device llama.cpp engine (built from upstream examples/llama.android, see libs/README.md)
-    implementation(files("../libs/llama-android-release.aar"))
-
     // Security
-    implementation(libs.androidx.security.crypto)
+    implementation(libs.tink.android)
+    // Only the compatibility test uses the deprecated library, to write files the way earlier versions did.
+    androidTestImplementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation(libs.okhttp)
 
     // Unit tests
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
-    testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
 
     // Instrumented tests
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.room.testing)
     // Google's LiteRT-LM runtime: runs the language model on the GPU or CPU (see ml/llm).
     implementation(libs.litertlm.android)
+    // No test calls it; it keeps the instrumented test runner and Espresso newer than Compose's test library asks for.
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

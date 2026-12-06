@@ -1,0 +1,346 @@
+From: MemoryVault review <noreply@localhost>
+Subject: [PATCH] Verify answers against the saved text, not the whole prompt
+
+The answer check compared values against the full prompt, which includes the system prompt's worked
+examples (Rs 20,000, "(3 days ago)") and today's date, so a model that copied one of those passed.
+PromptBuilder.buildEvidence returns the part of the prompt that comes from the saved items (period note,
+annotated chunks, notes, question). RetrievalResult and AnswerRequest carry it, and LlmService verifies
+against it. Requests without it fall back to AnswerVerifier.evidenceIn(prompt). The prompt the model
+sees is unchanged.
+---
+ app/src/androidTest/java/com/memoryvault/app/quality/QualityHarness.kt
+ app/src/main/java/com/memoryvault/app/core/domain/model/Models.kt
+ app/src/main/java/com/memoryvault/app/core/domain/usecase/UseCases.kt
+ app/src/main/java/com/memoryvault/app/feature_home/SearchViewModel.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/AnswerSupport.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/AnswerVerifier.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/PromptBuilder.kt
+ app/src/main/java/com/memoryvault/app/ml/rag/RetrievalPipeline.kt
+ app/src/test/java/com/memoryvault/app/ml/rag/AnswerEvidenceTest.kt
+
+diff --git a/app/src/androidTest/java/com/memoryvault/app/quality/QualityHarness.kt b/app/src/androidTest/java/com/memoryvault/app/quality/QualityHarness.kt
+--- a/app/src/androidTest/java/com/memoryvault/app/quality/QualityHarness.kt
++++ b/app/src/androidTest/java/com/memoryvault/app/quality/QualityHarness.kt
+@@ -159,7 +159,7 @@
+         llm.ensureModelLoaded()
+         val retrieval = pipeline.retrieve(trimmed)
+         val text = StringBuilder()
+-        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords)
++        var request = AnswerRequest(retrieval.augmentedPrompt, trimmed, retrieval.chunks, retrieval.listing, retrieval.several, retrieval.itemNames, retrieval.datesChecked, retrieval.highlightWords, retrieval.evidence)
+         // -e mode select: first choose the lines that hold the answer (several asks, shuffled), then answer from those only.
+         // -e mode gate: the same choice only decides whether to answer; the answer is then written from the full text.
+         val mode = InstrumentationRegistry.getArguments().getString("mode")
+@@ -173,7 +173,7 @@
+             if (selection.abstained) return retrieval to llm.notFoundMessage
+             if (mode == "select") {
+                 val chosen = selection.lines.map { it.chunk.copy(text = it.text) }
+-                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null)
++                request = AnswerRequest(promptBuilder.buildPrompt(trimmed, chosen, memories), trimmed, chosen, null, evidence = promptBuilder.buildEvidence(trimmed, chosen, memories))
+             }
+         }
+         llm.generateStream(request).collect { text.append(it) }
+diff --git a/app/src/main/java/com/memoryvault/app/core/domain/model/Models.kt b/app/src/main/java/com/memoryvault/app/core/domain/model/Models.kt
+--- a/app/src/main/java/com/memoryvault/app/core/domain/model/Models.kt
++++ b/app/src/main/java/com/memoryvault/app/core/domain/model/Models.kt
+@@ -110,6 +110,8 @@
+     val itemNames: Map<String, String> = emptyMap(),
+     /** True when the items were picked for having a date in the period the question names. */
+     val datesChecked: Boolean = false,
++    /** The part of [augmentedPrompt] that comes from the saved items (see PromptBuilder.buildEvidence); answers are checked against it. */
++    val evidence: String = "",
+ )
+ 
+ data class SearchResult(
+diff --git a/app/src/main/java/com/memoryvault/app/core/domain/usecase/UseCases.kt b/app/src/main/java/com/memoryvault/app/core/domain/usecase/UseCases.kt
+--- a/app/src/main/java/com/memoryvault/app/core/domain/usecase/UseCases.kt
++++ b/app/src/main/java/com/memoryvault/app/core/domain/usecase/UseCases.kt
+@@ -40,7 +40,7 @@
+             retrievalPipeline.buildPrompt(question, emptyList(), emptyList())
+         }
+         val response = StringBuilder()
+-        llmService.generateStream(AnswerRequest(fullPrompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords)).collect { token ->
++        llmService.generateStream(AnswerRequest(fullPrompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence)).collect { token ->
+             response.append(token)
+             emit(AskEvent.Token(token))
+         }
+diff --git a/app/src/main/java/com/memoryvault/app/feature_home/SearchViewModel.kt b/app/src/main/java/com/memoryvault/app/feature_home/SearchViewModel.kt
+--- a/app/src/main/java/com/memoryvault/app/feature_home/SearchViewModel.kt
++++ b/app/src/main/java/com/memoryvault/app/feature_home/SearchViewModel.kt
+@@ -113,7 +113,7 @@
+                     answerSources = retrievalResult.sources,
+                     highlightWords = retrievalResult.highlightWords,
+                 )
+-                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords)).collect { token ->
++                llmService.generateStream(AnswerRequest(prompt, question, retrievalResult.chunks, retrievalResult.listing, retrievalResult.several, retrievalResult.itemNames, retrievalResult.datesChecked, retrievalResult.highlightWords, retrievalResult.evidence)).collect { token ->
+                     _uiState.value = _uiState.value.copy(
+                         quickAnswer = _uiState.value.quickAnswer + token,
+                     )
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/AnswerSupport.kt b/app/src/main/java/com/memoryvault/app/ml/rag/AnswerSupport.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/AnswerSupport.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/AnswerSupport.kt
+@@ -22,6 +22,11 @@
+     val datesChecked: Boolean = false,
+     /** The question's informative words (picked from the saved text), used to find the passage that answers it without a model. */
+     val focusWords: List<String> = emptyList(),
++    /**
++     * The saved text the answer may quote (see PromptBuilder.buildEvidence). When empty, it is cut out of [prompt]
++     * (see AnswerVerifier.evidenceIn), so values from the instructions never count as support.
++     */
++    val evidence: String = "",
+ )
+ 
+ /**
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/AnswerVerifier.kt b/app/src/main/java/com/memoryvault/app/ml/rag/AnswerVerifier.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/AnswerVerifier.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/AnswerVerifier.kt
+@@ -39,6 +39,18 @@
+     /** [text] with the commas that group digits removed. */
+     private fun ungrouped(text: String): String = GROUP_SEPARATOR.replace(text, "")
+ 
++    /**
++     * The part of a prompt built by PromptBuilder that holds the saved text: from the first context or notes block, or
++     * failing that the question, to the end. The instructions before it carry worked examples ("Rs 20,000") and today's
++     * date, which must never count as support. A prompt in another format is returned whole.
++     */
++    fun evidenceIn(prompt: String): String {
++        val start = listOf(prompt.indexOf("<context>"), prompt.indexOf("<user_notes>"), prompt.lastIndexOf("\nQuestion: "))
++            .filter { it >= 0 }
++            .minOrNull() ?: return prompt
++        return prompt.substring(start).trimStart()
++    }
++
+     /** True when every exact value in [answer] is supported by [context]. */
+     fun isSupported(answer: String, context: String): Boolean = unsupportedValues(answer, context).isEmpty()
+ 
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt b/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/LlmService.kt
+@@ -181,7 +181,9 @@
+                 detector.matched -> emit(notFoundMessage)
+                 stopRequested -> if (answer.isNotEmpty()) emit(sanitizer.clean(answer.toString()))
+                 else -> {
+-                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), request.prompt)
++                    // Checked against the saved text only: the instructions' worked examples and today's date are not evidence.
++                    val evidence = request.evidence.ifBlank { AnswerVerifier.evidenceIn(request.prompt) }
++                    val unsupported = AnswerVerifier.unsupportedValues(answer.toString(), evidence)
+                     if (unsupported.isEmpty()) {
+                         typed(answer.toString(), sanitizer)
+                     } else {
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/PromptBuilder.kt b/app/src/main/java/com/memoryvault/app/ml/rag/PromptBuilder.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/PromptBuilder.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/PromptBuilder.kt
+@@ -66,41 +66,58 @@
+         memories: List<MemoryItem>,
+         dateNote: String? = null,
+         nowMillis: Long = System.currentTimeMillis(),
+-    ): String {
+-        val contextBlock = buildString {
+-            if (chunks.isNotEmpty()) {
+-                append("<context>\n")
+-                chunks.forEachIndexed { index, chunk ->
+-                    val mem = memories.firstOrNull { it.id == chunk.fileId }
+-                    val sourceName = mem?.filename ?: "Document"
+-                    val saved = mem?.let {
+-                        formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
+-                    }
+-                    append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
+-                    append(dateAnnotator.annotate(chunk.text, nowMillis))
+-                    append("\n\n")
++    ): String = buildString {
++        append(systemPrompt)
++        append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
++        if (dateNote != null) append("\n$dateNote")
++        append("\n\n")
++        append(contextBlock(chunks, memories, nowMillis))
++        append("Question: ")
++        append(question)
++    }
++
++    /**
++     * The part of the prompt that comes from the person's own data: the note about the period, the saved text with its
++     * date labels, their notes, and the question. A value in an answer must come from here. The instructions, their
++     * worked examples ("Rs 20,000", "(3 days ago)") and the line naming today's date are left out, so a value the model
++     * copied from them is never taken as supported by the saved text.
++     */
++    fun buildEvidence(
++        question: String,
++        chunks: List<Chunk>,
++        memories: List<MemoryItem>,
++        dateNote: String? = null,
++        nowMillis: Long = System.currentTimeMillis(),
++    ): String = buildString {
++        if (dateNote != null) append(dateNote).append("\n\n")
++        append(contextBlock(chunks, memories, nowMillis))
++        append("Question: ")
++        append(question)
++    }
++
++    /** The saved text (with date labels) and the notes, as the model reads them; empty when there are neither. */
++    private fun contextBlock(chunks: List<Chunk>, memories: List<MemoryItem>, nowMillis: Long): String = buildString {
++        if (chunks.isNotEmpty()) {
++            append("<context>\n")
++            chunks.forEachIndexed { index, chunk ->
++                val mem = memories.firstOrNull { it.id == chunk.fileId }
++                val sourceName = mem?.filename ?: "Document"
++                val saved = mem?.let {
++                    formatDate(if (it.capturedDate > 0) it.capturedDate else it.uploadDate)
+                 }
+-                append("</context>\n\n")
++                append("[${index + 1}] (Source: $sourceName${if (saved != null) ", saved $saved" else ""})\n")
++                append(dateAnnotator.annotate(chunk.text, nowMillis))
++                append("\n\n")
+             }
+-            val notes = memories.filter { it.userNote.isNotBlank() }
+-            if (notes.isNotEmpty()) {
+-                append("<user_notes>\n")
+-                notes.forEach { mem ->
+-                    append("- ${mem.filename}: ${mem.userNote}\n")
+-                }
+-                append("</user_notes>\n\n")
++            append("</context>\n\n")
++        }
++        val notes = memories.filter { it.userNote.isNotBlank() }
++        if (notes.isNotEmpty()) {
++            append("<user_notes>\n")
++            notes.forEach { mem ->
++                append("- ${mem.filename}: ${mem.userNote}\n")
+             }
+-        }
+-        return buildString {
+-            append(systemPrompt)
+-            append("\nToday is ${formatToday(nowMillis)}. Each source shows the date it was saved.")
+-            if (dateNote != null) append("\n$dateNote")
+-            append("\n\n")
+-            if (contextBlock.isNotBlank()) {
+-                append(contextBlock)
+-            }
+-            append("Question: ")
+-            append(question)
++            append("</user_notes>\n\n")
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/memoryvault/app/ml/rag/RetrievalPipeline.kt b/app/src/main/java/com/memoryvault/app/ml/rag/RetrievalPipeline.kt
+--- a/app/src/main/java/com/memoryvault/app/ml/rag/RetrievalPipeline.kt
++++ b/app/src/main/java/com/memoryvault/app/ml/rag/RetrievalPipeline.kt
+@@ -206,7 +206,8 @@
+         RetrievalResult(
+             chunks = ordered,
+             sources = if (noEvidence) emptyList() else promptBuilder.buildSources(ordered, memories, highlightWords),
+-            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote),
++            augmentedPrompt = promptBuilder.buildPrompt(question, ordered, memories, dateNote, now),
++            evidence = promptBuilder.buildEvidence(question, ordered, memories, dateNote, now),
+             listing = listing,
+             highlightWords = highlightWords,
+             dateNote = dateNote,
+diff --git a/app/src/test/java/com/memoryvault/app/ml/rag/AnswerEvidenceTest.kt b/app/src/test/java/com/memoryvault/app/ml/rag/AnswerEvidenceTest.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/java/com/memoryvault/app/ml/rag/AnswerEvidenceTest.kt
+@@ -0,0 +1,104 @@
++package com.memoryvault.app.ml.rag
++
++import com.memoryvault.app.core.domain.model.Chunk
++import com.memoryvault.app.core.domain.model.MemoryItem
++import com.memoryvault.app.core.domain.model.MemoryStatus
++import com.memoryvault.app.core.domain.model.MemoryType
++import com.memoryvault.app.testing.TestDates
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.util.Calendar
++
++/**
++ * Answers are checked against the saved text the model was given, not against the whole prompt: the instructions carry
++ * worked examples ("Rs 20,000", "(3 days ago)") and today's date, and a small model that copies one of those must be caught.
++ */
++class AnswerEvidenceTest {
++
++    private val promptBuilder = TestDates.promptBuilder()
++    private val now = TestDates.at(2026, Calendar.OCTOBER, 28)
++
++    private val memory = MemoryItem(
++        id = "f1",
++        filename = "rent_receipt.txt",
++        title = "Rent receipt",
++        uploadDate = TestDates.at(2026, Calendar.OCTOBER, 2),
++        modifiedDate = 0,
++        mimeType = "text/plain",
++        size = 100,
++        type = MemoryType.TEXT,
++        status = MemoryStatus.READY,
++        userNote = "landlord is Mr Sharma, flat 4B",
++    )
++    private val chunk = Chunk(id = "c1", text = "Monthly rent paid to Mr Sharma: Rs 18,500.", fileId = "f1", chunkIndex = 0)
++    private val question = "how much is my rent"
++
++    private val prompt = promptBuilder.buildPrompt(question, listOf(chunk), listOf(memory), nowMillis = now)
++    private val evidence = promptBuilder.buildEvidence(question, listOf(chunk), listOf(memory), nowMillis = now)
++
++    @Test
++    fun `the instructions hold values that are not in the saved text`() {
++        // The premise of these tests: if the prompt ever loses these, the checks below prove less.
++        assertTrue(prompt.contains("Rs 20,000"))
++        assertTrue(prompt.contains("3 days ago"))
++        assertTrue(prompt.contains("28 October 2026"))
++    }
++
++    @Test
++    fun `evidence is the end of the prompt the model reads`() {
++        assertTrue(prompt.endsWith(evidence))
++        assertTrue(evidence.contains("Rs 18,500"))
++        assertTrue(evidence.contains("flat 4B"))
++        assertTrue(evidence.endsWith("Question: $question"))
++    }
++
++    @Test
++    fun `evidence leaves out the instructions and today's date`() {
++        assertFalse(evidence.contains("Rs 20,000"))
++        assertFalse(evidence.contains("Today is"))
++        assertFalse(evidence.contains("Answer the question"))
++    }
++
++    @Test
++    fun `a value from the saved text or a note is supported`() {
++        assertTrue(AnswerVerifier.isSupported("Your rent is Rs 18,500.", evidence))
++        assertTrue(AnswerVerifier.isSupported("Your landlord Mr Sharma lives in flat 4B.", evidence))
++    }
++
++    @Test
++    fun `a value copied from a worked example is rejected`() {
++        assertEquals(listOf("20000"), AnswerVerifier.unsupportedValues("Your rent is Rs 20,000.", evidence))
++        assertFalse(AnswerVerifier.isSupported("You paid it 3 days ago.", evidence))
++    }
++
++    @Test
++    fun `today's date is not evidence for a saved value`() {
++        assertFalse(AnswerVerifier.isSupported("Your rent is due on 28 October.", evidence))
++    }
++
++    @Test
++    fun `the old check against the whole prompt accepted the copied values`() {
++        // Documents the bug this guards against.
++        assertTrue(AnswerVerifier.isSupported("Your rent is Rs 20,000.", prompt))
++    }
++
++    @Test
++    fun `evidence cut from a prompt matches the evidence built directly`() {
++        assertEquals(evidence, AnswerVerifier.evidenceIn(prompt))
++    }
++
++    @Test
++    fun `a period note is evidence`() {
++        val note = promptBuilder.nothingSavedNote(TestDates.at(2026, Calendar.OCTOBER, 12, 0)..TestDates.at(2026, Calendar.OCTOBER, 12, 23))
++        val withNote = promptBuilder.buildEvidence("what did I save on 12 oct", emptyList(), emptyList(), note, now)
++        assertTrue(AnswerVerifier.isSupported("Nothing was saved on 12 Oct 2026.", withNote))
++    }
++
++    @Test
++    fun `a prompt without context falls back to the question`() {
++        val bare = promptBuilder.buildPrompt("is my bill 9600", emptyList(), emptyList(), nowMillis = now)
++        assertEquals("Question: is my bill 9600", AnswerVerifier.evidenceIn(bare))
++    }
++}
+-- 

@@ -17,16 +17,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # The wrapper jar is not committed, so install Gradle directly.
+      # Caches Gradle; the version comes from gradle/wrapper/gradle-wrapper.properties.
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 9.4.1
 
       - name: Unit and integration tests
-        run: gradle :app:testDebugUnitTest --console=plain
+        run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - name: Lint and release build
-        run: gradle :app:lintRelease :app:assembleRelease --console=plain
+        run: ./gradlew :app:lintRelease :app:assembleRelease --console=plain
 
       - name: Keep test reports
         if: failure()
@@ -34,3 +32,43 @@ jobs:
         with:
           name: test-reports
           path: app/build/reports/tests
+
+  # The migration chain and the SQLCipher paths are instrumented tests: only a real SQLite and a real Keystore can show
+  # that an update will not lose the person's items, so they run on every pull request.
+  device-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Migration, encryption and recovery tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: true
+          script: >
+            ./gradlew :app:connectedDebugAndroidTest --console=plain
+            -Pandroid.testInstrumentationRunnerArguments.class=com.memoryvault.app.MigrationTest,com.memoryvault.app.DatabaseEncryptionDeviceTest,com.memoryvault.app.DatabaseSafetyDeviceTest,com.memoryvault.app.DatabaseRawKeyDeviceTest
+
+      - name: Keep test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test-reports
+          path: app/build/reports/androidTests

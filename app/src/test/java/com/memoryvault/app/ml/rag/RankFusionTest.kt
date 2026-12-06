@@ -166,4 +166,12 @@ class ContextSelectorTest {
         val c = candidates(chunk("a", "text"))
         assertTrue(ContextSelector.select(listOf("a"), c, maxChunks = 0, charBudget = 1000).isEmpty())
     }
+
+    @Test
+    fun `the budget can be counted in another unit`() {
+        // Two chunks of 10 characters, but one is all digits: by an estimate that counts every digit, it does not fit.
+        val c = candidates(chunk("a", "abcdefghij"), chunk("b", "1234567890"), chunk("c", "klmnopqrst"))
+        val chosen = ContextSelector.select(listOf("a", "b", "c"), c, maxChunks = 5, charBudget = 8, cost = { TokenEstimate.of(it.text) })
+        assertEquals(listOf("a", "c"), chosen.map { it.id })
+    }
 }

@@ -26,6 +26,16 @@ class HomeViewModel @Inject constructor(
 
     fun downloadAiModel() = aiModelManager.download()
 
+    val aiModelOptions = aiModelManager.options
+
+    fun cancelAiDownload() = aiModelManager.cancelDownload()
+
+    fun useMobileDataNow() = aiModelManager.useMobileDataNow()
+
+    fun useGeneralModelFile() = aiModelManager.useGeneralFile()
+
+    fun useSearchOnly() = aiModelManager.useSearchOnly()
+
     val recentMemories: StateFlow<List<MemoryItem>> = memoryRepository.getRecentMemories(20)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 

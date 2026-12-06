@@ -38,6 +38,8 @@ class InvarianceTest {
         Variant("shouted") { q, _ -> "  " + q.trim().uppercase() + " ???  " },
         Variant("chatty") { q, _ -> "hey so I was wondering if you could tell me, " + q.trim().replaceFirstChar { it.lowercase() } + " because I keep forgetting" },
         Variant("two typos") { q, r -> typo(typo(q, r), r) },
+        Variant("chatter at the end") { q, _ -> q.trim() + ", thanks, I always forget this and it is driving me mad" },
+        Variant("trailing punctuation") { q, _ -> q.trim().trimEnd('?', '.', '!') + " ?!" },
     )
 
     /** Swaps two neighbouring letters inside one word of at least five letters. */
@@ -99,6 +101,40 @@ class InvarianceTest {
         }
         say("RETRIEVAL with ${crowdedExtra} more items: $kept/$answered still in the top five; ranked first $firstBefore before, $firstAfter after")
         lost.forEach { say("  LOST  $it") }
+    }
+
+    /**
+     * Changes to the vault that should not change what is found for a question: the items saved in another order, one
+     * unrelated item added, and a copy of every item added (identical text is included once, so a copy must not push the
+     * original out). Retrieval only; needs no model. A question counts as lost when it was found as asked and is not now.
+     */
+    @Test
+    fun retrievalHoldsWhenTheVaultChangesInWaysThatShouldNotMatter() = runBlocking<Unit> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val facts = if (set == "locked") Locked.facts else Corpus.docs
+        val filler = if (set == "locked") 160 else 60
+        val docs = facts + Locked.distractors(filler)
+        val gold = cases().filter { it.docs.isNotEmpty() }
+        val baseline = gold.associateWith { rank(base, it, it.question) }
+        val answered = gold.filter { baseline.getValue(it) >= 0 }
+        val copies = docs.map { it.copy(name = "copy_of_" + it.name) }
+        val relations = listOf(
+            "vault saved in another order" to docs.shuffled(Random(5)),
+            "one unrelated item added" to docs + Doc("zz_garden_hose.txt", Kind.TEXT, lines = listOf("The garden hose is stored behind the shed."), daysAgo = 40),
+            "a copy of every item added" to docs + copies,
+        )
+        for ((name, vault) in relations) {
+            val changed = QualityHarness.create(context, vault)
+            var kept = 0
+            val lost = ArrayList<String>()
+            for (case in answered) {
+                val wanted = case.docs + case.docs.map { "copy_of_$it" }
+                val now = changed.pipeline.retrieve(case.question.trim()).chunks.map { it.fileId }.indexOfFirst { it in wanted }
+                if (now >= 0) kept++ else lost.add(case.question.trim())
+            }
+            say("RETRIEVAL $name: $kept/${answered.size} still in the top five (${answered.size - kept} lost)")
+            lost.forEach { say("  LOST  $it") }
+        }
     }
 
     /** Answers: right as asked, still right after the change. Needs the model. */

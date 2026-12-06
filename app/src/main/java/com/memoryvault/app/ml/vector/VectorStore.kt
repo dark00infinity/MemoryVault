@@ -1,5 +1,7 @@
 package com.memoryvault.app.ml.vector
 
+import android.util.Log
+import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.core.data.room.ChunkDao
 import com.memoryvault.app.ml.rag.EmbeddingService
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,10 @@ class VectorStore @Inject constructor(
      * Saves [embedding] for the chunk under the name of the model that made it ([model]; the model in
      * use unless told otherwise). A vector from another model, such as the stand-in used when the
      * embedder is unavailable, is saved but kept out of the index, and stays due for re-embedding.
+     *
+     * With [indexNow] false only the database is written. A caller that writes inside a database transaction must do
+     * that and call [addToIndex] after the commit: the index lock is held for seconds while the index is built from
+     * the database, and a write transaction must not wait for it.
      */
     suspend fun insert(
         chunkId: String,
@@ -48,9 +54,23 @@ class VectorStore @Inject constructor(
         @Suppress("UNUSED_PARAMETER") text: String,
         embedding: FloatArray,
         model: String = embeddingService.modelId,
+        indexNow: Boolean = true,
     ) = withContext(Dispatchers.IO) {
         // Persist embedding to Room as a compact BLOB
         chunkDao.updateEmbedding(chunkId, floatArrayToBytes(embedding), model)
+        if (indexNow) addToIndex(chunkId, fileId, embedding, model)
+    }
+
+    /**
+     * Adds a vector that is already saved to the in-memory index. Never call this inside a database transaction (see
+     * [insert]). A vector from another model than the one in use is left out.
+     */
+    suspend fun addToIndex(
+        chunkId: String,
+        fileId: String,
+        embedding: FloatArray,
+        model: String = embeddingService.modelId,
+    ) = withContext(Dispatchers.IO) {
         if (model != embeddingService.modelId) return@withContext
         // An index that exists is kept up to date in place; one that does not is built on demand.
         lock.withLock {
@@ -61,6 +81,8 @@ class VectorStore @Inject constructor(
 
     suspend fun search(query: String, topK: Int = 10): List<VectorSearchResult> = withContext(Dispatchers.IO) {
         val queryEmbedding = embeddingService.embedQuery(query)
+        // The question could not be embedded: no dense ranking, and the index is left as it is.
+        if (queryEmbedding.isEmpty()) return@withContext emptyList()
         val hits = lock.withLock { ensureIndex(queryEmbedding.size).search(queryEmbedding, topK) }
         if (hits.isEmpty()) return@withContext emptyList()
         val texts = chunkDao.getChunksByIds(hits.map { it.chunkId }).associate { it.id to it.text }
@@ -76,6 +98,7 @@ class VectorStore @Inject constructor(
     suspend fun warmUp() = withContext(Dispatchers.IO) {
         if (lock.withLock { index } != null) return@withContext
         val dimensions = embeddingService.embedQuery(WARM_UP_TEXT).size
+        if (dimensions == 0) return@withContext
         lock.withLock { ensureIndex(dimensions) }
         Unit
     }
@@ -101,18 +124,30 @@ class VectorStore @Inject constructor(
         index?.takeIf { it.dimensions == dimensions }?.let { return it }
         val model = embeddingService.modelId
         val built = FlatVectorIndex(dimensions, initialCapacity = chunkDao.getChunkCount().coerceAtLeast(1))
-        var offset = 0
+        var after = 0L
         while (true) {
-            val rows = chunkDao.getEmbeddingRows(LOAD_PAGE, offset, model)
+            val rows = chunkDao.getEmbeddingRows(LOAD_PAGE, after, model)
             if (rows.isEmpty()) break
             for (row in rows) {
                 if (row.embeddingBlob.size == dimensions * 4) built.add(row.id, row.fileId, bytesToFloatArray(row.embeddingBlob))
             }
-            offset += rows.size
+            after = rows.last().rowId
         }
         built.recomputeCentre()
         index = built
+        if (BuildConfig.DEBUG) logCensus(built.size)
         return built
+    }
+
+    /**
+     * Debug builds only: which models the saved vectors come from. Chunks left under the hash stand-in or an older
+     * model are not in the index, which would otherwise be invisible (see EmbedderTruncationTest).
+     */
+    private suspend fun logCensus(indexed: Int) {
+        runCatching {
+            val census = chunkDao.modelCensus().joinToString { "${it.model.ifEmpty { "none" }}=${it.chunks}" }
+            Log.i("VectorStore", "index built with $indexed vectors; chunks by embedding model: $census")
+        }
     }
 
     private fun floatArrayToBytes(arr: FloatArray): ByteArray {
