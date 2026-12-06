@@ -45,6 +45,37 @@ class AnswerVerifierTest {
     }
 
     @Test
+    fun `a reference with changed letters or cut from a longer reference is rejected`() {
+        assertFalse(AnswerVerifier.isSupported("Policy ICICI-7788", "Policy HDFC-7788"))
+        assertFalse(AnswerVerifier.isSupported("Reference ABC123", "Reference XABC123"))
+        assertTrue(AnswerVerifier.isSupported("Policy hdfc-7788", "Policy HDFC-7788"))
+    }
+
+    @Test
+    fun `an ordinal, a time of day or a unit is the number written another way`() {
+        assertTrue(AnswerVerifier.isSupported("Due on 1st December.", "Rent due 1 Dec 2026"))
+        assertTrue(AnswerVerifier.isSupported("It is due on the 10th.", "Due date: 10/12/2026"))
+        assertTrue(AnswerVerifier.isSupported("Your flight leaves at 7:15am.", "Departs 07:15"))
+        assertTrue(AnswerVerifier.isSupported("The file is 5MB.", "Size 5 MB"))
+        assertTrue(AnswerVerifier.isSupported("Pay Rs.500 now.", "Amount due Rs 500"))
+    }
+
+    @Test
+    fun `the number of an ordinal, a time or a unit is still checked`() {
+        assertFalse(AnswerVerifier.isSupported("Due on 2nd December.", "Rent due 1 Dec 2026"))
+        assertFalse(AnswerVerifier.isSupported("Your flight leaves at 8:15am.", "Departs 07:15"))
+        assertFalse(AnswerVerifier.isSupported("The file is 6MB.", "Size 5 MB"))
+        assertFalse(AnswerVerifier.isSupported("Pay Rs.600 now.", "Amount due Rs 500"))
+    }
+
+    @Test
+    fun `a reference with a single letter or a hyphen must match as written`() {
+        assertTrue(AnswerVerifier.isSupported("Your seat is 14A.", "Seat 14A"))
+        assertFalse(AnswerVerifier.isSupported("Your seat is 14B.", "Seat 14A"))
+        assertFalse(AnswerVerifier.isSupported("Your flight is 6X-512.", "Flight 6E-512"))
+    }
+
+    @Test
     fun `a sum or other value that was never saved is rejected`() {
         assertFalse(supported("You pay Rs 15,484.50 in total."))
     }

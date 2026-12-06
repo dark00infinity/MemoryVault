@@ -113,7 +113,7 @@ object BackupCodec {
         } catch (e: EOFException) {
             throw BackupException(BackupException.Reason.NOT_A_BACKUP, "The file is too short to be a backup", e)
         }
-        if (!magic.contentEquals(MAGIC)) throw BackupException(BackupException.Reason.NOT_A_BACKUP, "Not a MemoryVault backup")
+        if (!magic.contentEquals(MAGIC)) throw BackupException(BackupException.Reason.NOT_A_BACKUP, "Not a NavMemo backup")
         val version = data.read()
         if (version > VERSION) throw BackupException(BackupException.Reason.NEWER_VERSION, "Made by a newer version of the app (format $version)")
         if (version < 1) throw BackupException(BackupException.Reason.NOT_A_BACKUP, "Unknown format $version")

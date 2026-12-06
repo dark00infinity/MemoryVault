@@ -7,6 +7,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
+import com.memoryvault.app.core.common.ui.Bento
+import com.memoryvault.app.core.common.ui.BrutalButton
+import com.memoryvault.app.core.common.ui.BrutalSurface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,15 +31,14 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
 
     LaunchedEffect(uiState.saved) {
         if (uiState.saved) {
-            navController.navigate(Route.Home.route) {
-                popUpTo(Route.Home.route) { inclusive = true }
-            }
+            navController.popBackStack()
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text(stringResource(R.string.add_note_title)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -55,19 +57,12 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             uiState.memory?.let { memory ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                ) {
+                BrutalSurface(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = memoryTypeIcon(memory.type),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                        com.memoryvault.app.core.common.ui.MemoryTile(memory, size = 44.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = memory.filename,
@@ -89,7 +84,8 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                 onValueChange = viewModel::onTitleChange,
                 label = { Text(stringResource(R.string.field_title)) },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = com.memoryvault.app.core.common.ui.brutalFieldColors(),
                 singleLine = true,
             )
 
@@ -100,7 +96,8 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 120.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = com.memoryvault.app.core.common.ui.brutalFieldColors(),
                 placeholder = { Text(stringResource(R.string.field_note_example)) },
             )
 
@@ -109,7 +106,8 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                 onValueChange = viewModel::onTagsChange,
                 label = { Text(stringResource(R.string.field_tags)) },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = com.memoryvault.app.core.common.ui.brutalFieldColors(),
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.field_tags_example)) },
             )
@@ -120,21 +118,20 @@ fun AddNoteScreen(navController: NavController, memoryId: String) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(
+                BrutalButton(
                     onClick = { viewModel.skip() },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(28.dp),
-                ) { Text(stringResource(R.string.action_skip)) }
-                Button(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.surface,
+                ) { Text(stringResource(R.string.action_cancel), fontWeight = FontWeight.ExtraBold) }
+                BrutalButton(
                     onClick = { viewModel.save() },
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.weight(1f),
                     enabled = !uiState.isSaving,
                 ) {
                     if (uiState.isSaving) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Bento.Ink)
                     } else {
-                        Text(stringResource(R.string.action_save))
+                        Text(stringResource(R.string.action_save), fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }

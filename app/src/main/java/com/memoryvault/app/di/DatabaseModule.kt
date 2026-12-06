@@ -289,6 +289,12 @@ object DatabaseModule {
         val startedAt = android.os.SystemClock.elapsedRealtime()
         // First of all: an interrupted encryption leaves no file under the database's name until this puts one back.
         DatabaseEncryption.recoverInterrupted(context, name)
+        if (!context.getDatabasePath(name).exists() && DatabaseSafety.unacknowledgedCopies(context, name).isNotEmpty()) {
+            // The earlier file was set aside and nothing has taken its place: say so, and let the person decide (Home screen).
+            DatabaseSafety.recordFailure(context, "Your saved items could not be opened. A copy was kept; the vault is read-only until you start a new one.")
+            DatabaseSafety.runningOnRecovery = true
+            return temporary(context)
+        }
         val upgradedFrom = if (onTestJvm) {
             DatabaseSafety.snapshotIfUpgrading(context, name, MemoryVaultDatabase.VERSION)
         } else {

@@ -46,8 +46,9 @@ class DatabaseEncryptionDeviceTest {
     private fun insertNote(db: MemoryVaultDatabase, id: String, note: String) {
         db.openHelper.writableDatabase.execSQL(
             "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
-                "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
-                "VALUES ('$id','a.txt','a',1,1,'text/plain',1,'','$note','','','','','READY','TEXT','','',1)",
+                "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate, origin, chunkerVersion) " +
+                "VALUES (?,'a.txt','a',1,1,'text/plain',1,'',?,'','','','','READY','TEXT','','',1,'CAPTURED',1)",
+            arrayOf(id, note),
         )
     }
 

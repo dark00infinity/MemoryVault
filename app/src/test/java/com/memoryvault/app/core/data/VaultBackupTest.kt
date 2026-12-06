@@ -90,6 +90,19 @@ class VaultBackupTest {
     }
 
     @Test
+    fun `an import that cannot save the database row removes the copied file`() = runTest {
+        val source = backup("a long passphrase")
+        coEvery { memories.getMemoryById(any()) } returns null
+        coEvery { memories.insertMemory(any()) } throws IOException("database full")
+        coEvery { storage.deleteFile(any()) } returns Unit
+
+        assertTrue(runCatching { vault().import(source, "a long passphrase".toCharArray()) }.isFailure)
+
+        coVerify(exactly = 1) { storage.deleteFile("/stored/first.txt") }
+        assertEquals(emptyList<File>(), importLeftovers())
+    }
+
+    @Test
     fun `nothing is imported while the app runs on its recovery database`() = runTest {
         val source = backup("a long passphrase")
         DatabaseSafety.runningOnRecovery = true

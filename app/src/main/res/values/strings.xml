@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MemoryVault</string>
+    <string name="app_name">NavMemo</string>
+    <string name="home_tagline">Your memories, within reach</string>
+    <string name="welcome_title">Keep the little things close</string>
+    <string name="welcome_description">Save receipts, photos, documents and notes, then find anything by asking in plain words.</string>
+    <string name="welcome_search_hint">Everything stays on this phone, and works offline.</string>
+    <string name="home_library_label">YOUR LIBRARY</string>
 
     <!-- Shared -->
     <string name="action_ok">OK</string>
@@ -8,8 +13,6 @@
     <string name="action_delete">Delete</string>
     <string name="action_remove">Remove</string>
     <string name="action_save">Save</string>
-    <string name="action_skip">Skip</string>
-    <string name="action_add">Add</string>
     <string name="action_clear">Clear</string>
     <string name="action_download">Download</string>
     <string name="action_try_again">Try again</string>
@@ -17,8 +20,8 @@
     <string name="action_back">Back</string>
     <string name="loading">Loading…</string>
     <string name="settings">Settings</string>
+    <string name="setting_info_description">More information about %1$s</string>
     <string name="about">About</string>
-    <string name="saved_on">Saved %1$s</string>
 
     <!-- Home -->
     <string name="search_placeholder">Search or ask your memories</string>
@@ -26,31 +29,28 @@
     <string name="action_answering">Answering</string>
     <string name="action_clear_answer">Clear answer</string>
     <string name="answer_title">Answer</string>
-    <string name="answer_sources">Found in</string>
-    <string name="answer_disclaimer">Written by the on-device model and can be wrong. Check it against the text above.</string>
-    <string name="answer_summary_title">Summary</string>
+    <string name="answer_sources">Based on</string>
+    <string name="answer_disclaimer">Written by the on-device model and can be wrong. Check the sources below.</string>
     <string name="answer_searching">Searching memories…</string>
     <string name="answer_writing">Writing answer…</string>
     <string name="no_matching_memories">No matching memories</string>
+    <string name="search_failed">Search could not finish. Please try again.</string>
     <string name="no_matching_memories_hint">Ask from the same box or try different words</string>
-    <string name="no_memories_yet">No memories yet</string>
-    <string name="no_memories_yet_hint">Tap + to upload your first file</string>
-    <string name="recent_uploads">Recent Uploads</string>
     <string name="uploading">Uploading…</string>
     <string name="upload_failed_title">Upload Failed</string>
-    <string name="add_take_photo">Take a photo</string>
-    <string name="add_scan_document">Scan a document</string>
     <string name="scan_not_available">The document scanner is not available on this phone</string>
-    <string name="add_choose_file">Choose a photo or file</string>
-    <string name="cd_upload">Upload</string>
     <string name="ai_banner_title">Search works now. Want written answers too?</string>
+    <string name="vault_lost_title">Your saved items could not be opened</string>
+    <string name="vault_lost_text">A copy of them was kept on this phone, but this version cannot read it. Until you start a new vault this library is empty and adding items is paused.</string>
+    <string name="vault_lost_action">Start a new vault</string>
+    <string name="vault_lost_confirm_title">Start a new vault?</string>
+    <string name="vault_lost_confirm_text">The app restarts with an empty library. The kept copy stays on this phone, and \"Delete all my data\" in Settings removes it.</string>
     <string name="database_problem_title">Your saved items are safe</string>
-    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library, and adding new items is paused so nothing is saved where you cannot see it.</string>
+    <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update NavMemo to try again. Until then you are looking at a temporary empty library, and adding new items is paused so nothing is saved where you cannot see it.</string>
     <string name="ai_banner_offer">Optional: download the on-device AI once (%1$s GB). It waits for Wi-Fi unless you allow mobile data.</string>
     <string name="ai_downloading">Downloading… %1$d%%</string>
     <string name="ai_waiting_network">Waiting for Wi-Fi… %1$d%% done</string>
     <string name="action_use_mobile_data">Use mobile data</string>
-    <string name="splash_tagline">Your offline memory assistant</string>
 
     <!-- Answers -->
     <string name="answer_not_found">I couldn\'t find this information in your saved items.</string>
@@ -88,15 +88,15 @@
     <string name="backup_done_import">Added %1$d items; they are being read now. %2$d were already on this phone.</string>
     <string name="backup_failed">The export or import did not work. Nothing was changed.</string>
     <string name="backup_failed_wrong">Wrong passphrase, or the file is damaged.</string>
-    <string name="backup_failed_not_backup">This is not a MemoryVault export.</string>
+    <string name="backup_failed_not_backup">This is not a NavMemo export.</string>
     <string name="backup_failed_newer">This export was made by a newer version of the app. Update the app and try again.</string>
     <string name="backup_failed_truncated">The file is cut short. Copy it again and retry.</string>
     <string name="action_continue">Continue</string>
     <string name="reports_send">Send answer reports</string>
     <string name="reports_send_hint">%1$d saved on this phone. Opens a draft e-mail that you read and send yourself.</string>
-    <string name="share_target_label">Save to MemoryVault</string>
-    <string name="share_saved">Saved to MemoryVault</string>
-    <string name="share_nothing">Nothing that MemoryVault can read was shared</string>
+    <string name="share_target_label">Save to NavMemo</string>
+    <string name="share_saved">Saved to NavMemo</string>
+    <string name="share_nothing">Nothing that NavMemo can read was shared</string>
     <string name="source_added_automatically">added automatically</string>
     <string name="answer_only_automatic">Based only on a file that was added automatically from a watched folder. Check it before you rely on it.</string>
     <string name="answer_took_too_long">The answer model took too long, so here is what your saved items say: %1$s</string>
@@ -128,7 +128,6 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="settings_more_section">More</string>
     <string name="delete_all_data">Delete all my data</string>
     <string name="delete_all_title">Delete everything?</string>
     <string name="delete_all_text">This permanently deletes all your files, notes and search data. It cannot be undone.</string>
@@ -136,18 +135,18 @@
     <string name="remove_ai_text">Frees about %1$s GB. Search keeps working and you can download it again anytime.</string>
 
     <!-- Watched folders -->
-    <string name="folders_title">Auto-Index Folders</string>
+    <string name="folders_title">Watched folders</string>
     <string name="folders_scan_now">Scan now</string>
-    <string name="folders_add">Add Folder</string>
+    <string name="folders_add">Add folder</string>
     <string name="folders_empty">No folders watched yet</string>
     <string name="folders_empty_hint">Add a folder (Screenshots, Downloads, …) and new files there are read with on-device text recognition and made searchable automatically.</string>
-    <string name="folders_intro">Files added to these folders are read and made searchable in the background, with no need to open Upload.</string>
+    <string name="folders_intro">New files in these folders are read and made searchable in the background. You do not have to add them by hand.</string>
     <string name="folders_last_scanned">Last scanned %1$s</string>
     <string name="folders_not_scanned">Not scanned yet</string>
 
     <!-- Add note -->
-    <string name="add_note_title">Add Note</string>
-    <string name="add_note_intro">Attach a note to help you find this later</string>
+    <string name="add_note_title">Details</string>
+    <string name="add_note_intro">A note and tags make this easier to find later.</string>
     <string name="field_title">Title</string>
     <string name="field_note">Note (optional)</string>
     <string name="field_note_example">e.g. My car keys are inside this blue drawer.</string>
@@ -155,30 +154,18 @@
     <string name="field_tags_example">e.g. car, keys, important</string>
 
     <!-- Viewer -->
-    <string name="viewer_title">Viewer</string>
     <string name="memory_not_found">Memory not found</string>
     <string name="processing">Processing…</string>
-    <string name="action_reindex">Re-index</string>
     <string name="delete_memory_title">Delete Memory?</string>
     <string name="delete_memory_text">This will permanently delete this file and all its associated data.</string>
-    <string name="detail_title">Title</string>
     <string name="detail_filename">Filename</string>
     <string name="detail_type">Type</string>
     <string name="detail_size">Size</string>
     <string name="detail_saved">Saved</string>
-    <string name="detail_note">Note</string>
-    <string name="detail_tags">Tags</string>
-    <string name="detail_recognised_text">Recognised text</string>
-    <string name="detail_extracted_text">Extracted text</string>
-    <string name="detail_chunks">Search index</string>
-    <plurals name="chunks_indexed">
-        <item quantity="one">%1$d chunk indexed</item>
-        <item quantity="other">%1$d chunks indexed</item>
-    </plurals>
 
     <!-- About -->
     <string name="about_tagline">Your offline memory assistant.</string>
-    <string name="about_body">MemoryVault keeps your files, photos and notes on your phone and lets you find them by asking in plain language. Everything is stored encrypted on this device.</string>
+    <string name="about_body">NavMemo keeps your files, photos and notes on your phone and lets you find them by asking in plain language. Everything is stored encrypted on this device.</string>
     <string name="about_features_title">Key Features</string>
     <string name="about_feature_offline">Works offline after the one-time AI download (only Scan a document uses Google Play services)</string>
     <string name="about_feature_ocr">Reads text in photos, screenshots and PDFs</string>
@@ -193,8 +180,8 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="about_version">Version %1$s</string>
 
     <!-- App lock -->
-    <string name="lock_title">MemoryVault is locked</string>
-    <string name="biometric_prompt_title">Unlock MemoryVault</string>
+    <string name="lock_title">NavMemo is locked</string>
+    <string name="biometric_prompt_title">Unlock NavMemo</string>
     <string name="biometric_prompt_subtitle">Authenticate to open your vault</string>
 
     <!-- Errors -->
@@ -222,9 +209,8 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
     <string name="notification_channel_downloads">Downloads</string>
     <string name="notification_ai_download_title">Downloading the on-device AI</string>
-    <string name="action_retry_gpu">Try the GPU again</string>
     <string name="gpu_fallback_title">This phone can\'t run the fast AI model</string>
-    <string name="gpu_fallback_text">Its graphics chip could not start the model. You can use a larger version that also runs without it, which answers more slowly, or keep MemoryVault for search only. You can change this later in Settings.</string>
+    <string name="gpu_fallback_text">Its graphics chip could not start the model. You can use a larger version that also runs without it, which answers more slowly, or keep NavMemo for search only. You can change this later in Settings.</string>
     <string name="gpu_fallback_download_general">Download larger version (2.6 GB)</string>
     <string name="gpu_fallback_use_general">Use larger version</string>
     <string name="gpu_fallback_use_general_short">Use larger version (2.6 GB)</string>
@@ -235,4 +221,60 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="ai_delete_unused">Delete unused model file (%1$s GB)</string>
     <string name="delete_unused_model_title">Delete the unused model file?</string>
     <string name="delete_unused_model_text">Frees about %1$s GB. The model in use is not touched.</string>
+
+    <!-- Add sheet -->
+    <string name="upload_saved">Saved. NavMemo is reading it now.</string>
+    <string name="upload_add_details">Add details</string>
+    <string name="new_note_title">New note</string>
+    <string name="new_note_hint">Write what you want to remember…</string>
+    <string name="field_title_optional">Title (optional)</string>
+    <string name="action_close">Close</string>
+
+    <!-- Answers -->
+    <string name="answer_excerpts_show">Show excerpts</string>
+    <string name="answer_excerpts_hide">Hide excerpts</string>
+    <string name="answer_copy">Copy</string>
+    <string name="answer_copied">Answer copied</string>
+    <string name="answer_matches">Matching items</string>
+
+    <!-- Viewer -->
+    <string name="type_photo">Photo</string>
+    <string name="type_pdf">PDF</string>
+    <string name="type_note">Note</string>
+    <string name="type_text">Text file</string>
+    <string name="type_file">File</string>
+    <string name="viewer_add_details_hint">Add a note or tags to find this faster</string>
+    <string name="viewer_your_note">Your note</string>
+    <string name="viewer_text_title">Text in this item</string>
+    <string name="viewer_text_show_all">Show all</string>
+    <string name="viewer_text_show_less">Show less</string>
+    <string name="viewer_details">Details</string>
+    <string name="viewer_reading">Reading this item…</string>
+    <string name="viewer_read_again">Read it again</string>
+
+    <!-- Settings summaries -->
+    <string name="settings_data_section">Backup and data</string>
+    <string name="settings_mobile_data_on">AI models may download over mobile data</string>
+    <string name="settings_mobile_data_off">AI models wait for Wi-Fi</string>
+    <string name="settings_folders_summary">Add screenshots and downloads automatically</string>
+    <string name="settings_ocr_summary">Also read Hindi text in photos and PDFs</string>
+    <string name="settings_app_lock_on">Fingerprint, face or PIN to open</string>
+    <string name="settings_app_lock_off">Anyone with your phone unlocked can open it</string>
+    <string name="settings_hide_summary">Hide the app in screenshots and recent apps</string>
+    <string name="settings_export_summary">Save everything to one file with a passphrase</string>
+    <string name="settings_import_summary">Add items from a saved file</string>
+    <string name="settings_reports_summary">%1$d waiting. You read them before sending</string>
+    <string name="settings_delete_summary">Remove every item and note from this phone</string>
+    <string name="settings_about_summary">Version, licences and privacy</string>
+    <string name="lock_hint">Your items are encrypted on this phone. Unlock to open them.</string>
+    <string name="quick_photo">Photo</string>
+    <string name="quick_scan">Scan</string>
+    <string name="quick_file">File</string>
+    <string name="quick_note">Note</string>
+    <string name="home_stat_label">memories kept</string>
+    <string name="home_stat_hint">Private, offline, searchable</string>
+    <string name="home_recent_label">Recent</string>
+    <string name="status_reading">Reading</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_share">Share</string>
 </resources>

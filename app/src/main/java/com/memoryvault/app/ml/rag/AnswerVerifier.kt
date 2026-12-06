@@ -13,6 +13,10 @@ import java.util.Collections
  * A value passes when it appears in the context as written, without cutting a number there in two ("284" is not found in
  * "1284"), or when its numbers appear next to each other and in the same order in one value of the context ("7:15" for
  * "07:15"; "12/10" is not "10/12"). A whole date may also be written the other way round ("06-12-2026" for "2026-12-06").
+ *
+ * Letters are treated by what they do. A number followed by a word ("1st", "7:15am", "5MB") or after a short currency
+ * ("Rs.500") is a number written another way, so its numbers decide. Anything else with a letter in it is a reference
+ * ("HDFC-7788", "14A"), where changed letters are a different reference, so it must appear as written.
  * So "Rs 1,248.50" is rejected for "Rs 1,284.50". It cannot tell a right value taken from the wrong field; that is the job of
  * extracting facts under their labels.
  */
@@ -27,8 +31,14 @@ object AnswerVerifier {
         val unsupported = ArrayList<String>()
         for (value in exactValues(ungrouped(answer))) {
             if (containsWhole(contextText, value.lowercase())) continue
+            // Digits alone cannot validate a reference: AB-123 and CD-123 are different values.
+            val number = if (value.any { it.isLetter() }) numberOf(value) else value
+            if (number == null) {
+                unsupported.add(value)
+                continue
+            }
             val values = contextValues ?: exactValues(contextText).map { digitGroups(it) }.also { contextValues = it }
-            val needed = digitGroups(value)
+            val needed = digitGroups(number)
             // All of a value's numbers must sit together in one value of the context, so "08:15" is
             // not excused because an 8 and a 15 appear somewhere in it.
             if (needed.isNotEmpty() && values.any { inOrder(it, needed) }) continue
@@ -37,12 +47,33 @@ object AnswerVerifier {
         return unsupported
     }
 
+    /**
+     * The number inside a value that has letters in it, when that is all the letters add to it: a number followed by a word
+     * of two letters or more ("1st", "10th", "7:15am", "5MB") or a short currency before a point ("Rs.500"). Null for
+     * anything else, which is a reference.
+     */
+    internal fun numberOf(value: String): String? {
+        val firstLetter = value.indexOfFirst { it.isLetter() }
+        if (firstLetter < 0) return value
+        if (firstLetter == 0 || value[firstLetter - 1] == '.') {
+            // "Rs.500": one to four letters, a point, then the number.
+            val dot = value.indexOf('.')
+            if (dot in 1..4 && value.substring(0, dot).all { it.isLetter() } && value.getOrNull(dot + 1)?.isDigit() == true) return value.substring(dot + 1)
+            return null
+        }
+        val tail = value.substring(firstLetter)
+        val head = value.substring(0, firstLetter)
+        return if (tail.length >= 2 && tail.all { it.isLetter() } && head.first().isDigit() && head.all { it.isDigit() || it in ".,:/" }) head else null
+    }
+
     /** Whether [value] occurs in [text] somewhere that does not begin or end in the middle of a run of digits. */
     private fun containsWhole(text: String, value: String): Boolean {
         fun cutsNumber(at: Int) = at > 0 && at < text.length && text[at - 1].isDigit() && text[at].isDigit()
+        fun cutsWord(at: Int) = at > 0 && at < text.length && text[at - 1].isLetterOrDigit() && text[at].isLetterOrDigit()
         var start = text.indexOf(value)
         while (start >= 0) {
-            if (!cutsNumber(start) && !cutsNumber(start + value.length)) return true
+            val cuts = if (value.any { it.isLetter() }) ::cutsWord else ::cutsNumber
+            if (!cuts(start) && !cuts(start + value.length)) return true
             start = text.indexOf(value, start + 1)
         }
         return false

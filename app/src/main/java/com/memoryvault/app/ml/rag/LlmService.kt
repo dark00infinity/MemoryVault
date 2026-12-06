@@ -436,6 +436,7 @@ class LlmService @Inject constructor(
                 isLoaded = generator.load(path)
                 if (isLoaded) active = generator
                 if ((generator as? LiteRtGenerator)?.gpuFileFailed == true) onGpuFileFailed?.invoke()
+                if (isLoaded && (generator as? LiteRtGenerator)?.backendInUse == "gpu" && com.memoryvault.app.core.data.repository.ModelCatalog.isGpuOnly(path)) onGpuFileReady?.invoke()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -456,6 +457,10 @@ class LlmService @Inject constructor(
     /** Called when the GPU-only model file could not start (AiModelManager then offers the choices). */
     @Volatile
     var onGpuFileFailed: (() -> Unit)? = null
+
+    /** Called when the GPU-only model successfully starts after an earlier failure. */
+    @Volatile
+    var onGpuFileReady: (() -> Unit)? = null
 
     /** Debug builds only, see [LiteRtGenerator.simulatesGpuFailure]. */
     fun simulatesGpuFailure(): Boolean = liteRt.simulatesGpuFailure()
@@ -487,6 +492,11 @@ class LlmService @Inject constructor(
             isLoaded = loadModel(model.localPath)
         }
         isLoaded
+    }
+
+    /** Prepare answers in the background; on smaller phones the existing idle timer frees the model. */
+    suspend fun prepareModel() {
+        if (ensureModelLoaded()) touch()
     }
 
     /**

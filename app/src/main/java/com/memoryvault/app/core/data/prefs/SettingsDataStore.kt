@@ -35,8 +35,8 @@ class SettingsDataStore @Inject constructor(
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
-        runCatching { ThemeMode.valueOf(prefs[Keys.THEME] ?: ThemeMode.SYSTEM.name) }
-            .getOrDefault(ThemeMode.SYSTEM)
+        runCatching { ThemeMode.valueOf(prefs[Keys.THEME] ?: ThemeMode.LIGHT.name) }
+            .getOrDefault(ThemeMode.LIGHT)
     }
 
     val activeModelId: Flow<String?> = context.dataStore.data.map { it[Keys.ACTIVE_MODEL] }

@@ -240,11 +240,16 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `a failing search leaves empty results instead of crashing`() {
+    fun `a failing search reports an error and a retry clears it`() {
         coEvery { search.invoke(any()) } throws RuntimeException("db error")
         vm.onQueryChange("hotel")
         assertTrue(vm.uiState.value.results.isEmpty())
         assertFalse(vm.uiState.value.isSearching)
+        assertTrue(vm.uiState.value.searchFailed)
+        coEvery { search.invoke("hotel") } returns listOf(result("hotel.txt"))
+        vm.search("hotel")
+        assertFalse(vm.uiState.value.searchFailed)
+        assertEquals(1, vm.uiState.value.results.size)
     }
 
     @Test

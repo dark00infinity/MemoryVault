@@ -31,6 +31,7 @@ class ViewerViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val fileStorageRepository: FileStorageRepository,
     private val workManager: WorkManager,
+    private val thumbnails: com.memoryvault.app.core.data.repository.ThumbnailStore,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -73,6 +74,7 @@ class ViewerViewModel @Inject constructor(
             val memory = _uiState.value.memory ?: return@launch
             FileProcessingWorker.cancel(workManager, memory.id)
             memoryRepository.deleteMemory(memory.id)
+            thumbnails.delete(memory.id)
             onDeleted()
         }
     }

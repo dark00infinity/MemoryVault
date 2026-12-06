@@ -17,6 +17,8 @@ import javax.inject.Inject
 class MainViewModel @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val databaseGate: DatabaseGate,
+    /** The small pictures of saved photos; needs no database. */
+    val thumbnails: com.memoryvault.app.core.data.repository.ThumbnailStore,
 ) : ViewModel() {
 
     /** True once the database is open. No screen that reads saved items is built before. */
@@ -27,7 +29,7 @@ class MainViewModel @Inject constructor(
     }
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.LIGHT)
 
     /** Null until the setting has been read: the screen shows nothing in that moment instead of opening the vault. */
     val biometricEnabled: StateFlow<Boolean?> = settingsDataStore.biometricEnabled

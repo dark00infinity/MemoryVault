@@ -22,6 +22,17 @@ class GpuRetryTest {
     }
 
     @Test
+    fun `a clean failure gets one attempt in a new session`() {
+        assertTrue(GpuRetry.shouldTry(none, now - day, 5, 5, now, firstAttemptThisSession = true))
+        assertFalse(GpuRetry.shouldTry(none, now - day, 5, 5, now, firstAttemptThisSession = false))
+    }
+
+    @Test
+    fun `a new session does not retry a GPU that crashed this version`() {
+        assertFalse(GpuRetry.shouldTry(5, 0L, none, 5, now, firstAttemptThisSession = true))
+    }
+
+    @Test
     fun `a new app version tries again at once`() {
         assertTrue(GpuRetry.shouldTry(none, now - day, 5, currentVersion = 6, now = now))
         assertTrue(GpuRetry.shouldTry(5, 0L, none, currentVersion = 6, now = now))

@@ -91,7 +91,12 @@ class VaultBackup @Inject constructor(
                 try {
                     temp.writeBytes(item.content)
                     val stored = runBlocking { fileStorage.copyUriToInternal(Uri.fromFile(temp), item.filename) }
-                    runBlocking { memoryRepository.insertMemory(item.toMemory(stored)) }
+                    try {
+                        runBlocking { memoryRepository.insertMemory(item.toMemory(stored)) }
+                    } catch (e: Exception) {
+                        runCatching { runBlocking { fileStorage.deleteFile(stored) } }
+                        throw e
+                    }
                     FileProcessingWorker.enqueue(workManager, item.id)
                     added++
                 } finally {

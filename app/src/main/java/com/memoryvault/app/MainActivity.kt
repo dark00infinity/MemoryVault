@@ -7,7 +7,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,7 +51,6 @@ import com.memoryvault.app.feature_settings.IndexedFoldersScreen
 import com.memoryvault.app.feature_settings.SettingsScreen
 import com.memoryvault.app.feature_upload.AddNoteScreen
 import com.memoryvault.app.feature_viewer.ViewerScreen
-import com.memoryvault.app.feature_home.SplashScreen
 import com.memoryvault.app.ml.storage.FolderScanWorker
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -107,7 +113,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         FolderScanWorker.enqueueNow(WorkManager.getInstance(this))
         setContent {
-            val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.LIGHT)
             val biometricEnabled by mainViewModel.biometricEnabled.collectAsStateWithLifecycle()
             val isUnlocked by mainViewModel.lock.unlocked.collectAsStateWithLifecycle()
             val databaseReady by mainViewModel.databaseReady.collectAsStateWithLifecycle()
@@ -144,13 +150,11 @@ class MainActivity : FragmentActivity() {
                     LoadingScreen()
                 } else {
                 val navController = rememberNavController()
+                androidx.compose.runtime.CompositionLocalProvider(com.memoryvault.app.core.common.ui.LocalThumbnails provides mainViewModel.thumbnails) {
                 NavHost(
                     navController = navController,
-                    startDestination = Route.Splash.route,
+                    startDestination = Route.Home.route,
                 ) {
-                    composable(Route.Splash.route) {
-                        SplashScreen(navController = navController)
-                    }
                     composable(Route.Home.route) {
                         HomeScreen(navController = navController)
                     }
@@ -177,6 +181,10 @@ class MainActivity : FragmentActivity() {
                     composable(Route.IndexedFolders.route) {
                         IndexedFoldersScreen(navController = navController)
                     }
+                    composable(Route.NewNote.route) {
+                        com.memoryvault.app.feature_upload.NewNoteScreen(navController = navController)
+                    }
+                }
                 }
                 }
             }
@@ -188,19 +196,27 @@ class MainActivity : FragmentActivity() {
 private fun BiometricLockScreen(onUnlockClick: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                Icons.Filled.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.height(56.dp),
+            com.memoryvault.app.core.common.ui.BrutalSurface(modifier = Modifier.size(96.dp), color = com.memoryvault.app.core.common.ui.Bento.Yellow, shape = RoundedCornerShape(24.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(40.dp))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.lock_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
-            Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onUnlockClick) {
-                Text(stringResource(R.string.action_unlock))
+            Spacer(Modifier.height(24.dp))
+            com.memoryvault.app.core.common.ui.BrutalButton(onClick = onUnlockClick) {
+                Text(stringResource(R.string.action_unlock), fontWeight = FontWeight.ExtraBold)
             }
         }
     }

@@ -6,8 +6,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 
 sealed class Route(val route: String) {
-    data object Splash : Route("splash")
     data object Home : Route("home")
+    data object NewNote : Route("new_note")
     data object AddNote : Route("add_note/{memoryId}") {
         fun createRoute(memoryId: String) = "add_note/$memoryId"
     }

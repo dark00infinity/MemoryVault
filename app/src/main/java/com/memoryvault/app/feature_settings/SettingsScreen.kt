@@ -2,12 +2,22 @@ package com.memoryvault.app.feature_settings
 
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import com.memoryvault.app.core.common.ui.Bento
+import com.memoryvault.app.core.common.ui.BrutalButton
+import com.memoryvault.app.core.common.ui.BrutalSurface
+import com.memoryvault.app.core.common.ui.Sticker
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,6 +83,7 @@ fun SettingsScreen(navController: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text(stringResource(R.string.settings)) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -86,7 +97,7 @@ fun SettingsScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { SectionHeader(stringResource(R.string.settings_ai_section)) }
@@ -96,33 +107,11 @@ fun SettingsScreen(navController: NavController) {
                     sizeBytes = viewModel.aiModelSizeBytes,
                     onDownload = downloadAi,
                     onRemove = { showRemoveAiDialog = true },
-                    onRetryGpu = viewModel::retryGpu,
                     options = aiOptions,
                     onUseGpuFile = useGpuFile,
                     onUseGeneralFile = useGeneralFile,
                     onDeleteUnused = { showDeleteUnusedDialog = true },
                     onCancel = viewModel::cancelAiDownload,
-                )
-            }
-            if (com.memoryvault.app.BuildConfig.DEBUG) {
-                item {
-                    SwitchRow(
-                        icon = Icons.Filled.Info,
-                        title = "Debug: simulate GPU failure",
-                        subtitle = "The GPU acts as if it cannot start, from the next model load",
-                        checked = simulateGpu,
-                        onCheckedChange = viewModel::setSimulateGpuFailure,
-                    )
-                }
-            }
-
-            item {
-                SwitchRow(
-                    icon = Icons.Filled.Info,
-                    title = stringResource(R.string.download_mobile_data),
-                    subtitle = stringResource(R.string.download_mobile_data_hint),
-                    checked = mobileData,
-                    onCheckedChange = viewModel::setDownloadOnMobileData,
                 )
             }
             item {
@@ -134,104 +123,143 @@ fun SettingsScreen(navController: NavController) {
                     onDownload = viewModel::downloadSearchModel,
                 )
             }
+            item {
+                SettingsGroup {
+                    SwitchRow(
+                        icon = Icons.Filled.CloudDownload,
+                        title = stringResource(R.string.download_mobile_data),
+                        summary = stringResource(if (mobileData) R.string.settings_mobile_data_on else R.string.settings_mobile_data_off),
+                        help = stringResource(R.string.download_mobile_data_hint),
+                        checked = mobileData,
+                        onCheckedChange = viewModel::setDownloadOnMobileData,
+                    )
+                    if (com.memoryvault.app.BuildConfig.DEBUG) {
+                        RowDivider()
+                        SwitchRow(
+                            icon = Icons.Filled.BugReport,
+                            title = "Debug: simulate GPU failure",
+                            summary = "The GPU acts as if it cannot start, from the next model load",
+                            help = null,
+                            checked = simulateGpu,
+                            onCheckedChange = viewModel::setSimulateGpuFailure,
+                        )
+                    }
+                }
+            }
 
             item { SectionHeader(stringResource(R.string.settings_library_section)) }
             item {
-                SettingsRow(
-                    icon = Icons.Filled.FolderSpecial,
-                    title = stringResource(R.string.watched_folders),
-                    subtitle = stringResource(R.string.watched_folders_hint),
-                    onClick = { navController.navigate(Route.IndexedFolders.route) },
-                )
-            }
-
-            item {
-                SwitchRow(
-                    icon = Icons.Filled.Info,
-                    title = stringResource(R.string.ocr_devanagari),
-                    subtitle = stringResource(R.string.ocr_devanagari_hint),
-                    checked = readsDevanagari,
-                    onCheckedChange = viewModel::setReadsDevanagari,
-                )
+                SettingsGroup {
+                    SettingsRow(
+                        icon = Icons.Filled.FolderSpecial,
+                        title = stringResource(R.string.watched_folders),
+                        summary = stringResource(R.string.settings_folders_summary),
+                        help = stringResource(R.string.watched_folders_hint),
+                        onClick = { navController.navigate(Route.IndexedFolders.route) },
+                    )
+                    RowDivider()
+                    SwitchRow(
+                        icon = Icons.Filled.Translate,
+                        title = stringResource(R.string.ocr_devanagari),
+                        summary = stringResource(R.string.settings_ocr_summary),
+                        help = stringResource(R.string.ocr_devanagari_hint),
+                        checked = readsDevanagari,
+                        onCheckedChange = viewModel::setReadsDevanagari,
+                    )
+                }
             }
 
             item { SectionHeader(stringResource(R.string.settings_privacy_section)) }
             item {
-                SwitchRow(
-                    icon = Icons.Filled.Fingerprint,
-                    title = stringResource(R.string.app_lock),
-                    subtitle = stringResource(R.string.app_lock_hint),
-                    checked = biometricEnabled,
-                    onCheckedChange = viewModel::setBiometricEnabled,
-                )
-            }
-            item {
-                SwitchRow(
-                    icon = Icons.Filled.VisibilityOff,
-                    title = stringResource(R.string.hide_screen),
-                    subtitle = stringResource(R.string.hide_screen_hint),
-                    checked = hideScreen,
-                    onCheckedChange = viewModel::setHideScreen,
-                )
+                SettingsGroup {
+                    SwitchRow(
+                        icon = Icons.Filled.Fingerprint,
+                        title = stringResource(R.string.app_lock),
+                        summary = stringResource(if (biometricEnabled) R.string.settings_app_lock_on else R.string.settings_app_lock_off),
+                        help = stringResource(R.string.app_lock_hint),
+                        checked = biometricEnabled,
+                        onCheckedChange = viewModel::setBiometricEnabled,
+                    )
+                    RowDivider()
+                    SwitchRow(
+                        icon = Icons.Filled.VisibilityOff,
+                        title = stringResource(R.string.hide_screen),
+                        summary = stringResource(R.string.settings_hide_summary),
+                        help = stringResource(R.string.hide_screen_hint),
+                        checked = hideScreen,
+                        onCheckedChange = viewModel::setHideScreen,
+                    )
+                }
             }
 
             item { SectionHeader(stringResource(R.string.settings_appearance_section)) }
-            item { ThemeChips(current = themeMode, onSelected = viewModel::setThemeMode) }
+            item { ThemePicker(current = themeMode, onSelected = viewModel::setThemeMode) }
 
-            item { SectionHeader(stringResource(R.string.settings_more_section)) }
+            item { SectionHeader(stringResource(R.string.settings_data_section)) }
             item {
-                SettingsRow(
-                    icon = Icons.Filled.Info,
-                    title = stringResource(R.string.backup_export),
-                    subtitle = stringResource(R.string.backup_export_hint),
-                    onClick = {
-                        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                        exportPicker.launch("MemoryVault $stamp.mvbackup")
-                    },
-                )
-            }
-            item {
-                SettingsRow(
-                    icon = Icons.Filled.Info,
-                    title = stringResource(R.string.backup_import),
-                    subtitle = stringResource(R.string.backup_import_hint),
-                    onClick = { importPicker.launch(arrayOf("*/*")) },
-                )
+                SettingsGroup {
+                    SettingsRow(
+                        icon = Icons.Filled.FileUpload,
+                        title = stringResource(R.string.backup_export),
+                        summary = stringResource(R.string.settings_export_summary),
+                        help = stringResource(R.string.backup_export_hint),
+                        onClick = {
+                            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                            exportPicker.launch("NavMemo $stamp.mvbackup")
+                        },
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Filled.FileDownload,
+                        title = stringResource(R.string.backup_import),
+                        summary = stringResource(R.string.settings_import_summary),
+                        help = stringResource(R.string.backup_import_hint),
+                        onClick = { importPicker.launch(arrayOf("*/*")) },
+                    )
+                }
             }
             item { BackupStatusLine(backupStatus, onDismiss = viewModel::clearBackupStatus) }
             item {
-                SettingsRow(
-                    icon = Icons.Filled.Info,
-                    title = stringResource(R.string.reports_send),
-                    subtitle = stringResource(R.string.reports_send_hint, reportCount),
-                    onClick = {
-                        scope.launch {
-                            val text = viewModel.reportSummary() ?: return@launch
-                            // A draft the person reads and sends (or not) in their mail app; the app sends nothing.
-                            val mail = android.content.Intent(android.content.Intent.ACTION_SENDTO).apply {
-                                data = android.net.Uri.parse("mailto:")
-                                putExtra(android.content.Intent.EXTRA_SUBJECT, "MemoryVault answer reports")
-                                putExtra(android.content.Intent.EXTRA_TEXT, text)
+                SettingsGroup {
+                    SettingsRow(
+                        icon = Icons.Filled.Email,
+                        title = stringResource(R.string.reports_send),
+                        summary = stringResource(R.string.settings_reports_summary, reportCount),
+                        help = stringResource(R.string.reports_send_hint, reportCount),
+                        onClick = {
+                            scope.launch {
+                                val text = viewModel.reportSummary() ?: return@launch
+                                // A draft the person reads and sends (or not) in their mail app; the app sends nothing.
+                                val mail = android.content.Intent(android.content.Intent.ACTION_SENDTO).apply {
+                                    data = android.net.Uri.parse("mailto:")
+                                    putExtra(android.content.Intent.EXTRA_SUBJECT, "NavMemo answer reports")
+                                    putExtra(android.content.Intent.EXTRA_TEXT, text)
+                                }
+                                runCatching { context.startActivity(mail) }
                             }
-                            runCatching { context.startActivity(mail) }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
             item {
-                SettingsRow(
-                    icon = Icons.Filled.Info,
-                    title = stringResource(R.string.about),
-                    onClick = { navController.navigate(Route.About.route) },
-                )
-            }
-            item {
-                SettingsRow(
-                    icon = Icons.Filled.DeleteForever,
-                    title = stringResource(R.string.delete_all_data),
-                    onClick = { showDeleteDialog = true },
-                    isDestructive = true,
-                )
+                SettingsGroup {
+                    SettingsRow(
+                        icon = Icons.Filled.Info,
+                        title = stringResource(R.string.about),
+                        summary = stringResource(R.string.settings_about_summary),
+                        help = null,
+                        onClick = { navController.navigate(Route.About.route) },
+                    )
+                    RowDivider()
+                    SettingsRow(
+                        icon = Icons.Filled.DeleteForever,
+                        title = stringResource(R.string.delete_all_data),
+                        summary = stringResource(R.string.settings_delete_summary),
+                        help = null,
+                        onClick = { showDeleteDialog = true },
+                        isDestructive = true,
+                    )
+                }
             }
         }
     }
@@ -301,20 +329,19 @@ private fun AiAssistantCard(
     sizeBytes: Long,
     onDownload: () -> Unit,
     onRemove: () -> Unit,
-    onRetryGpu: () -> Unit = {},
     options: com.memoryvault.app.ml.model.AnswerModelOptions = com.memoryvault.app.ml.model.AnswerModelOptions(),
     onUseGpuFile: () -> Unit = {},
     onUseGeneralFile: () -> Unit = {},
     onDeleteUnused: () -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    BrutalSurface(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                IconTile(Icons.Filled.AutoAwesome, false)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.ai_model_name), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.ai_model_name), style = MaterialTheme.typography.titleMedium)
                     Text(
                         when (state) {
                             AiModelState.Ready -> stringResource(R.string.ai_ready)
@@ -336,15 +363,11 @@ private fun AiAssistantCard(
                     TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                 }
                 is AiModelState.WaitingForNetwork -> TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
-                AiModelState.Ready ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
-                        TextButton(onClick = onRetryGpu) { Text(stringResource(R.string.action_retry_gpu)) }
-                    }
+                AiModelState.Ready -> OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
                 AiModelState.SearchOnly ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onUseGeneralFile) { Text(stringResource(R.string.gpu_fallback_use_general_short)) }
-                        TextButton(onClick = onUseGpuFile) { Text(stringResource(R.string.action_retry_gpu)) }
+                        TextButton(onClick = onUseGpuFile) { Text(stringResource(R.string.ai_gpu_file_switch)) }
                     }
                 else ->
                     Button(onClick = onDownload) {
@@ -373,13 +396,13 @@ private fun SearchModelCard(
     onDownload: () -> Unit,
 ) {
     val updating = state is EmbeddingModelState.Ready && reindexed < total
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    BrutalSurface(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                IconTile(Icons.Filled.Search, false)
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.search_model_name), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.search_model_name), style = MaterialTheme.typography.titleMedium)
                     Text(
                         when {
                             updating -> stringResource(R.string.search_model_reindexing, reindexed, total)
@@ -409,14 +432,16 @@ private fun SearchModelCard(
 }
 
 @Composable
-private fun ThemeChips(current: ThemeMode, onSelected: (ThemeMode) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun ThemePicker(current: ThemeMode, onSelected: (ThemeMode) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         ThemeMode.entries.forEach { mode ->
-            FilterChip(
-                selected = current == mode,
+            BrutalButton(
                 onClick = { onSelected(mode) },
-                label = { Text(stringResource(themeLabel(mode))) },
-            )
+                modifier = Modifier.weight(1f),
+                color = if (current == mode) Bento.Yellow else MaterialTheme.colorScheme.surface,
+            ) {
+                Text(stringResource(themeLabel(mode)), fontWeight = FontWeight.ExtraBold)
+            }
         }
     }
 }
@@ -429,13 +454,7 @@ private fun themeLabel(mode: ThemeMode): Int = when (mode) {
 
 @Composable
 private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-    )
+    Sticker(title, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp), color = Bento.Mint)
 }
 
 @Composable
@@ -516,30 +535,30 @@ private fun PassphraseDialog(
 private fun SettingsRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String = "",
+    summary: String,
     onClick: () -> Unit,
+    help: String? = null,
     isDestructive: Boolean = false,
 ) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon, isDestructive)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (help != null) SettingInfo(title, help)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -547,21 +566,65 @@ private fun SettingsRow(
 private fun SwitchRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String = "",
+    summary: String,
+    help: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon, false)
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (help != null) SettingInfo(title, help)
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** One card that holds a few related rows, with a line between them. */
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    BrutalSurface(modifier = Modifier.fillMaxWidth()) { Column(content = content) }
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(thickness = 1.5.dp, color = MaterialTheme.colorScheme.outline)
+}
+
+@Composable
+private fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, destructive: Boolean) {
+    Box(
+        Modifier
+            .size(42.dp)
+            .background(if (destructive) Bento.Coral else Bento.Yellow, RoundedCornerShape(12.dp))
+            .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = Bento.Ink)
+    }
+}
+
+@Composable
+private fun SettingInfo(title: String, description: String) {
+    var expanded by remember { mutableStateOf(false) }
+    IconButton(onClick = { expanded = true }) {
+        Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.setting_info_description, title), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+    if (expanded) {
+        AlertDialog(
+            onDismissRequest = { expanded = false },
+            title = { Text(title) },
+            text = { Text(description) },
+            confirmButton = { TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.action_ok)) } },
+        )
     }
 }

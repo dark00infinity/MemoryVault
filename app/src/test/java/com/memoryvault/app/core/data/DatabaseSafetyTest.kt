@@ -155,4 +155,72 @@ class DatabaseSafetyTest {
         DatabaseSafety.clearFailure(context)
         assertNull(DatabaseSafety.lastFailure(context))
     }
+
+    @Test
+    fun `after the person chooses a new vault, the next start opens an empty one and keeps the copy`() {
+        val file = context.getDatabasePath(name)
+        file.parentFile!!.mkdirs()
+        val saved = File(file.parentFile, "$name.corrupt-123").apply { writeText("saved database") }
+        try {
+            DatabaseSafety.acknowledgeCopies(context, name)
+            assertNull("the failure shown for the copy is cleared", DatabaseSafety.lastFailure(context))
+            val db = DatabaseModule.openSafely(context, name)
+            try {
+                assertFalse(DatabaseSafety.runningOnRecovery)
+                assertTrue(file.exists())
+                assertEquals("saved database", saved.readText())
+            } finally {
+                db.close()
+            }
+        } finally {
+            DatabaseSafety.runningOnRecovery = false
+            saved.delete()
+        }
+    }
+
+    @Test
+    fun `a copy set aside after the choice asks again`() {
+        val folder = context.getDatabasePath(name).parentFile!!.apply { mkdirs() }
+        val first = File(folder, "$name.corrupt-1").apply { writeText("one") }
+        DatabaseSafety.acknowledgeCopies(context, name)
+        val second = File(folder, "$name.corrupt-2").apply { writeText("two") }
+        try {
+            assertEquals(listOf(second.name), DatabaseSafety.unacknowledgedCopies(context, name).map { it.name })
+        } finally {
+            first.delete()
+            second.delete()
+        }
+    }
+
+    @Test
+    fun `only the database file itself counts as a copy, not its journal files`() {
+        val folder = context.getDatabasePath(name).parentFile!!.apply { mkdirs() }
+        val journal = File(folder, "$name-wal.corrupt-1").apply { writeText("wal") }
+        try {
+            assertEquals(emptyList<File>(), DatabaseSafety.unacknowledgedCopies(context, name))
+        } finally {
+            journal.delete()
+        }
+    }
+
+    @Test
+    fun `a later start does not create an empty vault when the original was set aside`() {
+        val file = context.getDatabasePath(name)
+        file.parentFile!!.mkdirs()
+        val saved = File(file.parentFile, "$name.corrupt-123").apply { writeText("saved database") }
+        try {
+            val db = DatabaseModule.openSafely(context, name)
+            try {
+                assertTrue(DatabaseSafety.runningOnRecovery)
+                assertFalse(file.exists())
+                assertEquals("saved database", saved.readText())
+                assertNotNull(DatabaseSafety.lastFailure(context))
+            } finally {
+                db.close()
+            }
+        } finally {
+            DatabaseSafety.runningOnRecovery = false
+            saved.delete()
+        }
+    }
 }

@@ -23,6 +23,7 @@ data class SearchUiState(
     val query: String = "",
     val results: List<SearchResult> = emptyList(),
     val isSearching: Boolean = false,
+    val searchFailed: Boolean = false,
     val isAnswering: Boolean = false,
     val isRetrievingAnswer: Boolean = false,
     val quickAnswer: String = "",
@@ -71,6 +72,7 @@ class SearchViewModel @Inject constructor(
             quickAnswer = "",
             answerSources = emptyList(),
             answerError = null,
+            searchFailed = false,
         )
         if (query.length >= 2) {
             // Start loading the language model while the user is still typing, so the
@@ -89,7 +91,7 @@ class SearchViewModel @Inject constructor(
     fun search(query: String) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isSearching = true)
+            _uiState.value = _uiState.value.copy(isSearching = true, searchFailed = false)
             if (searchDelayMs > 0) delay(searchDelayMs)
             try {
                 val results = searchMemoriesUseCase(query)
@@ -97,7 +99,7 @@ class SearchViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(results = emptyList(), isSearching = false)
+                _uiState.value = _uiState.value.copy(results = emptyList(), isSearching = false, searchFailed = true)
             }
         }
     }
