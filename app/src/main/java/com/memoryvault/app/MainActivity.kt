@@ -107,7 +107,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         FolderScanWorker.enqueueNow(WorkManager.getInstance(this))
         setContent {
-            val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.LIGHT)
             val biometricEnabled by mainViewModel.biometricEnabled.collectAsStateWithLifecycle()
             val isUnlocked by mainViewModel.lock.unlocked.collectAsStateWithLifecycle()
             val databaseReady by mainViewModel.databaseReady.collectAsStateWithLifecycle()

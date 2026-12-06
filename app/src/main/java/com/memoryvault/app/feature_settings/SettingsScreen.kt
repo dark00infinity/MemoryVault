@@ -2,12 +2,15 @@ package com.memoryvault.app.feature_settings
 
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -96,7 +99,6 @@ fun SettingsScreen(navController: NavController) {
                     sizeBytes = viewModel.aiModelSizeBytes,
                     onDownload = downloadAi,
                     onRemove = { showRemoveAiDialog = true },
-                    onRetryGpu = viewModel::retryGpu,
                     options = aiOptions,
                     onUseGpuFile = useGpuFile,
                     onUseGeneralFile = useGeneralFile,
@@ -118,7 +120,7 @@ fun SettingsScreen(navController: NavController) {
 
             item {
                 SwitchRow(
-                    icon = Icons.Filled.Info,
+                    icon = Icons.Filled.CloudDownload,
                     title = stringResource(R.string.download_mobile_data),
                     subtitle = stringResource(R.string.download_mobile_data_hint),
                     checked = mobileData,
@@ -147,7 +149,7 @@ fun SettingsScreen(navController: NavController) {
 
             item {
                 SwitchRow(
-                    icon = Icons.Filled.Info,
+                    icon = Icons.Filled.Translate,
                     title = stringResource(R.string.ocr_devanagari),
                     subtitle = stringResource(R.string.ocr_devanagari_hint),
                     checked = readsDevanagari,
@@ -181,7 +183,7 @@ fun SettingsScreen(navController: NavController) {
             item { SectionHeader(stringResource(R.string.settings_more_section)) }
             item {
                 SettingsRow(
-                    icon = Icons.Filled.Info,
+                    icon = Icons.Filled.FileUpload,
                     title = stringResource(R.string.backup_export),
                     subtitle = stringResource(R.string.backup_export_hint),
                     onClick = {
@@ -192,7 +194,7 @@ fun SettingsScreen(navController: NavController) {
             }
             item {
                 SettingsRow(
-                    icon = Icons.Filled.Info,
+                    icon = Icons.Filled.FileDownload,
                     title = stringResource(R.string.backup_import),
                     subtitle = stringResource(R.string.backup_import_hint),
                     onClick = { importPicker.launch(arrayOf("*/*")) },
@@ -201,7 +203,7 @@ fun SettingsScreen(navController: NavController) {
             item { BackupStatusLine(backupStatus, onDismiss = viewModel::clearBackupStatus) }
             item {
                 SettingsRow(
-                    icon = Icons.Filled.Info,
+                    icon = Icons.Filled.Email,
                     title = stringResource(R.string.reports_send),
                     subtitle = stringResource(R.string.reports_send_hint, reportCount),
                     onClick = {
@@ -301,7 +303,6 @@ private fun AiAssistantCard(
     sizeBytes: Long,
     onDownload: () -> Unit,
     onRemove: () -> Unit,
-    onRetryGpu: () -> Unit = {},
     options: com.memoryvault.app.ml.model.AnswerModelOptions = com.memoryvault.app.ml.model.AnswerModelOptions(),
     onUseGpuFile: () -> Unit = {},
     onUseGeneralFile: () -> Unit = {},
@@ -336,15 +337,11 @@ private fun AiAssistantCard(
                     TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
                 }
                 is AiModelState.WaitingForNetwork -> TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
-                AiModelState.Ready ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
-                        TextButton(onClick = onRetryGpu) { Text(stringResource(R.string.action_retry_gpu)) }
-                    }
+                AiModelState.Ready -> OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.action_remove)) }
                 AiModelState.SearchOnly ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onUseGeneralFile) { Text(stringResource(R.string.gpu_fallback_use_general_short)) }
-                        TextButton(onClick = onUseGpuFile) { Text(stringResource(R.string.action_retry_gpu)) }
+                        TextButton(onClick = onUseGpuFile) { Text(stringResource(R.string.ai_gpu_file_switch)) }
                     }
                 else ->
                     Button(onClick = onDownload) {
@@ -520,25 +517,28 @@ private fun SettingsRow(
     onClick: () -> Unit,
     isDestructive: Boolean = false,
 ) {
-    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(42.dp).background(if (isDestructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp), tint = if (isDestructive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
             Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false).clickable(onClick = onClick).padding(vertical = 12.dp),
                 )
                 if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SettingInfo(title, subtitle)
                 }
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onClick) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.action_open_setting, title), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -553,15 +553,33 @@ private fun SwitchRow(
 ) {
     Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Box(Modifier.size(42.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
             Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
                 if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SettingInfo(title, subtitle)
                 }
             }
             Switch(checked = checked, onCheckedChange = onCheckedChange)
         }
+    }
+}
+
+@Composable
+private fun SettingInfo(title: String, description: String) {
+    var expanded by remember { mutableStateOf(false) }
+    IconButton(onClick = { expanded = true }) {
+        Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.setting_info_description, title), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+    if (expanded) {
+        AlertDialog(
+            onDismissRequest = { expanded = false },
+            title = { Text(title) },
+            text = { Text(description) },
+            confirmButton = { TextButton(onClick = { expanded = false }) { Text(stringResource(R.string.action_ok)) } },
+        )
     }
 }

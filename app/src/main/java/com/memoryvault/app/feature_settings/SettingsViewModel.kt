@@ -98,7 +98,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.LIGHT)
 
     val biometricEnabled: StateFlow<Boolean> = settingsDataStore.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -162,11 +162,6 @@ class SettingsViewModel @Inject constructor(
     fun setSimulateGpuFailure(on: Boolean) {
         _simulateGpuFailure.value = on
         viewModelScope.launch { llmService.setSimulateGpuFailure(on) }
-    }
-
-    /** The next answer tries the phone's GPU again, even if it failed before (for example after a system update). */
-    fun retryGpu() {
-        viewModelScope.launch { llmService.retryGpu() }
     }
 
     fun deleteAllMemories() {

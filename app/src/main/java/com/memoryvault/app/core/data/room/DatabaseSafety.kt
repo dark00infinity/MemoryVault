@@ -24,6 +24,7 @@ object DatabaseSafety {
     private const val PREFS = "database_safety"
     private const val KEY_CLEAN_STARTS = "clean_starts_since_snapshot"
     private const val KEY_FAILURE = "last_upgrade_failure"
+    private const val KEY_ACKNOWLEDGED = "acknowledged_copies"
     private const val CLEAN_STARTS_BEFORE_DELETE = 2
 
     /** The files that make up an SQLite database in WAL mode. */
@@ -36,6 +37,25 @@ object DatabaseSafety {
      */
     @Volatile
     var runningOnRecovery: Boolean = false
+
+    /**
+     * The copies of the database that were set aside as unreadable ("<name>.corrupt-<time>", see CorruptFiles) and that the
+     * person has not yet been told about. While there is one and no database, the app does not start a new, empty vault by
+     * itself: that would look like the loss of every item. The person chooses ([acknowledgeCopies]) and then it does.
+     */
+    fun unacknowledgedCopies(context: Context, name: String): List<File> {
+        val acknowledged = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_ACKNOWLEDGED, null).orEmpty()
+        return context.getDatabasePath(name).parentFile?.listFiles().orEmpty()
+            .filter { it.name.startsWith("$name.corrupt-") && it.name !in acknowledged }
+    }
+
+    /** The person chose to start a new vault; the copies stay on the phone (and go with "Delete all my data"). */
+    fun acknowledgeCopies(context: Context, name: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val all = prefs.getStringSet(KEY_ACKNOWLEDGED, null).orEmpty() + unacknowledgedCopies(context, name).map { it.name }
+        prefs.edit().putStringSet(KEY_ACKNOWLEDGED, all).commit()
+        clearFailure(context)
+    }
 
     /** What went wrong the last time an upgrade failed, or null. Shown to the person; kept until an upgrade works. */
     fun lastFailure(context: Context): String? =

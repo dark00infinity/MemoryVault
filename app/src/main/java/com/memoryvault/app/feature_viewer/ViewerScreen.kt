@@ -124,14 +124,6 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                         }
                     }
 
-                    DetailCard(stringResource(R.string.detail_title), memory.title)
-                    DetailCard(stringResource(R.string.detail_filename), memory.filename)
-                    DetailCard(stringResource(R.string.detail_type), memory.mimeType)
-                    DetailCard(stringResource(R.string.detail_size), PlatformFormats.fileSize(context, memory.size))
-                    DetailCard(
-                        stringResource(R.string.detail_saved),
-                        PlatformFormats.dateTime(context, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate),
-                    )
                     if (memory.userNote.isNotBlank()) {
                         DetailCard(stringResource(R.string.detail_note), memory.userNote)
                     }
@@ -144,11 +136,18 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                     if (memory.extractedText.isNotBlank()) {
                         DetailCard(stringResource(R.string.detail_extracted_text), memory.extractedText.take(2000))
                     }
-                    if (memory.chunkIds.isNotEmpty()) {
-                        DetailCard(
-                            stringResource(R.string.detail_chunks),
-                            pluralStringResource(R.plurals.chunks_indexed, memory.chunkIds.size, memory.chunkIds.size),
-                        )
+                    Card(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text(stringResource(R.string.file_details), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            DetailRow(stringResource(R.string.detail_title), memory.title)
+                            DetailRow(stringResource(R.string.detail_filename), memory.filename)
+                            DetailRow(stringResource(R.string.detail_type), memory.mimeType)
+                            DetailRow(stringResource(R.string.detail_size), PlatformFormats.fileSize(context, memory.size))
+                            DetailRow(stringResource(R.string.detail_saved), PlatformFormats.dateTime(context, memory.capturedDate.takeIf { it > 0 } ?: memory.uploadDate))
+                            if (memory.chunkIds.isNotEmpty()) {
+                                DetailRow(stringResource(R.string.detail_chunks), pluralStringResource(R.plurals.chunks_indexed, memory.chunkIds.size, memory.chunkIds.size))
+                            }
+                        }
                     }
                 }
             }
@@ -173,6 +172,14 @@ fun ViewerScreen(navController: NavController, memoryId: String) {
                 TextButton(onClick = { showDeleteDialog = false }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

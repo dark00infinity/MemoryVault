@@ -134,7 +134,7 @@ class AiModelManager internal constructor(
         _options.value = AnswerModelOptions(
             needsFallbackChoice = prefs.getBoolean(KEY_NEEDS_CHOICE, false),
             generalFilePresent = general.exists() && general.length() > 0,
-            // Not to a phone where it has already failed; "Try the GPU again" is there for that.
+            // Do not offer the faster file after it failed on this phone.
             canSwitchToGpuFile = choice == AnswerModelChoice.GENERAL_FILE && !prefs.getBoolean(KEY_GPU_FILE_FAILED, false),
             unusedFileBytes = unused.sumOf { it.length() },
             choice = choice,
@@ -150,6 +150,12 @@ class AiModelManager internal constructor(
         llmService.onGpuFileFailed = {
             if (choice == AnswerModelChoice.GPU_FILE) {
                 prefs.edit().putBoolean(KEY_NEEDS_CHOICE, true).putBoolean(KEY_GPU_FILE_FAILED, true).apply()
+                refreshOptions()
+            }
+        }
+        llmService.onGpuFileReady = {
+            if (choice == AnswerModelChoice.GPU_FILE) {
+                prefs.edit().putBoolean(KEY_NEEDS_CHOICE, false).putBoolean(KEY_GPU_FILE_FAILED, false).apply()
                 refreshOptions()
             }
         }
@@ -206,17 +212,18 @@ class AiModelManager internal constructor(
             fileLock.withLock {
                 llmService.unloadModel()
                 setChoice(new)
-                if (new == AnswerModelChoice.SEARCH_ONLY) {
+                val nextState = if (new == AnswerModelChoice.SEARCH_ONLY) {
                     settingsDataStore.setActiveModel(null)
-                    _state.value = AiModelState.SearchOnly
+                    AiModelState.SearchOnly
                 } else if (finalFile.exists() && finalFile.length() > 0) {
                     registerExistingFile()
-                    _state.value = AiModelState.Ready
+                    AiModelState.Ready
                 } else {
                     settingsDataStore.setActiveModel(null)
-                    _state.value = AiModelState.NotDownloaded
+                    AiModelState.NotDownloaded
                 }
                 refreshOptions()
+                _state.value = nextState
             }
             if (_state.value == AiModelState.NotDownloaded) download()
         }

@@ -57,6 +57,8 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
     var gpuFileFailed: Boolean = false
         private set
 
+    private var attemptedGpuThisSession = false
+
     override suspend fun load(path: String): Boolean = withContext(Dispatchers.IO) {
         gpuFileFailed = false
         if (!deviceCanRun || !File(path).exists()) return@withContext false
@@ -77,8 +79,10 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             failedOnVersion = prefs.getInt(KEY_GPU_FAILED_VERSION, GpuRetry.NONE),
             currentVersion = version,
             now = now,
+            firstAttemptThisSession = !attemptedGpuThisSession,
         )
         if (tryGpu) {
+            attemptedGpuThisSession = true
             prefs.edit().putBoolean(KEY_GPU_CRASHED, true).commit() // cleared below if nothing goes wrong
             val gpu = if (simulatesGpuFailure()) null else create(path, Backend.GPU(), "gpu")
             val editor = prefs.edit().putBoolean(KEY_GPU_CRASHED, false).remove(LEGACY_KEY_GPU_UNUSABLE)
@@ -105,8 +109,9 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         prefs.edit().putBoolean(KEY_SIMULATE_GPU_FAILURE, on).commit()
     }
 
-    /** Forgets that the GPU failed on this phone, so the next load tries it again (Settings, after a driver update). */
+    /** Forgets an earlier failure when the person explicitly switches back to the faster model. */
     fun forgetGpuFailures() {
+        attemptedGpuThisSession = false
         prefs.edit()
             .remove(KEY_GPU_CRASHED_VERSION)
             .remove(KEY_GPU_FAILED_AT)
@@ -118,7 +123,12 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     private fun create(path: String, backend: Backend, name: String): Engine? {
         return try {
-            val type = activationDataType
+            // This phone's default GPU precision produces corrupted answers; full precision was verified on both quality suites.
+            val type = activationDataType ?: if (name == "gpu" && android.os.Build.MODEL.equals("SM-F741B", ignoreCase = true) && ModelCatalog.isGpuOnly(path)) {
+                com.google.ai.edge.litertlm.ActivationDataType.FLOAT32
+            } else {
+                null
+            }
             val config = if (type == null) {
                 EngineConfig(modelPath = path, backend = backend, maxNumTokens = maxContextTokens, cacheDir = context.cacheDir.path)
             } else {
@@ -262,8 +272,8 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 /**
  * When to try the GPU again after it failed on this phone. One failure used to turn it off for good, which left a phone
  * on the slower CPU path for ever after a passing problem (another app holding GPU memory). A start that crashed the
- * whole process is retried only by a new version of the app; a start that failed cleanly is retried by a new version or
- * after [RETRY_AFTER_MILLIS].
+ * whole process is retried only by a new version of the app. A clean failure gets one new attempt each session,
+ * then waits until a new version or [RETRY_AFTER_MILLIS] before another attempt in the same session.
  */
 object GpuRetry {
     const val NONE = -1
@@ -274,8 +284,9 @@ object GpuRetry {
 
     fun givesUpAfter(interruptions: Int): Boolean = interruptions >= INTERRUPTIONS_BEFORE_GIVING_UP
 
-    fun shouldTry(crashedOnVersion: Int, failedAt: Long, failedOnVersion: Int, currentVersion: Int, now: Long): Boolean {
+    fun shouldTry(crashedOnVersion: Int, failedAt: Long, failedOnVersion: Int, currentVersion: Int, now: Long, firstAttemptThisSession: Boolean = false): Boolean {
         if (crashedOnVersion == currentVersion) return false
+        if (firstAttemptThisSession) return true
         if (failedAt > 0 && failedOnVersion == currentVersion && now - failedAt in 0 until RETRY_AFTER_MILLIS) return false
         return true
     }

@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,12 +19,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -67,6 +72,7 @@ fun HomeScreen(navController: NavController) {
     
     var showUploadMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     // The camera writes a plaintext original into the app's private cache before it is copied into the encrypted vault.
     // Its path is kept across the activity being recreated or the process being stopped while the camera app is in front
     // (common on phones with little memory), so the photo is still imported and its plaintext copy always deleted.
@@ -131,11 +137,16 @@ fun HomeScreen(navController: NavController) {
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.home_tagline), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 },
                 actions = {
                     IconButton(onClick = { navController.navigate(Route.Settings.route) }) {
@@ -145,11 +156,15 @@ fun HomeScreen(navController: NavController) {
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showUploadMenu = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_upload)) },
-                text = { Text(stringResource(R.string.action_add)) },
-            )
+            if (recentMemories.isNotEmpty() || searchUiState.query.isNotEmpty() || uploadState.isUploading) {
+                ExtendedFloatingActionButton(
+                    onClick = { showUploadMenu = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.cd_upload)) },
+                    text = { Text(stringResource(R.string.action_add)) },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
         },
     ) { paddingValues ->
         Column(
@@ -157,7 +172,7 @@ fun HomeScreen(navController: NavController) {
                 .fillMaxSize()
                 .padding(paddingValues),
         ) {
-            OutlinedTextField(
+            TextField(
                 value = searchUiState.query,
                 onValueChange = searchViewModel::onQueryChange,
                 modifier = Modifier
@@ -173,10 +188,39 @@ fun HomeScreen(navController: NavController) {
                     }
                 },
                 shape = RoundedCornerShape(28.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             )
 
-            if (viewModel.databaseProblem) {
+            var confirmNewVault by remember { mutableStateOf(false) }
+            if (viewModel.canStartNewVault) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.vault_lost_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            stringResource(R.string.vault_lost_text),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Button(onClick = { confirmNewVault = true }) { Text(stringResource(R.string.vault_lost_action)) }
+                    }
+                }
+            } else if (viewModel.databaseProblem) {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(20.dp),
@@ -197,6 +241,18 @@ fun HomeScreen(navController: NavController) {
                 }
             }
 
+            if (confirmNewVault) {
+                AlertDialog(
+                    onDismissRequest = { confirmNewVault = false },
+                    title = { Text(stringResource(R.string.vault_lost_confirm_title)) },
+                    text = { Text(stringResource(R.string.vault_lost_confirm_text)) },
+                    confirmButton = {
+                        TextButton(onClick = { confirmNewVault = false; viewModel.startNewVault() }) { Text(stringResource(R.string.vault_lost_action)) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmNewVault = false }) { Text(stringResource(R.string.action_cancel)) } },
+                )
+            }
+
             if (searchUiState.query.isNotEmpty()) {
                 // Search UI
                 Row(
@@ -208,7 +264,7 @@ fun HomeScreen(navController: NavController) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FilledTonalButton(
-                        onClick = searchViewModel::askCurrentQuestion,
+                        onClick = { focusManager.clearFocus(); searchViewModel.askCurrentQuestion() },
                         enabled = !searchUiState.isAnswering,
                     ) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -222,31 +278,40 @@ fun HomeScreen(navController: NavController) {
                     }
                 }
 
-                if (searchUiState.quickAnswer.isNotBlank() || searchUiState.answerError != null || searchUiState.isAnswering) {
-                    QuickAnswerCard(
-                        uiState = searchUiState,
-                        navController = navController,
-                        onReport = searchViewModel::reportAnswer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 12.dp),
-                    )
-                }
-
-                if (searchUiState.isSearching) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                } else if (searchUiState.results.isEmpty() && searchUiState.query.length >= 2) {
-                    EmptyState(
-                        title = stringResource(R.string.no_matching_memories),
-                        subtitle = stringResource(R.string.no_matching_memories_hint),
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (searchUiState.quickAnswer.isNotBlank() || searchUiState.answerError != null || searchUiState.isAnswering) {
+                        item {
+                            QuickAnswerCard(
+                                uiState = searchUiState,
+                                navController = navController,
+                                onReport = searchViewModel::reportAnswer,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (searchUiState.isSearching) {
+                        item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                    } else if (searchUiState.searchFailed) {
+                        item {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+                                Text(stringResource(R.string.search_failed))
+                                TextButton(onClick = { searchViewModel.search(searchUiState.query) }) {
+                                    Text(stringResource(R.string.action_try_again))
+                                }
+                            }
+                        }
+                    } else if (searchUiState.results.isEmpty() && searchUiState.query.length >= 2) {
+                        item {
+                            EmptyState(
+                                title = stringResource(R.string.no_matching_memories),
+                                subtitle = stringResource(R.string.no_matching_memories_hint),
+                            )
+                        }
+                    } else {
                         items(searchUiState.results) { result ->
                             SearchResultCard(
                                 result = result,
@@ -259,7 +324,7 @@ fun HomeScreen(navController: NavController) {
                 }
             } else {
                 // Home UI
-                if (aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
+                if ((recentMemories.isNotEmpty() || uploadState.isUploading) && aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
                     AiModelBanner(
                         state = aiState,
                         sizeBytes = viewModel.aiModelSizeBytes,
@@ -283,20 +348,26 @@ fun HomeScreen(navController: NavController) {
                 }
 
                 if (recentMemories.isEmpty() && !uploadState.isUploading) {
-                    EmptyState(
-                        title = stringResource(R.string.no_memories_yet),
-                        subtitle = stringResource(R.string.no_memories_yet_hint),
-                        icon = { Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(48.dp)) },
-                    )
+                    HomeWelcome(onAdd = { showUploadMenu = true }, modifier = Modifier.weight(1f)) {
+                        if (aiState !is AiModelState.Ready && aiState !is AiModelState.SearchOnly) {
+                            AiModelBanner(
+                                state = aiState,
+                                sizeBytes = viewModel.aiModelSizeBytes,
+                                onDownload = downloadAi,
+                                onCancel = viewModel::cancelAiDownload,
+                                onUseMobileData = viewModel::useMobileDataNow,
+                            )
+                        }
+                    }
                 } else if (recentMemories.isNotEmpty()) {
                     Text(
                         text = stringResource(R.string.recent_uploads),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                     )
                     LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(recentMemories) { memory ->
@@ -316,6 +387,7 @@ fun HomeScreen(navController: NavController) {
     if (showUploadMenu) {
         ModalBottomSheet(onDismissRequest = { showUploadMenu = false }) {
             Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                Text(stringResource(R.string.add_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
                 UploadOption(stringResource(R.string.add_take_photo), Icons.Filled.CameraAlt) {
                     showUploadMenu = false
                     takePhoto()
@@ -341,6 +413,38 @@ fun HomeScreen(navController: NavController) {
                 TextButton(onClick = { uploadViewModel.resetState() }) { Text(stringResource(R.string.action_ok)) }
             },
         )
+    }
+}
+
+@Composable
+private fun HomeWelcome(onAdd: () -> Unit, modifier: Modifier = Modifier, modelBanner: @Composable () -> Unit) {
+    androidx.compose.foundation.lazy.LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 100.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Column(modifier = Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.BookmarkBorder, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.home_library_label), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(stringResource(R.string.welcome_description), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Button(onClick = onAdd) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.welcome_action))
+                    }
+                }
+            }
+        }
+        item {
+            Text(stringResource(R.string.welcome_search_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+        item { modelBanner() }
     }
 }
 
@@ -612,12 +716,9 @@ private fun SearchResultCard(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = memoryTypeIcon(memory.type),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp),
-            )
+            Box(modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                Icon(imageVector = memoryTypeIcon(memory.type), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
+            }
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -670,12 +771,9 @@ fun MemoryCard(memory: MemoryItem, onClick: () -> Unit) {
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = memoryTypeIcon(memory.type),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(32.dp),
-            )
+            Box(modifier = Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                Icon(imageVector = memoryTypeIcon(memory.type), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
+            }
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

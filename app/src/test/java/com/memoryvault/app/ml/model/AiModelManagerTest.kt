@@ -249,6 +249,19 @@ class AiModelManagerTest {
     }
 
     @Test
+    fun `a successful automatic retry clears the old GPU failure`() {
+        gpuFile.writeBytes(ByteArray(8))
+        val ready = ArrayList<(() -> Unit)?>()
+        io.mockk.every { llm.onGpuFileReady = captureNullable(ready) } just io.mockk.Runs
+        val (manager, gpuFails) = startManagerAndCaptureGpuFailure()
+        waitUntil { manager.state.value == AiModelState.Ready }
+        gpuFails()
+        assertTrue(manager.options.value.needsFallbackChoice)
+        ready.last()!!.invoke()
+        assertFalse(manager.options.value.needsFallbackChoice)
+    }
+
+    @Test
     fun `the general file already on the phone needs no download after a GPU failure`() {
         current.writeBytes(ByteArray(8))
         gpuFile.writeBytes(ByteArray(8))

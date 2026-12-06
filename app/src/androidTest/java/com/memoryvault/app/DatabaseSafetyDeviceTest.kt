@@ -34,11 +34,13 @@ class DatabaseSafetyDeviceTest {
 
     private lateinit var context: Context
     private val name = "device-safety-test.db"
+    private var wasRunningOnRecovery = false
 
     @Before
     fun setUp() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         RealVaultGuard.require()
+        wasRunningOnRecovery = DatabaseSafety.runningOnRecovery
         cleanUp()
     }
 
@@ -49,6 +51,7 @@ class DatabaseSafetyDeviceTest {
         folder.listFiles { f -> f.name.startsWith(name) || f.name.startsWith(MemoryVaultDatabase.RECOVERY_DATABASE_NAME) }?.forEach { it.delete() }
         File(folder, "pre-migration").deleteRecursively()
         DatabaseSafety.clearFailure(context)
+        DatabaseSafety.runningOnRecovery = wasRunningOnRecovery
     }
 
     private fun sha(file: File): String =
@@ -78,8 +81,8 @@ class DatabaseSafetyDeviceTest {
         val first = DatabaseModule.build(context, name)
         first.openHelper.writableDatabase.execSQL(
             "INSERT INTO memories (id, filename, title, uploadDate, modifiedDate, mimeType, size, tags, userNote, ocrText, extractedText, " +
-                "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate) " +
-                "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','keep me','','','','','READY','TEXT','','',1)",
+                "chunkIds, localPath, status, type, errorMessage, sourceUri, capturedDate, origin, chunkerVersion) " +
+                "VALUES ('m1','a.txt','a',1,1,'text/plain',1,'','keep me','','','','','READY','TEXT','','',1,'CAPTURED',1)",
         )
         first.close()
         val file = context.getDatabasePath(name)

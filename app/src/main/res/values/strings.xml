@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MemoryVault</string>
+    <string name="home_tagline">Your memories, within reach</string>
+    <string name="welcome_title">Keep the little things close</string>
+    <string name="welcome_description">Keep receipts, photos, documents, and notes together.</string>
+    <string name="welcome_action">Add your first memory</string>
+    <string name="welcome_search_hint">Once you add something, search for it or ask a question about it.</string>
+    <string name="add_sheet_title">Add a memory</string>
+    <string name="file_details">File details</string>
+    <string name="home_library_label">YOUR LIBRARY</string>
 
     <!-- Shared -->
     <string name="action_ok">OK</string>
@@ -17,6 +25,8 @@
     <string name="action_back">Back</string>
     <string name="loading">Loading…</string>
     <string name="settings">Settings</string>
+    <string name="setting_info_description">More information about %1$s</string>
+    <string name="action_open_setting">Open %1$s</string>
     <string name="about">About</string>
     <string name="saved_on">Saved %1$s</string>
 
@@ -32,6 +42,7 @@
     <string name="answer_searching">Searching memories…</string>
     <string name="answer_writing">Writing answer…</string>
     <string name="no_matching_memories">No matching memories</string>
+    <string name="search_failed">Search could not finish. Please try again.</string>
     <string name="no_matching_memories_hint">Ask from the same box or try different words</string>
     <string name="no_memories_yet">No memories yet</string>
     <string name="no_memories_yet_hint">Tap + to upload your first file</string>
@@ -44,6 +55,11 @@
     <string name="add_choose_file">Choose a photo or file</string>
     <string name="cd_upload">Upload</string>
     <string name="ai_banner_title">Search works now. Want written answers too?</string>
+    <string name="vault_lost_title">Your saved items could not be opened</string>
+    <string name="vault_lost_text">A copy of them was kept on this phone, but this version cannot read it. Until you start a new vault this library is empty and adding items is paused.</string>
+    <string name="vault_lost_action">Start a new vault</string>
+    <string name="vault_lost_confirm_title">Start a new vault?</string>
+    <string name="vault_lost_confirm_text">The app restarts with an empty library. The kept copy stays on this phone, and \"Delete all my data\" in Settings removes it.</string>
     <string name="database_problem_title">Your saved items are safe</string>
     <string name="database_problem_text">This version could not update them, so they were left exactly as they were. Update MemoryVault to try again. Until then you are looking at a temporary empty library, and adding new items is paused so nothing is saved where you cannot see it.</string>
     <string name="ai_banner_offer">Optional: download the on-device AI once (%1$s GB). It waits for Wi-Fi unless you allow mobile data.</string>
@@ -222,7 +238,6 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="error_device_cpu">This phone\'s processor isn\'t supported by the on-device AI. Search still works.</string>
     <string name="notification_channel_downloads">Downloads</string>
     <string name="notification_ai_download_title">Downloading the on-device AI</string>
-    <string name="action_retry_gpu">Try the GPU again</string>
     <string name="gpu_fallback_title">This phone can\'t run the fast AI model</string>
     <string name="gpu_fallback_text">Its graphics chip could not start the model. You can use a larger version that also runs without it, which answers more slowly, or keep MemoryVault for search only. You can change this later in Settings.</string>
     <string name="gpu_fallback_download_general">Download larger version (2.6 GB)</string>

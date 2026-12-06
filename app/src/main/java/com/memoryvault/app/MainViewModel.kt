@@ -27,7 +27,7 @@ class MainViewModel @Inject constructor(
     }
 
     val themeMode: StateFlow<ThemeMode> = settingsDataStore.themeMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.LIGHT)
 
     /** Null until the setting has been read: the screen shows nothing in that moment instead of opening the vault. */
     val biometricEnabled: StateFlow<Boolean?> = settingsDataStore.biometricEnabled

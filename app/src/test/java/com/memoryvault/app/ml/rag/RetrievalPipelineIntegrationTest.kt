@@ -724,7 +724,13 @@ class RetrievalPipelineIntegrationTest {
 
     @Test
     fun `a question about last week is still about when items were saved`() = runTest {
-        memory("old", "old.txt", captured = now - 8 * day)
+        // The middle of last week, whatever day it is today and on whichever day the week starts: three days before this week began.
+        val lastWeek = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_WEEK, firstDayOfWeek)
+            add(java.util.Calendar.DAY_OF_YEAR, -3)
+            set(java.util.Calendar.HOUR_OF_DAY, 12)
+        }
+        memory("old", "old.txt", captured = lastWeek.timeInMillis)
         datedChunk("c1", "old", "Dentist note due ${written(2)}.")
         val result = pipeline.retrieve("what did I add last week")
         assertNotNull(result.listing)
