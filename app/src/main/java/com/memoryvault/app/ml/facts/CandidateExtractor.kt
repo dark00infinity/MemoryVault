@@ -44,7 +44,7 @@ class CandidateExtractor(private val dates: DateResolver?) {
         }
         for (m in AMOUNT.findAll(text)) add(CandidateKind.AMOUNT, m.range, minorUnits(m.groupValues[1]))
         for (m in QUANTITY.findAll(text)) add(CandidateKind.QUANTITY, m.range)
-        for (m in PHONE.findAll(text)) if (m.value.count { it.isDigit() } in 10..13) add(CandidateKind.PHONE, m.range)
+        for (m in PHONE.findAll(text)) if (isPlausiblePhone(m.value)) add(CandidateKind.PHONE, m.range)
         for (m in WORD.findAll(text)) {
             val word = m.value.trim { !it.isLetterOrDigit() }
             if (isIdentifier(word)) {
@@ -71,6 +71,14 @@ class CandidateExtractor(private val dates: DateResolver?) {
             val whole = plain.substringBefore('.').toLongOrNull() ?: return null
             val fraction = plain.substringAfter('.', "").take(2).padEnd(2, '0').toLongOrNull() ?: 0L
             return whole * 100 + fraction
+        }
+
+        private fun isPlausiblePhone(raw: String): Boolean {
+            val digits = raw.filter { it.isDigit() }
+            if (digits.length !in 10..13) return false
+            val formatted = raw.startsWith("+") || raw.any { it == ' ' || it == '-' }
+            if (formatted) return true
+            return digits.length == 10 || digits.startsWith("1800") || digits.startsWith("1860")
         }
 
         private val EMAIL = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")

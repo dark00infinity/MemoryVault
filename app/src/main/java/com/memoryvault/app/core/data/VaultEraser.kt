@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.memoryvault.app.core.common.util.TempFiles
 import com.memoryvault.app.core.data.repository.FileStorageRepositoryImpl
+import com.memoryvault.app.core.data.repository.OcrBoxStore
 import com.memoryvault.app.core.data.repository.ThumbnailStore
 import com.memoryvault.app.core.data.room.DatabaseSafety
 import com.memoryvault.app.core.data.room.MemoryVaultDatabase
@@ -37,7 +38,7 @@ class VaultEraser @Inject constructor(
         memoryRepository.deleteAllMemories()
         answerReports.clear()
         if (recovering) return@withContext
-        val leftovers = storedFiles.toList() + databaseCopies() + File(context.filesDir, CRASH_LOG) + File(context.filesDir, ThumbnailStore.FOLDER)
+        val leftovers = storedFiles.toList() + databaseCopies() + File(context.filesDir, CRASH_LOG) + File(context.filesDir, ThumbnailStore.FOLDER) + File(context.filesDir, OcrBoxStore.FOLDER)
         val kept = leftovers.count { it.exists() && !it.deleteRecursively() }
         if (kept > 0) Log.w(TAG, "$kept file(s) could not be deleted")
         TempFiles.sweep(context, now = Long.MAX_VALUE)

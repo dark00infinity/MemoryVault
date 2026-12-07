@@ -104,4 +104,16 @@ class CandidateExtractorTest {
         val found = extractor.extract("Used 412 kWh this month, 38.90 GB of data and 30 days left. Chapter 12 starts at 10th.", 1_790_000_000_000L)
         assertEquals(listOf("412 kWh", "38.90 GB", "30 days"), found.filter { it.kind.name == "QUANTITY" }.map { it.text })
     }
+
+    @Test
+    fun `unformatted 11 to 13 digit numbers except toll-free stay identifiers while 10-digit or formatted numbers are phones`() {
+        val found = find("Bill 190003090768 code 919876543210 tollfree 18004257720 mobile 9876543210 intl +91 98765 43210")
+        val ids = found.filter { it.kind == CandidateKind.IDENTIFIER }.map { it.text }
+        val phones = found.filter { it.kind == CandidateKind.PHONE }.map { it.text }
+        assertTrue("Expected 12-digit unformatted bill ID in $ids", "190003090768" in ids)
+        assertTrue("Expected unformatted 12-digit 91-number as IDENTIFIER in $ids", "919876543210" in ids)
+        assertTrue("Expected toll-free 18004257720 in $phones", "18004257720" in phones)
+        assertTrue("Expected 10-digit mobile 9876543210 in $phones", "9876543210" in phones)
+        assertTrue("Expected formatted +91 98765 43210 in $phones", "+91 98765 43210" in phones)
+    }
 }

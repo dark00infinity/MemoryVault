@@ -310,4 +310,88 @@ class SearchViewModelTest {
         vm.onQueryChange(long)
         assertEquals(long, vm.uiState.value.query)
     }
+
+    @Test
+    fun `two-pass visual re-inspection answers from top photo when text RAG finds nothing`() {
+        val photo = com.memoryvault.app.core.domain.model.MemoryItem(
+            id = "img1",
+            filename = "Screenshot_20261206_130412_Gallery.jpg",
+            title = "Gallery photo",
+            mimeType = "image/jpeg",
+            size = 1024L,
+            localPath = "/vault/img1",
+            type = com.memoryvault.app.core.domain.model.MemoryType.IMAGE,
+            ocrText = "",
+        )
+        val repo = mockk<com.memoryvault.app.core.domain.repository.MemoryRepository>(relaxed = true)
+        val storage = mockk<com.memoryvault.app.core.domain.repository.FileStorageRepository>(relaxed = true)
+        coEvery { repo.getMemoryById("img1") } returns photo
+        coEvery { storage.readFile("/vault/img1") } returns byteArrayOf(1, 2, 3, 4)
+        coEvery { llm.isAvailable() } returns true
+        coEvery { llm.answerImage(any(), "what color is my shirt") } returns "You are wearing a white t-shirt with a red spider graphic."
+        coEvery { pipeline.retrieve("what color is my shirt") } returns retrieval(
+            sources = listOf(com.memoryvault.app.core.domain.model.Source(fileId = "img1", filename = photo.filename, mimeType = "image/jpeg")),
+        )
+        every { llm.generateStream(any()) } returns flowOf(llm.notFoundMessage)
+
+        val twoPassVm = SearchViewModel(search, pipeline, llm, mockk(relaxed = true), null, repo, storage, null).apply {
+            searchDelayMs = 0
+            ioDispatcher = UnconfinedTestDispatcher()
+        }
+        twoPassVm.onQueryChange("what color is my shirt")
+        twoPassVm.askCurrentQuestion()
+
+        val state = twoPassVm.uiState.value
+        assertTrue(state.inspectedPhotoDirectly)
+        assertEquals("You are wearing a white t-shirt with a red spider graphic.", state.quickAnswer)
+        assertEquals(listOf("img1"), state.answerSources.map { it.fileId })
+    }
+
+    @Test
+    fun `two-pass visual re-inspection skips text-rich screenshots and stale search results`() {
+        val textRichScreenshot = com.memoryvault.app.core.domain.model.MemoryItem(
+            id = "screen1",
+            filename = "Screenshot_bill.jpg",
+            title = "Electricity bill",
+            mimeType = "image/jpeg",
+            size = 2048L,
+            localPath = "/vault/screen1",
+            type = com.memoryvault.app.core.domain.model.MemoryType.IMAGE,
+            ocrText = "Electricity bill for consumer 5000177000 payable Rs 842.15 due May 20, 2026",
+        )
+        val unrelatedSparsePhoto = com.memoryvault.app.core.domain.model.MemoryItem(
+            id = "photo_old",
+            filename = "Gallery_old.jpg",
+            title = "Old photo",
+            mimeType = "image/jpeg",
+            size = 1024L,
+            localPath = "/vault/photo_old",
+            type = com.memoryvault.app.core.domain.model.MemoryType.IMAGE,
+            ocrText = "",
+        )
+        val repo = mockk<com.memoryvault.app.core.domain.repository.MemoryRepository>(relaxed = true)
+        val storage = mockk<com.memoryvault.app.core.domain.repository.FileStorageRepository>(relaxed = true)
+        coEvery { repo.getMemoryById("screen1") } returns textRichScreenshot
+        coEvery { repo.getMemoryById("photo_old") } returns unrelatedSparsePhoto
+        coEvery { search.invoke("old query") } returns listOf(SearchResult(unrelatedSparsePhoto, score = 0.9f))
+        coEvery { llm.isAvailable() } returns true
+        coEvery { pipeline.retrieve("what is the meter serial number") } returns retrieval(
+            sources = listOf(com.memoryvault.app.core.domain.model.Source(fileId = "screen1", filename = textRichScreenshot.filename, mimeType = "image/jpeg")),
+        )
+        every { llm.generateStream(any()) } returns flowOf(NOT_FOUND)
+
+        val testVm = SearchViewModel(search, pipeline, llm, mockk(relaxed = true), null, repo, storage, null).apply {
+            searchDelayMs = 0
+            ioDispatcher = UnconfinedTestDispatcher()
+        }
+        testVm.onQueryChange("old query")
+        // User immediately changes query and asks before live search runs for the new query
+        testVm.onQueryChange("what is the meter serial number")
+        testVm.askCurrentQuestion()
+
+        val state = testVm.uiState.value
+        assertFalse(state.inspectedPhotoDirectly)
+        assertEquals(NOT_FOUND, state.quickAnswer)
+        coVerify(exactly = 0) { llm.answerImage(any(), any()) }
+    }
 }

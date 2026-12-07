@@ -62,13 +62,44 @@ object TemporalIntent {
         return core.ifEmpty { words }
     }
 
+    /**
+     * Unambiguous domain synonyms for specific temporal subjects so a query like "last train travel"
+     * finds IRCTC / Shatabdi / Railway tickets & bank alerts that omit the word "train", without
+     * pulling in other travel modes such as flights.
+     */
+    fun topicSynonyms(coreWords: List<String>): List<String> {
+        if (coreWords.isEmpty()) return emptyList()
+        val extra = LinkedHashSet<String>()
+        for (raw in coreWords) {
+            val w = raw.lowercase()
+            SUBJECT_SYNONYMS[w]?.let { extra.addAll(it) }
+        }
+        return extra.toList()
+    }
+
+    private val SUBJECT_SYNONYMS: Map<String, List<String>> = mapOf(
+        "train" to listOf("train", "trains", "irctc", "rail", "railway", "shatabdi", "shtbdi", "rajdhani", "vandebharat", "duronto"),
+        "trains" to listOf("train", "trains", "irctc", "rail", "railway", "shatabdi", "shtbdi", "rajdhani", "vandebharat", "duronto"),
+        "rail" to listOf("train", "trains", "irctc", "rail", "railway", "shatabdi", "shtbdi", "rajdhani", "vandebharat", "duronto"),
+        "flight" to listOf("flight", "flights", "indigo", "airline", "airlines", "airways", "aviation", "airport", "spicejet", "vistara", "akasa"),
+        "flights" to listOf("flight", "flights", "indigo", "airline", "airlines", "airways", "aviation", "airport", "spicejet", "vistara", "akasa"),
+        "plane" to listOf("flight", "flights", "indigo", "airline", "airlines", "airways", "aviation", "airport"),
+        "bus" to listOf("bus", "redbus", "abhibus"),
+        "electricity" to listOf("electricity", "power", "kwh", "bses", "tatapower"),
+        "gas" to listOf("gas", "igl", "indraprastha", "png", "cng"),
+    )
+
     private val FRAMING_AND_ACTION_WORDS = setOf(
+        "i", "me", "my", "mine", "we", "us", "our", "you", "your",
+        "a", "an", "the", "in", "on", "at", "to", "of", "by", "or", "and",
+        "is", "are", "am", "be", "been", "being",
         "let", "know", "tell", "show", "give", "find", "please", "check", "see", "say",
         "what", "which", "when", "where", "who", "whom", "whose", "how",
         "did", "does", "do", "was", "were", "have", "has", "had", "can", "could", "would", "will",
-        "about", "from", "with", "for", "the", "that", "this", "any", "ever", "mine",
+        "about", "from", "with", "for", "that", "this", "any", "ever",
         "booked", "booking", "paid", "ordered", "made", "taken", "saved", "uploaded", "added",
         "visited", "watched", "bought", "spent", "used",
+        "travel", "traveled", "travelled", "trip", "journey", "ride",
     )
 
     private val SPACES = Regex("""\s+""")

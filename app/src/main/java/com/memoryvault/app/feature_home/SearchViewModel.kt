@@ -2,21 +2,32 @@ package com.memoryvault.app.feature_home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.memoryvault.app.core.common.date.DateResolver
 import com.memoryvault.app.core.common.error.UserMessage
+import com.memoryvault.app.core.data.room.FactDao
+import com.memoryvault.app.core.data.room.FactEntity
+import com.memoryvault.app.core.domain.model.MemoryType
 import com.memoryvault.app.core.domain.model.Source
 import com.memoryvault.app.core.domain.model.SearchResult
+import com.memoryvault.app.core.domain.repository.FileStorageRepository
+import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.core.domain.usecase.SearchMemoriesUseCase
+import com.memoryvault.app.feature_viewer.ShareRedactor
+import com.memoryvault.app.ml.ocr.OcrTiling
 import com.memoryvault.app.ml.rag.AnswerRequest
 import com.memoryvault.app.ml.rag.LlmService
 import com.memoryvault.app.ml.rag.RetrievalPipeline
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class SearchUiState(
@@ -26,9 +37,13 @@ data class SearchUiState(
     val searchFailed: Boolean = false,
     val isAnswering: Boolean = false,
     val isRetrievingAnswer: Boolean = false,
+    val isInspectingPhoto: Boolean = false,
+    val inspectedPhotoDirectly: Boolean = false,
     val quickAnswer: String = "",
     val answerSources: List<Source> = emptyList(),
     val highlightWords: List<String> = emptyList(),
+    val proofQuery: String = "",
+    val answerActions: List<AnswerAction> = emptyList(),
     val answerError: UserMessage? = null,
     /** How far the app stands behind the answer; null unless the levels are switched on. */
     val answerLevel: com.memoryvault.app.ml.rag.AnswerLevel? = null,
@@ -40,6 +55,10 @@ class SearchViewModel @Inject constructor(
     private val retrievalPipeline: RetrievalPipeline,
     private val llmService: LlmService,
     private val answerReports: com.memoryvault.app.core.data.AnswerReports,
+    private val factDao: FactDao? = null,
+    private val memoryRepository: MemoryRepository? = null,
+    private val fileStorageRepository: FileStorageRepository? = null,
+    private val dateResolver: DateResolver? = null,
 ) : ViewModel() {
 
     /** Keeps the question, the answer shown and which items stood behind it, so the person can report it. */
@@ -56,6 +75,8 @@ class SearchViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var answerJob: Job? = null
     private var warmedUp = false
+    private var resultsQuery: String = ""
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 
     /**
      * How long typing must pause before a search runs. Each search embeds the text, about a second
@@ -69,8 +90,12 @@ class SearchViewModel @Inject constructor(
             query = query,
             isAnswering = false,
             isRetrievingAnswer = false,
+            isInspectingPhoto = false,
+            inspectedPhotoDirectly = false,
             quickAnswer = "",
             answerSources = emptyList(),
+            proofQuery = "",
+            answerActions = emptyList(),
             answerError = null,
             searchFailed = false,
         )
@@ -84,6 +109,7 @@ class SearchViewModel @Inject constructor(
             search(query)
         } else {
             searchJob?.cancel()
+            resultsQuery = ""
             _uiState.value = _uiState.value.copy(results = emptyList(), isSearching = false)
         }
     }
@@ -95,10 +121,12 @@ class SearchViewModel @Inject constructor(
             if (searchDelayMs > 0) delay(searchDelayMs)
             try {
                 val results = searchMemoriesUseCase(query)
+                resultsQuery = query
                 _uiState.value = _uiState.value.copy(results = results, isSearching = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                resultsQuery = ""
                 _uiState.value = _uiState.value.copy(results = emptyList(), isSearching = false, searchFailed = true)
             }
         }
@@ -112,8 +140,12 @@ class SearchViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isAnswering = true,
                 isRetrievingAnswer = true,
+                isInspectingPhoto = false,
+                inspectedPhotoDirectly = false,
                 quickAnswer = "",
                 answerSources = emptyList(),
+                proofQuery = "",
+                answerActions = emptyList(),
                 answerError = null,
                 answerLevel = null,
             )
@@ -133,19 +165,75 @@ class SearchViewModel @Inject constructor(
                         quickAnswer = _uiState.value.quickAnswer + token,
                     )
                 }
-                // The sources were only the closest matches; listing them under a
-                // "not found" reply would suggest they contain the answer.
-                val notFound = _uiState.value.quickAnswer == llmService.notFoundMessage
-                val level = if (llmService.answerLevels && retrievalResult.listing == null && !retrievalResult.several && !notFound) {
+                // Two-pass lazy visual re-inspection: if text/caption RAG returned "not found"
+                // and a top candidate is a photo, inspect its pixels directly with Gemma 4 vision.
+                var finalAnswer = _uiState.value.quickAnswer
+                var finalSources = retrievalResult.sources
+                var notFound = finalAnswer == llmService.notFoundMessage
+                var inspectedPhoto = false
+                if (notFound && memoryRepository != null && fileStorageRepository != null && llmService.isAvailable()) {
+                    val matchingSearchIds = if (resultsQuery.trim() == question) {
+                        _uiState.value.results.asSequence().filter { it.score > 0f }.map { it.memoryItem.id }.toList()
+                    } else {
+                        emptyList()
+                    }
+                    val photoCandidate = findVisualFallbackCandidate(
+                        retrievalResult.sources.map { it.fileId } + matchingSearchIds,
+                    )
+                    if (photoCandidate != null) {
+                        _uiState.value = _uiState.value.copy(isInspectingPhoto = true)
+                        val bytes = withContext(ioDispatcher) {
+                            runCatching { fileStorageRepository.readFile(photoCandidate.localPath) }.getOrNull()
+                        }
+                        val visualAnswer = if (bytes != null && bytes.isNotEmpty()) {
+                            llmService.answerImage(bytes, question)
+                        } else {
+                            null
+                        }
+                        if (!visualAnswer.isNullOrBlank()) {
+                            finalAnswer = visualAnswer
+                            finalSources = listOf(
+                                Source(
+                                    fileId = photoCandidate.id,
+                                    filename = photoCandidate.filename,
+                                    snippet = visualAnswer,
+                                    mimeType = photoCandidate.mimeType,
+                                    origin = photoCandidate.origin,
+                                ),
+                            )
+                            notFound = false
+                            inspectedPhoto = true
+                        }
+                    }
+                }
+
+                val level = if (!inspectedPhoto && llmService.answerLevels && retrievalResult.listing == null && !retrievalResult.several && !notFound) {
                     val slot = llmService.askedSlot(question)
-                    retrievalPipeline.answerLevel(slot, _uiState.value.quickAnswer, retrievalResult.evidence, refused = false)
+                    retrievalPipeline.answerLevel(slot, finalAnswer, retrievalResult.evidence, refused = false)
                 } else {
                     null
+                }
+                val visibleSources = if (notFound) emptyList() else finalSources
+                val proofQuery = if (notFound) "" else {
+                    ShareRedactor.termsFromAnswer(finalAnswer, retrievalResult.highlightWords).joinToString("|")
+                }
+                val actions = if (notFound || factDao == null) {
+                    if (notFound) emptyList() else AnswerActions.fromAnswerAndFacts(finalAnswer, emptyList(), dateResolver, finalSources.firstOrNull()?.filename.orEmpty())
+                } else {
+                    val facts = withContext(ioDispatcher) {
+                        visibleSources.take(2).flatMap { s -> runCatching { factDao.forMemory(s.fileId) }.getOrDefault(emptyList<FactEntity>()) }
+                    }
+                    AnswerActions.fromAnswerAndFacts(finalAnswer, facts, dateResolver, visibleSources.firstOrNull()?.filename.orEmpty())
                 }
                 _uiState.value = _uiState.value.copy(
                     isAnswering = false,
                     isRetrievingAnswer = false,
-                    answerSources = if (notFound) emptyList() else _uiState.value.answerSources,
+                    isInspectingPhoto = false,
+                    inspectedPhotoDirectly = inspectedPhoto,
+                    quickAnswer = finalAnswer,
+                    answerSources = visibleSources,
+                    proofQuery = proofQuery,
+                    answerActions = actions,
                     answerLevel = level,
                 )
             } catch (e: CancellationException) {
@@ -154,6 +242,7 @@ class SearchViewModel @Inject constructor(
                 _uiState.value = _uiState.value.copy(
                     isAnswering = false,
                     isRetrievingAnswer = false,
+                    isInspectingPhoto = false,
                     answerError = UserMessage.ANSWER_FAILED,
                 )
             }
@@ -165,10 +254,23 @@ class SearchViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             isAnswering = false,
             isRetrievingAnswer = false,
+            isInspectingPhoto = false,
+            inspectedPhotoDirectly = false,
             quickAnswer = "",
             answerSources = emptyList(),
+            proofQuery = "",
+            answerActions = emptyList(),
             answerError = null,
         )
+    }
+
+    private suspend fun findVisualFallbackCandidate(candidateIds: List<String>): com.memoryvault.app.core.domain.model.MemoryItem? {
+        val repo = memoryRepository ?: return null
+        val uniqueIds = candidateIds.distinct().take(4)
+        val loaded = withContext(ioDispatcher) { uniqueIds.mapNotNull { repo.getMemoryById(it) } }
+        return loaded.firstOrNull {
+            it.type == MemoryType.IMAGE && it.localPath.isNotBlank() && OcrTiling.readableCharacters(it.ocrText) < 25
+        }
     }
 
     private companion object {

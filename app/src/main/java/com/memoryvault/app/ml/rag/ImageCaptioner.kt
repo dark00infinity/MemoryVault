@@ -15,6 +15,9 @@ interface ImageCaptioner {
 
     /** Returns a short plain-text description of [imageBytes], or null when unavailable or unreadable. */
     suspend fun describe(imageBytes: ByteArray): String?
+
+    /** Answers [question] directly from [imageBytes] when text/caption RAG had no answer. */
+    suspend fun answerImage(imageBytes: ByteArray, question: String): String? = null
 }
 
 object NoImageCaptioner : ImageCaptioner {

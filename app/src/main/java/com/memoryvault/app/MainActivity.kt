@@ -167,10 +167,17 @@ class MainActivity : FragmentActivity() {
                     }
                     composable(
                         route = Route.Viewer.route,
-                        arguments = listOf(navArgument("memoryId") { type = NavType.StringType }),
+                        arguments = listOf(
+                            navArgument("memoryId") { type = NavType.StringType },
+                            navArgument("highlight") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
+                        ),
                     ) { backStackEntry ->
                         val memoryId = backStackEntry.arguments?.getString("memoryId").orEmpty()
-                        ViewerScreen(navController = navController, memoryId = memoryId)
+                        val highlight = backStackEntry.arguments?.getString("highlight").orEmpty()
+                        ViewerScreen(navController = navController, memoryId = memoryId, highlight = highlight)
                     }
                     composable(Route.Settings.route) {
                         SettingsScreen(navController = navController)

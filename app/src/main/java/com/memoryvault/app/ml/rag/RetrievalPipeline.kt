@@ -3,6 +3,7 @@ package com.memoryvault.app.ml.rag
 import com.memoryvault.app.core.common.date.DateResolver
 import com.memoryvault.app.core.common.text.WordTokenizer
 import com.memoryvault.app.core.data.room.ChunkDao
+import com.memoryvault.app.core.data.room.FactDao
 import com.memoryvault.app.core.data.room.MemoryDao
 import com.memoryvault.app.core.data.room.toDomain
 import com.memoryvault.app.core.domain.model.Chunk
@@ -36,6 +37,7 @@ class RetrievalPipeline @Inject constructor(
     private val dateResolver: DateResolver,
     private val expander: QueryExpander,
     private val vocabulary: VocabularyIndex,
+    private val factDao: FactDao? = null,
 ) {
 
     /** How many chunks go into the prompt for a question that names no date (set to five to measure the earlier behaviour). */
@@ -149,7 +151,14 @@ class RetrievalPipeline @Inject constructor(
                 emptyList()
             } else {
                 val coreMisreads = core.flatMap { vocab.confusables.variants(it) }
-                keywordSearch.search(core + coreMisreads, minShare = 0.0, ignoreCommonRule = true).chunks
+                val primary = keywordSearch.search(core + coreMisreads, minShare = 0.5, ignoreCommonRule = true).chunks
+                val synonyms = TemporalIntent.topicSynonyms(core)
+                val extra = if (synonyms.isEmpty()) {
+                    emptyList()
+                } else {
+                    keywordSearch.search(synonyms, minShare = 0.0, ignoreCommonRule = true).chunks
+                }
+                (primary + extra).distinctBy { it.id }
             }
         } else {
             emptyList()
@@ -246,14 +255,18 @@ class RetrievalPipeline @Inject constructor(
             .associate { it.id to it.toDomain() }
         val allCandidates = others + dateFocus
         val poolForSelection = if (mention == null && temporal.order != TemporalIntent.Order.NONE) {
-            val keywordIdSet = (topicKeywords.ifEmpty { keywordHits } + expandedKeyword).map { it.id }.toSet()
+            val keywordIdSet = if (topicKeywords.isNotEmpty()) {
+                topicKeywords.map { it.id }.toSet()
+            } else {
+                (keywordHits + expandedKeyword).map { it.id }.toSet()
+            }
             val denseTopSet = (dense + correctedDense + topicDense + expandedDense).take(DENSE_CANDIDATES).map { it.chunkId }.toSet()
             val topScore = fused.firstOrNull()?.second ?: 0.0
             val scoreById = fused.toMap()
             val filteredIds = rankedIds.filterIndexed { idx, id ->
                 id in keywordIdSet ||
-                    (topicKeywords.isEmpty() && idx < topChunks) ||
-                    (id in denseTopSet && (scoreById[id] ?: 0.0) >= topScore * TEMPORAL_MIN_SCORE_SHARE)
+                    (keywordIdSet.isEmpty() && idx < topChunks) ||
+                    (keywordIdSet.isEmpty() && id in denseTopSet && (scoreById[id] ?: 0.0) >= topScore * TEMPORAL_MIN_SCORE_SHARE)
             }
             val poolChunks = ContextSelector.select(
                 rankedIds = filteredIds,
@@ -357,13 +370,24 @@ class RetrievalPipeline @Inject constructor(
             )
             else -> RecencyOrder.newestFirst(chunks, dateByFile, contentWords)
         }
+        val orderedByLedger = if (temporal.order == TemporalIntent.Order.LATEST && factDao != null && byRecency.size > 1) {
+            val superseded = factDao.supersededOnlyMemoryIds().toSet()
+            if (superseded.isNotEmpty() && byRecency.any { it.fileId !in superseded }) {
+                val (old, active) = byRecency.partition { it.fileId in superseded }
+                active + old
+            } else {
+                byRecency
+            }
+        } else {
+            byRecency
+        }
         // A chunk that comes back for an implausible share of all questions, and arrived on its own, goes behind the others.
-        hubness.record(question, byRecency.map { it.id })
+        hubness.record(question, orderedByLedger.map { it.id })
         val automatic = memories.filter { it.origin == com.memoryvault.app.core.domain.model.MemoryOrigin.AUTO_IMPORTED }.map { it.id }.toSet()
         val ordered = if (temporal.order != TemporalIntent.Order.NONE) {
-            byRecency
+            orderedByLedger
         } else {
-            hubness.demote(byRecency) { it.fileId in automatic }
+            hubness.demote(orderedByLedger) { it.fileId in automatic }
         }
 
         // The question's own informative words (chosen from the saved text, so no list), for

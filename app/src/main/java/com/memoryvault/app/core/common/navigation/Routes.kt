@@ -11,8 +11,11 @@ sealed class Route(val route: String) {
     data object AddNote : Route("add_note/{memoryId}") {
         fun createRoute(memoryId: String) = "add_note/$memoryId"
     }
-    data object Viewer : Route("viewer/{memoryId}") {
-        fun createRoute(memoryId: String) = "viewer/$memoryId"
+    data object Viewer : Route("viewer/{memoryId}?highlight={highlight}") {
+        fun createRoute(memoryId: String, highlight: String = ""): String {
+            val encoded = android.net.Uri.encode(highlight)
+            return if (encoded.isEmpty()) "viewer/$memoryId" else "viewer/$memoryId?highlight=$encoded"
+        }
     }
 
     data object Settings : Route("settings")

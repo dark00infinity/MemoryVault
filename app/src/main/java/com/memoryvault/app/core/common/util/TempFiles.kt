@@ -30,6 +30,7 @@ object TempFiles {
     fun sweep(context: Context, now: Long = System.currentTimeMillis()): Int {
         val places = listOfNotNull(
             File(context.cacheDir, CAMERA_DIR) to CAMERA_PREFIX,
+            File(context.cacheDir, "shared") to "share_",
             context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.let { it to CAMERA_PREFIX },
             context.cacheDir to PDF_PREFIX,
             context.cacheDir to SHARED_PREFIX,

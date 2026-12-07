@@ -2,18 +2,30 @@ package com.memoryvault.app.feature_home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.memoryvault.app.core.data.room.FactDao
 import com.memoryvault.app.core.domain.model.MemoryItem
 import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.ml.model.AiModelManager
+import com.memoryvault.app.ml.model.AiModelState
+import com.memoryvault.app.ml.rag.LlmService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import com.memoryvault.app.ml.model.AiModelState
-import com.memoryvault.app.ml.rag.LlmService
 import javax.inject.Inject
+
+data class UpcomingFactItem(
+    val memoryId: String,
+    val title: String,
+    val docType: String,
+    val role: String,
+    val valueText: String,
+    val dateMillis: Long,
+)
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -21,6 +33,7 @@ class HomeViewModel @Inject constructor(
     private val aiModelManager: AiModelManager,
     private val llmService: LlmService,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+    private val factDao: FactDao? = null,
 ) : ViewModel() {
 
     init {
@@ -65,4 +78,32 @@ class HomeViewModel @Inject constructor(
     /** Null until the library has been read, so a returning person never sees the new-person welcome first. */
     val memoryCount: StateFlow<Int?> = memoryRepository.getMemoryCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Upcoming or recently due dated facts from the bitemporal ledger (bills due, policies expiring, travel). */
+    val upcomingFacts: StateFlow<List<UpcomingFactItem>> = if (factDao == null) {
+        flowOf(emptyList())
+    } else {
+        combine(factDao.observeUpcomingTimedFacts(), memoryRepository.getAllMemories()) { facts, memories ->
+            val now = System.currentTimeMillis()
+            val windowStart = now - 3L * 24 * 60 * 60 * 1000
+            val windowEnd = now + 45L * 24 * 60 * 60 * 1000
+            val byId = memories.associateBy { it.id }
+            facts.asSequence()
+                .filter { f -> (f.normalized ?: 0L) in windowStart..windowEnd }
+                .distinctBy { f -> "${f.memoryId}:${f.role}" }
+                .mapNotNull { f ->
+                    val mem = byId[f.memoryId] ?: return@mapNotNull null
+                    UpcomingFactItem(
+                        memoryId = f.memoryId,
+                        title = mem.title.ifBlank { mem.filename },
+                        docType = f.docType,
+                        role = f.role,
+                        valueText = f.valueText,
+                        dateMillis = f.normalized!!,
+                    )
+                }
+                .take(4)
+                .toList()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 }

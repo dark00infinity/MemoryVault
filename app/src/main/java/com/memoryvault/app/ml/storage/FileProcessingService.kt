@@ -53,6 +53,8 @@ class FileProcessingService @Inject constructor(
     private val chunkDates: ChunkDateIndexer,
     private val pacer: IndexingPacer,
     private val imageCaptioner: ImageCaptioner = NoImageCaptioner,
+    private val ocrBoxStore: com.memoryvault.app.core.data.repository.OcrBoxStore? = null,
+    private val factLedger: com.memoryvault.app.ml.facts.FactLedgerService? = null,
 ) {
     /** One item at a time, with a short rest after every few (see [IndexingPacer]). */
     suspend fun processFile(memoryId: String) = pacer.paced { process(memoryId) }
@@ -101,10 +103,15 @@ class FileProcessingService @Inject constructor(
                 throw UserFacingException(UserMessage.FILE_UNREADABLE, cause = e)
             }
 
+            var ocrLayout: com.memoryvault.app.ml.ocr.OcrLayoutResult? = null
             val extractedText = when (memory.type) {
                 com.memoryvault.app.core.domain.model.MemoryType.IMAGE -> {
                     if (fileBytes.isNotEmpty()) {
-                        ocrService.recognizeText(fileBytes)
+                        if (ocrBoxStore != null) {
+                            ocrService.recognizeWithLayout(fileBytes).also { ocrLayout = it }.text
+                        } else {
+                            ocrService.recognizeText(fileBytes)
+                        }
                     } else {
                         ""
                     }
@@ -119,9 +126,21 @@ class FileProcessingService @Inject constructor(
             val wantsCaption = memory.type == com.memoryvault.app.core.domain.model.MemoryType.IMAGE &&
                 fileBytes.isNotEmpty() &&
                 OcrTiling.readableCharacters(extractedText) < MIN_TEXT_CHARS_FOR_CAPTION
-            val captionAvailable = wantsCaption && runCatching { imageCaptioner.isAvailable() }.getOrDefault(false)
+            val captionAvailable = wantsCaption && try {
+                imageCaptioner.isAvailable()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
             val imageCaption = if (captionAvailable) {
-                runCatching { imageCaptioner.describe(fileBytes) }.getOrNull()?.trim().orEmpty()
+                try {
+                    imageCaptioner.describe(fileBytes)?.trim().orEmpty()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ""
+                }
             } else {
                 ""
             }
@@ -196,6 +215,14 @@ class FileProcessingService @Inject constructor(
                 vectorStore.deleteByFileId(memoryId)
                 chunks.zip(embeddings).forEach { (chunk, embedding) ->
                     vectorStore.addToIndex(chunk.id, memoryId, embedding.vector, embedding.modelId)
+                }
+                ocrLayout?.let { ocrBoxStore?.save(memoryId, it) }
+                val capturedAt = memory.capturedDate.takeIf { it > 0L } ?: memory.uploadDate
+                try {
+                    factLedger?.indexMemory(memoryId, combinedText, capturedAt, useLlm = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
             }
             attempts.end(memoryId)
@@ -285,6 +312,12 @@ class FileProcessingService @Inject constructor(
         for (memory in candidates) {
             processFile(memory.id)
         }
+    }
+
+    /** Populates typed bitemporal facts for existing READY memories that do not yet have any. */
+    suspend fun backfillFacts() = withContext(Dispatchers.IO) {
+        val ledger = factLedger ?: return@withContext
+        ledger.backfillMissingFacts(memoryRepository.getAllMemories().first())
     }
 
     private companion object {

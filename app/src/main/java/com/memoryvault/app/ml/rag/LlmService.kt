@@ -430,7 +430,24 @@ class LlmService @Inject constructor(
         findVisionModelPath() != null
     }
 
-    override suspend fun describe(imageBytes: ByteArray): String? = withContext(Dispatchers.IO) {
+    override suspend fun describe(imageBytes: ByteArray): String? =
+        runVisionPrompt(imageBytes, CAPTION_PROMPT, CAPTION_TOKENS)
+
+    override suspend fun answerImage(imageBytes: ByteArray, question: String): String? {
+        val clean = question.trim()
+        if (clean.isEmpty()) return null
+        val prompt = buildString {
+            append("Answer the user's question using ONLY what is clearly visible in this image. ")
+            append("Reply in one concise sentence speaking to the user as \"you\". ")
+            append("If the answer is not visible, reply exactly ${NoAnswerDetector.NO_ANSWER_MARKER}.\n\n")
+            append("Question: $clean")
+        }
+        val raw = runVisionPrompt(imageBytes, prompt, ANSWER_VISION_TOKENS) ?: return null
+        if (raw.contains(NoAnswerDetector.NO_ANSWER_MARKER, ignoreCase = true)) return null
+        return raw
+    }
+
+    private suspend fun runVisionPrompt(imageBytes: ByteArray, prompt: String, maxTokens: Int): String? = withContext(Dispatchers.IO) {
         if (imageBytes.isEmpty()) return@withContext null
         val jpeg = ImageCaptioning.prepareJpeg(imageBytes) ?: return@withContext null
         val visionPath = if (generatorOverride?.supportsVision == true) null else findVisionModelPath()
@@ -444,6 +461,8 @@ class LlmService @Inject constructor(
                 } else {
                     val targetPath = visionPath!!
                     if (active?.isLoaded != true || loadedModelPath != targetPath || active?.supportsVision != true) {
+                        val reloadStart = System.currentTimeMillis()
+                        val hadTextEngine = active?.isLoaded == true
                         runCatching { active?.unload() }
                         active = null
                         loadedModelPath = null
@@ -453,13 +472,14 @@ class LlmService @Inject constructor(
                         active = gen
                         loadedModelPath = targetPath
                         isLoaded = true
+                        Log.i(TAG, "Vision engine ready in ${System.currentTimeMillis() - reloadStart} ms (reloadedFromText=$hadTextEngine)")
                     }
                     active!!
                 }
                 if (!generator.supportsVision) return@withLock null
                 idleUnload?.cancel()
                 try {
-                    generator.describeImage(CAPTION_SYSTEM_PROMPT, jpeg, CAPTION_PROMPT, CAPTION_TOKENS)
+                    generator.describeImage(CAPTION_SYSTEM_PROMPT, jpeg, prompt, maxTokens)
                         .withWatchdog(limitsFor(generator)) { generator.stop() }
                         .collect { raw ->
                             val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")
@@ -472,7 +492,7 @@ class LlmService @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Image captioning failed: ${e.message}")
+            Log.w(TAG, "Image vision failed: ${e.message}")
             return@withContext null
         }
         reply.toString().trim().takeIf { it.isNotEmpty() }
@@ -624,11 +644,12 @@ class LlmService @Inject constructor(
         const val SET_VERDICT_TOKENS = 3
         const val SLOT_TOKENS = 4
         const val CAPTION_TOKENS = 140
+        const val ANSWER_VISION_TOKENS = 160
         const val MAX_SET_ITEMS = 12
         const val SET_ITEM_CHARS = 300
         const val SET_LINE_CHARS = 160
         const val SYSTEM_PROMPT =
-            "You are MemoryVault, a private memory assistant."
+            "You are NavMemo, a private memory assistant."
         const val CAPTION_SYSTEM_PROMPT =
             "Describe images concisely and accurately using only what is clearly visible."
         const val CAPTION_PROMPT =

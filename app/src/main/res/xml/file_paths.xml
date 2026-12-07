@@ -2,4 +2,6 @@
 <paths>
     <!-- Photos taken with the in-app camera, in the app's private cache until they are copied into the encrypted vault. -->
     <cache-path name="camera" path="camera/" />
+    <!-- Short-lived redacted copies created right when the person taps Clean Share. -->
+    <cache-path name="shared" path="shared/" />
 </paths>

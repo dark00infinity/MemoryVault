@@ -32,24 +32,39 @@ object OcrLayout {
         """(^|[\s(\[])[TZFz](?=(?:\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?\b|\d{2,}\.\d{2}\b|\d+(?:\.\d{1,2})?\s*(?i:lakh|lac|crore|cr\b|\/m\b|\/mo\b|off\b|promotion\b|onwards\b)))""",
     )
 
-    fun format(result: Text): String {
-        val lines = result.textBlocks
-            .flatMap { it.lines }
-            .mapNotNull { line ->
-                val text = normalizeRupeePrefix(line.text.trim())
-                val box = line.boundingBox
-                if (text.isEmpty() || box == null) null
-                else OcrLine(text, box.left, box.top, box.right, box.bottom)
-            }
-        return if (lines.isEmpty()) normalizeRupeePrefix(result.text) else formatLines(lines)
+    fun format(result: Text): String = formatWithLines(result).first
+
+    fun formatWithLines(result: Text): Pair<String, List<OcrLine>> {
+        val lines = extractLines(result)
+        return if (lines.isEmpty()) normalizeRupeePrefix(result.text) to emptyList()
+        else formatLines(lines) to orderLines(lines)
     }
+
+    fun extractLines(result: Text): List<OcrLine> = result.textBlocks
+        .flatMap { it.lines }
+        .mapNotNull { line ->
+            val text = normalizeRupeePrefix(line.text.trim())
+            val box = line.boundingBox
+            if (text.isEmpty() || box == null) null
+            else OcrLine(text, box.left, box.top, box.right, box.bottom)
+        }
 
     internal fun normalizeRupeePrefix(text: String): String =
         MISREAD_RUPEE.replace(text) { match -> "${match.groupValues[1]}₹" }
 
     fun formatLines(lines: List<OcrLine>): String {
+        val rows = groupRows(lines)
+        if (rows.isEmpty()) return ""
+        return rows.joinToString("\n") { row ->
+            row.sortedBy { it.left }.joinToString("  ") { normalizeRupeePrefix(it.text.trim()) }
+        }
+    }
+
+    fun orderLines(lines: List<OcrLine>): List<OcrLine> = groupRows(lines).flatMap { row -> row.sortedBy { it.left } }
+
+    private fun groupRows(lines: List<OcrLine>): List<List<OcrLine>> {
         val clean = lines.filter { it.text.isNotBlank() }
-        if (clean.isEmpty()) return ""
+        if (clean.isEmpty()) return emptyList()
         val sorted = clean.sortedWith(compareBy<OcrLine> { it.centerY }.thenBy { it.left })
         val rows = ArrayList<MutableList<OcrLine>>()
         var rowTop = 0
@@ -86,9 +101,9 @@ object OcrLayout {
             }
         }
 
-        return rows.joinToString("\n") { row ->
+        return rows.map { row ->
             row.sortedWith(compareBy<OcrLine> { it.left }.thenBy { it.top })
-                .joinToString("  ") { normalizeRupeePrefix(it.text.trim()) }
+                .map { it.copy(text = normalizeRupeePrefix(it.text.trim())) }
         }
     }
 }

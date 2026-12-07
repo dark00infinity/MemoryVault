@@ -73,6 +73,7 @@ fun HomeScreen(navController: NavController) {
     
     val recentMemories by viewModel.recentMemories.collectAsStateWithLifecycle()
     val memoryCount by viewModel.memoryCount.collectAsStateWithLifecycle()
+    val upcomingFacts by viewModel.upcomingFacts.collectAsStateWithLifecycle()
     val uploadState by uploadViewModel.uiState.collectAsStateWithLifecycle()
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
@@ -281,6 +282,7 @@ fun HomeScreen(navController: NavController) {
                 HomeGrid(
                     memories = recentMemories,
                     count = memoryCount,
+                    upcomingFacts = upcomingFacts,
                     uploading = uploadState.isUploading,
                     aiBanner = aiBanner,
                     onPhoto = ::takePhoto,
@@ -288,6 +290,7 @@ fun HomeScreen(navController: NavController) {
                     onFile = { filePicker.launch("*/*") },
                     onNote = { navController.navigate(Route.NewNote.route) },
                     onOpen = { navController.navigate(Route.Viewer.createRoute(it.id)) },
+                    onOpenUpcoming = { item -> navController.navigate(Route.Viewer.createRoute(item.memoryId, item.valueText)) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -383,6 +386,7 @@ private fun NoticeCard(title: String, text: String, action: String? = null, onAc
 private fun HomeGrid(
     memories: List<MemoryItem>,
     count: Int?,
+    upcomingFacts: List<UpcomingFactItem>,
     uploading: Boolean,
     aiBanner: (@Composable () -> Unit)?,
     onPhoto: () -> Unit,
@@ -390,6 +394,7 @@ private fun HomeGrid(
     onFile: () -> Unit,
     onNote: () -> Unit,
     onOpen: (MemoryItem) -> Unit,
+    onOpenUpcoming: (UpcomingFactItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
@@ -433,6 +438,11 @@ private fun HomeGrid(
             }
         }
         aiBanner?.let { banner -> item(span = full) { banner() } }
+        if (upcomingFacts.isNotEmpty()) {
+            item(span = full) {
+                UpcomingFactsCard(items = upcomingFacts, onOpen = onOpenUpcoming)
+            }
+        }
         item { QuickTile(stringResource(R.string.quick_photo), Icons.Filled.PhotoCamera, Bento.Yellow, onPhoto) }
         item { QuickTile(stringResource(R.string.quick_scan), Icons.Filled.DocumentScanner, Bento.Mint, onScan) }
         item { QuickTile(stringResource(R.string.quick_file), Icons.Filled.AttachFile, Bento.Sky, onFile) }
@@ -572,14 +582,22 @@ private fun QuickAnswerCard(
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The answer is what was asked for, so it comes first. The items it is based on follow at once, because a
             // written answer can be wrong and the person must be able to check it.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     stringResource(R.string.answer_title),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                 )
+                val badgeRes = when {
+                    uiState.inspectedPhotoDirectly -> R.string.answer_inspected_photo_badge
+                    uiState.quickAnswer.isNotBlank() && !uiState.isAnswering && uiState.answerSources.isNotEmpty() && uiState.answerLevel != com.memoryvault.app.ml.rag.AnswerLevel.CHECK -> R.string.answer_verified_badge
+                    else -> null
+                }
+                if (badgeRes != null) {
+                    Sticker(stringResource(badgeRes), color = Bento.Mint)
+                }
             }
             val answered = uiState.quickAnswer.isNotBlank() && uiState.answerError == null && !uiState.isRetrievingAnswer
             when {
@@ -595,6 +613,13 @@ private fun QuickAnswerCard(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.answer_searching), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                uiState.isInspectingPhoto -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.answer_inspecting_photo), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 uiState.quickAnswer.isBlank() && uiState.isAnswering -> {
@@ -619,6 +644,9 @@ private fun QuickAnswerCard(
                         com.memoryvault.app.ml.rag.AnswerLevel.CHECK ->
                             Text(stringResource(R.string.answer_level_check), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black)
                         else -> Unit
+                    }
+                    if (uiState.answerActions.isNotEmpty() && !uiState.isAnswering) {
+                        AnswerActionChipsRow(actions = uiState.answerActions)
                     }
                     if (answered && !uiState.isAnswering) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -655,7 +683,7 @@ private fun QuickAnswerCard(
                             source = source,
                             highlightWords = uiState.highlightWords,
                             showExcerpt = showExcerpts,
-                            onClick = { navController.navigate(Route.Viewer.createRoute(source.fileId)) },
+                            onClick = { navController.navigate(Route.Viewer.createRoute(source.fileId, uiState.proofQuery)) },
                         )
                     }
                     // Nothing the person added themselves stands behind this answer: say so, because a file that arrived on its
@@ -771,6 +799,101 @@ private fun SearchResultCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpcomingFactsCard(
+    items: List<UpcomingFactItem>,
+    onOpen: (UpcomingFactItem) -> Unit,
+) {
+    val context = LocalContext.current
+    BrutalSurface(modifier = Modifier.fillMaxWidth(), color = Bento.Beige) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sticker(stringResource(R.string.home_upcoming_label), color = Bento.Yellow)
+            }
+            items.forEach { item ->
+                val roleLabel = when (item.role) {
+                    "due_date" -> stringResource(R.string.fact_due)
+                    "expiry_date" -> stringResource(R.string.fact_expires)
+                    else -> stringResource(R.string.fact_scheduled)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpen(item) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Filled.Event, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "$roleLabel ${PlatformFormats.date(context, item.dateMillis)} · ${item.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AnswerActionChipsRow(actions: List<AnswerAction>) {
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        actions.forEach { action ->
+            when (action) {
+                is AnswerAction.CopyCode -> {
+                    val codeLabel = stringResource(action.labelRes)
+                    val copiedMsg = stringResource(R.string.action_copied_toast, action.value)
+                    SuggestionChip(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(action.value))
+                            android.widget.Toast.makeText(context, copiedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        icon = { Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("$codeLabel: ${action.value}", maxLines = 1) },
+                    )
+                }
+                is AnswerAction.DialPhone -> SuggestionChip(
+                    onClick = {
+                        val dial = android.content.Intent(
+                            android.content.Intent.ACTION_DIAL,
+                            Uri.parse("tel:${action.phone}"),
+                        )
+                        runCatching { context.startActivity(dial) }
+                    },
+                    icon = { Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(stringResource(R.string.action_dial_label, action.phone), maxLines = 1) },
+                )
+                is AnswerAction.AddCalendarEvent -> {
+                    val eventTitle = action.title.ifBlank { stringResource(action.fallbackTitleRes) }
+                    SuggestionChip(
+                        onClick = {
+                            val cal = android.content.Intent(android.content.Intent.ACTION_INSERT)
+                                .setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                                .putExtra(android.provider.CalendarContract.Events.TITLE, eventTitle)
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, action.dateMillis)
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                            runCatching { context.startActivity(cal) }
+                        },
+                        icon = { Icon(Icons.Filled.Event, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.action_add_to_calendar), maxLines = 1) },
+                    )
+                }
             }
         }
     }

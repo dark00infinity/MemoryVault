@@ -48,12 +48,16 @@ class FactStore @Inject constructor(private val dao: FactDao) {
      * the same type, role and key are two versions of the same fact (this month and last month of one electricity account).
      */
     internal fun referenceKey(facts: List<ExtractedFact>): String =
-        facts.firstOrNull { it.role in KEY_ROLES }?.candidate?.text.orEmpty()
+        KEY_ROLE_PRIORITY.firstNotNullOfOrNull { role ->
+            facts.firstOrNull { it.role == role }?.candidate?.text
+        }.orEmpty()
 
     private suspend fun supersedeOthers(fact: FactEntity, key: String) {
         for (other in dao.currentOfOthers(fact.docType, fact.role, fact.memoryId)) {
             val otherFacts = dao.forMemory(other.memoryId)
-            val otherKey = otherFacts.firstOrNull { it.role in KEY_ROLES }?.valueText.orEmpty()
+            val otherKey = KEY_ROLE_PRIORITY.firstNotNullOfOrNull { role ->
+                otherFacts.firstOrNull { it.role == role }?.valueText
+            }.orEmpty()
             if (otherKey != key) continue
             // The newer document wins; if both carry the same date, the one stored later does.
             if (other.validFrom < fact.validFrom || (other.validFrom == fact.validFrom && other.createdAt <= fact.createdAt)) {
@@ -65,7 +69,8 @@ class FactStore @Inject constructor(private val dao: FactDao) {
     }
 
     companion object {
-        /** Roles whose value says which account, policy or reference a document belongs to. */
-        val KEY_ROLES = setOf("account_number", "policy_number", "reference_number")
+        /** Roles whose value says which account, policy or reference a document belongs to, most stable first. */
+        val KEY_ROLE_PRIORITY = listOf("account_number", "policy_number", "reference_number")
+        val KEY_ROLES = KEY_ROLE_PRIORITY.toSet()
     }
 }

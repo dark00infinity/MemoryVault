@@ -23,6 +23,13 @@ import kotlin.coroutines.resume
 private const val OPTIONS = "ocr_options"
 private const val KEY_DEVANAGARI = "read_devanagari"
 
+data class OcrLayoutResult(
+    val text: String,
+    val lines: List<OcrLine> = emptyList(),
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
 @Singleton
 class OcrService @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -108,10 +115,10 @@ class OcrService @Inject constructor(
         text.textBlocks.flatMap { it.lines }.mapNotNull { it.boundingBox?.height() }
 
     /**
-     * Reads [bytes] again in tiles, each decoded at the original resolution, and returns the text of all of them in
-     * reading order. Null when the image cannot be tiled (for example it cannot be decoded by region).
+     * Reads [bytes] again in tiles, each decoded at the original resolution, and returns the text and
+     * upright bounding boxes of all of them. Null when the image cannot be tiled.
      */
-    private suspend fun recognizeInTiles(bytes: ByteArray, width: Int, height: Int, orientation: ImageOrientation): String? {
+    private suspend fun recognizeInTiles(bytes: ByteArray, width: Int, height: Int, orientation: ImageOrientation): OcrLayoutResult? {
         val decoder = try {
             @Suppress("DEPRECATION")
             android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
@@ -120,6 +127,7 @@ class OcrService @Inject constructor(
         } ?: return null
         try {
             val texts = ArrayList<String>()
+            val allLines = ArrayList<OcrLine>()
             // Tiles are laid over the upright image, so that their texts come in reading order; each is cut from the stored one.
             val (uprightWidth, uprightHeight) = orientation.uprightSize(width, height)
             for (tile in OcrTiling.tiles(uprightWidth, uprightHeight)) {
@@ -132,10 +140,31 @@ class OcrService @Inject constructor(
                 } catch (e: OutOfMemoryError) {
                     null
                 } ?: continue
-                texts.add(recognize(InputImage.fromBitmap(piece, 0))?.let(OcrLayout::format).orEmpty())
+                val recognised = recognize(InputImage.fromBitmap(piece, 0))
+                if (recognised != null) {
+                    val (formatted, tileLines) = OcrLayout.formatWithLines(recognised)
+                    texts.add(formatted)
+                    for (line in tileLines) {
+                        allLines.add(
+                            line.copy(
+                                left = line.left + tile.left,
+                                top = line.top + tile.top,
+                                right = line.right + tile.left,
+                                bottom = line.bottom + tile.top,
+                            ),
+                        )
+                    }
+                } else {
+                    texts.add("")
+                }
                 piece.recycle()
             }
-            return OcrTiling.merge(texts)
+            return OcrLayoutResult(
+                text = OcrTiling.merge(texts),
+                lines = allLines,
+                width = uprightWidth,
+                height = uprightHeight,
+            )
         } finally {
             decoder.recycle()
         }
@@ -147,20 +176,32 @@ class OcrService @Inject constructor(
     }
 
     /**
+     * The text and upright pixel bounding boxes of the image in [bytes], empty when it holds none.
+     * Throws [UserFacingException] when the image cannot be decoded or the recognizer fails.
+     */
+    suspend fun recognizeWithLayout(bytes: ByteArray): OcrLayoutResult = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) return@withContext OcrLayoutResult("")
+        val decoded = decodeBounded(bytes) ?: throw UserFacingException(UserMessage.OCR_FAILED)
+        val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: throw UserFacingException(UserMessage.OCR_FAILED)
+        val (firstFormatted, firstLines) = OcrLayout.formatWithLines(first)
+        val firstResult = OcrLayoutResult(
+            text = firstFormatted,
+            lines = firstLines,
+            width = decoded.bitmap.width,
+            height = decoded.bitmap.height,
+        )
+        // Fine print: lines under about 16 pixels are read badly, and a photo that was shrunk to fit has more pixels per
+        // character in the original. Read it again in tiles at full resolution and keep whichever reading has more text.
+        if (!OcrTiling.needsFullResolution(lineHeights(first), decoded.shrinkFactor)) return@withContext firstResult
+        val tiled = recognizeInTiles(bytes, decoded.originalWidth, decoded.originalHeight, decoded.orientation)
+        if (tiled != null && OcrTiling.readableCharacters(tiled.text) > OcrTiling.readableCharacters(firstFormatted)) tiled else firstResult
+    }
+
+    /**
      * The text of the image in [bytes], empty when it holds none. Throws [UserFacingException] when the image cannot be
      * decoded or the recognizer fails: an item must not pass for read when it was not.
      */
-    suspend fun recognizeText(bytes: ByteArray): String = withContext(Dispatchers.IO) {
-        if (bytes.isEmpty()) return@withContext ""
-        val decoded = decodeBounded(bytes) ?: throw UserFacingException(UserMessage.OCR_FAILED)
-        val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: throw UserFacingException(UserMessage.OCR_FAILED)
-        val firstFormatted = OcrLayout.format(first)
-        // Fine print: lines under about 16 pixels are read badly, and a photo that was shrunk to fit has more pixels per
-        // character in the original. Read it again in tiles at full resolution and keep whichever reading has more text.
-        if (!OcrTiling.needsFullResolution(lineHeights(first), decoded.shrinkFactor)) return@withContext firstFormatted
-        val tiled = recognizeInTiles(bytes, decoded.originalWidth, decoded.originalHeight, decoded.orientation)
-        if (tiled != null && OcrTiling.readableCharacters(tiled) > OcrTiling.readableCharacters(firstFormatted)) tiled else firstFormatted
-    }
+    suspend fun recognizeText(bytes: ByteArray): String = recognizeWithLayout(bytes).text
 
     private companion object {
         const val MIN_DEVANAGARI_CHARS = 10

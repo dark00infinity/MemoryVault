@@ -27,6 +27,7 @@ class ReindexWorker @AssistedInject constructor(
             // Every chunk has a vector from the current model now (or none could be made): the old model file may go.
             embeddingModel.finishMigration()
             fileProcessingService.captionUncaptionedImages()
+            fileProcessingService.backfillFacts()
             Result.success()
         } catch (e: CancellationException) {
             throw e

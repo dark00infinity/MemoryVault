@@ -822,4 +822,73 @@ class RetrievalPipelineIntegrationTest {
         assertTrue("expected ticket chunk tc in ${result.chunks.map { it.id }}", "tc" in result.chunks.map { it.id })
         assertNull(result.listing)
     }
+
+    @Test
+    fun `fact-ledger demotes superseded bill behind active bill on latest queries`() = runTest {
+        val factPipeline = RetrievalPipeline(
+            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
+            PromptBuilder(DateAnnotator(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), IcuRelativeDates(listOf(Locale.ENGLISH)))),
+            DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)),
+            expander, VocabularyIndex(db.chunkDao()), factDao = db.factDao(),
+        )
+        val oldCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -60); set(Calendar.HOUR_OF_DAY, 10) }
+        val oldDateText = java.text.SimpleDateFormat("d MMMM yyyy", Locale.ENGLISH).format(oldCal.time)
+        memory("gas_old", "gas_old.jpg", captured = oldCal.timeInMillis)
+        memory("gas_new", "gas_new.jpg", captured = now - 5 * day)
+        datedChunk("c_old", "gas_old", "Indraprastha Gas IGL gas bill BP 5000177000 amount Rs 1,154.03 due date $oldDateText")
+        datedChunk("c_new", "gas_new", "Indraprastha Gas IGL gas bill BP 5000177000 amount Rs 842.15 due date 20 May 2026")
+
+        db.factDao().insertAll(
+            listOf(
+                com.memoryvault.app.core.data.room.FactEntity(
+                    id = "f_new", memoryId = "gas_new", chunkId = "", role = "amount_due", docType = "bill",
+                    valueText = "Rs 842.15", start = 0, end = 9, normalized = 84215L,
+                    validFrom = now - 5 * day, validTo = null, supersededBy = null, createdAt = now,
+                ),
+                com.memoryvault.app.core.data.room.FactEntity(
+                    id = "f_old", memoryId = "gas_old", chunkId = "", role = "amount_due", docType = "bill",
+                    valueText = "Rs 1,154.03", start = 0, end = 11, normalized = 115403L,
+                    validFrom = oldCal.timeInMillis, validTo = now - 5 * day, supersededBy = "f_new", createdAt = now - 10,
+                ),
+            ),
+        )
+
+        val latest = factPipeline.retrieve("what is my latest gas bill amount")
+        assertEquals("gas_new", latest.chunks.first().fileId)
+
+        val historical = factPipeline.retrieve("what was my $oldDateText gas bill amount")
+        assertEquals("gas_old", historical.chunks.first().fileId)
+
+        val earliest = factPipeline.retrieve("what was my earliest gas bill amount")
+        assertEquals("gas_old", earliest.chunks.first().fileId)
+    }
+
+    @Test
+    fun `last train travel picks IRCTC train tickets and never gets hijacked by newer flight screenshots`() = runTest {
+        memory("train_old", "Screenshot_20260730_IRCTC.jpg", captured = now - 130 * day)
+        memory("train_new", "Screenshot_20261023_222138.jpg", captured = now - 45 * day)
+        memory("flight_1", "Screenshot_20261202_223849_IndiGo.jpg", captured = now - 5 * day)
+        memory("flight_2", "Screenshot_20261204_083717_IndiGo.jpg", captured = now - 3 * day)
+
+        chunk("tc_old", "train_old", "BOOKING DETAILS CDG TO NDLS 03 AUG MONDAY 2026 NOT AVAILABLE (12058) PNR 2622182317")
+        chunk("tc_new", "train_new", "KALKA SHTBDI EX (12005) PNR 2265526028 New Delhi (NDLS) Chandigarh (CDG) Sun, 25 Oct 2026")
+        chunk("fc_1", "flight_1", "IndiGo My Bookings Travel Itinerary Flight 6E-2194 DEL to IXC 02 Dec 2026")
+        chunk("fc_2", "flight_2", "IndiGo Boarding Pass Travel Advisory My Trips Flight 6E-5012 IXC to DEL 04 Dec 2026")
+
+        // Simulate dense retrieval ranking newer flights right next to "when was my last train travel ?"
+        coEvery { vectors.search(any(), any()) } returns listOf(
+            VectorSearchResult("fc_2", "flight_2", "", 0.92f),
+            VectorSearchResult("fc_1", "flight_1", "", 0.90f),
+            VectorSearchResult("tc_new", "train_new", "", 0.85f),
+            VectorSearchResult("tc_old", "train_old", "", 0.80f),
+        )
+
+        val trainRes = pipeline.retrieve("when was my last train travel ?")
+        val trainFiles = trainRes.chunks.map { it.fileId }
+        assertEquals("train_new", trainFiles.first())
+        assertTrue("Expected train tickets only, got $trainFiles", trainFiles.none { it.startsWith("flight_") })
+
+        val flightRes = pipeline.retrieve("when was my last flight?")
+        assertEquals("flight_2", flightRes.chunks.first().fileId)
+    }
 }
