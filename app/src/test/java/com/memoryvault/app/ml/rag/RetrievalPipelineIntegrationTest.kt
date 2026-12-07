@@ -891,4 +891,39 @@ class RetrievalPipelineIntegrationTest {
         val flightRes = pipeline.retrieve("when was my last flight?")
         assertEquals("flight_2", flightRes.chunks.first().fileId)
     }
+
+    @Test
+    fun `fact-ledger event date overrides screenshot capture time for temporal ordering`() = runTest {
+        val factPipeline = RetrievalPipeline(
+            vectors, db.memoryDao(), db.chunkDao(), ChunkKeywordSearch(db.chunkDao(), db.memoryDao()),
+            PromptBuilder(DateAnnotator(DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)), IcuRelativeDates(listOf(Locale.ENGLISH)))),
+            DateResolver(IcuRelativeDates(listOf(Locale.ENGLISH)), listOf(Locale.ENGLISH)),
+            expander, VocabularyIndex(db.chunkDao()), factDao = db.factDao(),
+        )
+        // Older Aug train ticket re-downloaded/saved TODAY (captured = now), whereas Oct ticket was saved 45 days ago.
+        val augTravel = now - 130 * day
+        val octTravel = now - 40 * day
+        memory("train_aug_resaved", "Screenshot_irctc_aug.jpg", captured = now)
+        memory("train_oct", "Screenshot_irctc_oct.jpg", captured = now - 45 * day)
+        chunk("c_aug", "train_aug_resaved", "IRCTC Train 12058 PNR 2622182317 Chandigarh to New Delhi")
+        chunk("c_oct", "train_oct", "IRCTC Train 12005 PNR 2265526028 New Delhi to Chandigarh")
+
+        db.factDao().insertAll(
+            listOf(
+                com.memoryvault.app.core.data.room.FactEntity(
+                    id = "f_aug", memoryId = "train_aug_resaved", chunkId = "", role = "start_time", docType = "ticket",
+                    valueText = "03 Aug 2026", start = 0, end = 11, normalized = augTravel,
+                    validFrom = augTravel, validTo = null, supersededBy = null, createdAt = now,
+                ),
+                com.memoryvault.app.core.data.room.FactEntity(
+                    id = "f_oct", memoryId = "train_oct", chunkId = "", role = "start_time", docType = "ticket",
+                    valueText = "25 Oct 2026", start = 0, end = 11, normalized = octTravel,
+                    validFrom = octTravel, validTo = null, supersededBy = null, createdAt = now,
+                ),
+            ),
+        )
+
+        val latest = factPipeline.retrieve("when was my last train travel ?")
+        assertEquals("train_oct", latest.chunks.first().fileId)
+    }
 }

@@ -143,4 +143,16 @@ class FactLedgerServiceTest {
         val stored = ledger.indexMemory("ref1", "Payment receipt\nReference number: TXN4839201\nPaid on May 20, 2026", now)
         assertTrue(stored.any { it.role == "reference_number" && it.valueText.contains("TXN4839201") })
     }
+
+    @Test
+    fun `recovers unprefixed GPay payment amounts near Completed or Paid markers`() = runTest {
+        val now = 1777996331000L
+        insertMem("gpay1", now)
+        val ocr = "Indraprastha Gas (IGL)\n842.15\nCompleted\n5 May 2026, 9:21 pm\nBill number: 190003090768"
+        val stored = ledger.indexMemory("gpay1", ocr, now)
+        val paid = stored.firstOrNull { it.role == "amount_paid" }
+        assertNotNull(paid)
+        assertEquals(84215L, paid!!.normalized)
+        assertEquals("842.15", paid.valueText)
+    }
 }

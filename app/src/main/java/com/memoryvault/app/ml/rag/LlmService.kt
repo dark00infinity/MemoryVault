@@ -449,7 +449,7 @@ class LlmService @Inject constructor(
 
     private suspend fun runVisionPrompt(imageBytes: ByteArray, prompt: String, maxTokens: Int): String? = withContext(Dispatchers.IO) {
         if (imageBytes.isEmpty()) return@withContext null
-        val jpeg = ImageCaptioning.prepareJpeg(imageBytes) ?: return@withContext null
+        val prepared = ImageCaptioning.prepareVisionBytes(imageBytes) ?: return@withContext null
         val visionPath = if (generatorOverride?.supportsVision == true) null else findVisionModelPath()
         if (generatorOverride?.supportsVision != true && visionPath == null) return@withContext null
 
@@ -479,7 +479,7 @@ class LlmService @Inject constructor(
                 if (!generator.supportsVision) return@withLock null
                 idleUnload?.cancel()
                 try {
-                    generator.describeImage(CAPTION_SYSTEM_PROMPT, jpeg, prompt, maxTokens)
+                    generator.describeImage(CAPTION_SYSTEM_PROMPT, prepared, prompt, maxTokens)
                         .withWatchdog(limitsFor(generator)) { generator.stop() }
                         .collect { raw ->
                             val txt = raw.replace("<end_of_turn>", "").replace("<eos>", "")

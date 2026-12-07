@@ -303,4 +303,9 @@ This app also includes, under their own licences: LiteRT-LM, MediaPipe, AndroidX
     <string name="fact_due">Due</string>
     <string name="fact_expires">Expires</string>
     <string name="fact_scheduled">Scheduled</string>
+    <string name="home_try_asking">Try asking</string>
+    <string name="prompt_chip_train">When was my last train travel?</string>
+    <string name="prompt_chip_bill_total">How much total did I pay on bills?</string>
+    <string name="prompt_chip_latest_bill">What is my latest bill?</string>
+    <string name="prompt_chip_due_soon">What is due soon?</string>
 </resources>

@@ -275,9 +275,9 @@ class RetrievalPipeline @Inject constructor(
                 charBudget = Int.MAX_VALUE,
                 perFileCap = 1,
             )
-            val poolMemories = poolChunks.map { it.fileId }.distinct()
-                .mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
-                .associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }
+            val poolMemories = effectiveDates(
+                poolChunks.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.toDomain() },
+            )
             RecencyOrder.byTemporalOrder(
                 chunks = poolChunks,
                 savedAt = poolMemories,
@@ -292,9 +292,9 @@ class RetrievalPipeline @Inject constructor(
                 charBudget = Int.MAX_VALUE,
                 perFileCap = perFileLimit,
             )
-            val preMemories = prePool.map { it.fileId }.distinct()
-                .mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
-                .associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }
+            val preMemories = effectiveDates(
+                prePool.map { it.fileId }.distinct().mapNotNull { memoryDao.getMemoryById(it)?.toDomain() },
+            )
             RecencyOrder.newestFirst(prePool, preMemories, contentWords).map { it.id }
         } else {
             rankedIds
@@ -360,7 +360,7 @@ class RetrievalPipeline @Inject constructor(
         val fileIds = chunks.map { it.fileId }.distinct()
         val memories = fileIds.mapNotNull { memoryDao.getMemoryById(it)?.toDomain() }
         // Keep exact temporal order when explicitly asked; otherwise group same-kind documents newest-first.
-        val dateByFile = memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }
+        val dateByFile = effectiveDates(memories)
         val byRecency = when {
             mention != null -> chunks
             temporal.order != TemporalIntent.Order.NONE -> RecencyOrder.byTemporalOrder(
@@ -439,6 +439,26 @@ class RetrievalPipeline @Inject constructor(
 
     fun buildPrompt(question: String, chunks: List<Chunk>, memories: List<MemoryItem>): String {
         return promptBuilder.buildPrompt(question, chunks, memories)
+    }
+
+    /**
+     * Resolves ordering timestamp per memory, preferring verified event/document dates
+     * (`start_time` on tickets/appointments, `issue_date` on bills/receipts) over upload/capture time
+     * when the fact ledger has normalized dates.
+     */
+    private suspend fun effectiveDates(memories: List<MemoryItem>): Map<String, Long> {
+        if (memories.isEmpty()) return emptyMap()
+        val base = memories.associate { it.id to if (it.capturedDate > 0) it.capturedDate else it.uploadDate }.toMutableMap()
+        val dao = factDao ?: return base
+        for (mem in memories) {
+            val facts = dao.forMemory(mem.id)
+            val eventDate = facts.firstOrNull { it.role == "start_time" && it.normalized != null }?.normalized
+                ?: facts.firstOrNull { it.role == "issue_date" && it.normalized != null }?.normalized
+            if (eventDate != null) {
+                base[mem.id] = eventDate
+            }
+        }
+        return base
     }
 
     private companion object {

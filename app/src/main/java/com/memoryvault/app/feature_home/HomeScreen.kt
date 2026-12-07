@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -74,6 +75,7 @@ fun HomeScreen(navController: NavController) {
     val recentMemories by viewModel.recentMemories.collectAsStateWithLifecycle()
     val memoryCount by viewModel.memoryCount.collectAsStateWithLifecycle()
     val upcomingFacts by viewModel.upcomingFacts.collectAsStateWithLifecycle()
+    val factDocTypes by viewModel.factDocTypes.collectAsStateWithLifecycle()
     val uploadState by uploadViewModel.uiState.collectAsStateWithLifecycle()
     val searchUiState by searchViewModel.uiState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiModelState.collectAsStateWithLifecycle()
@@ -283,6 +285,7 @@ fun HomeScreen(navController: NavController) {
                     memories = recentMemories,
                     count = memoryCount,
                     upcomingFacts = upcomingFacts,
+                    factDocTypes = factDocTypes,
                     uploading = uploadState.isUploading,
                     aiBanner = aiBanner,
                     onPhoto = ::takePhoto,
@@ -291,6 +294,7 @@ fun HomeScreen(navController: NavController) {
                     onNote = { navController.navigate(Route.NewNote.route) },
                     onOpen = { navController.navigate(Route.Viewer.createRoute(it.id)) },
                     onOpenUpcoming = { item -> navController.navigate(Route.Viewer.createRoute(item.memoryId, item.valueText)) },
+                    onPrompt = { prompt -> focusManager.clearFocus(); searchViewModel.askQuestion(prompt) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -387,6 +391,7 @@ private fun HomeGrid(
     memories: List<MemoryItem>,
     count: Int?,
     upcomingFacts: List<UpcomingFactItem>,
+    factDocTypes: Set<String>,
     uploading: Boolean,
     aiBanner: (@Composable () -> Unit)?,
     onPhoto: () -> Unit,
@@ -395,6 +400,7 @@ private fun HomeGrid(
     onNote: () -> Unit,
     onOpen: (MemoryItem) -> Unit,
     onOpenUpcoming: (UpcomingFactItem) -> Unit,
+    onPrompt: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
@@ -441,6 +447,11 @@ private fun HomeGrid(
         if (upcomingFacts.isNotEmpty()) {
             item(span = full) {
                 UpcomingFactsCard(items = upcomingFacts, onOpen = onOpenUpcoming)
+            }
+        }
+        if ((count ?: 0) > 0 && factDocTypes.isNotEmpty()) {
+            item(span = full) {
+                StarterPromptsRow(factDocTypes = factDocTypes, onPrompt = onPrompt)
             }
         }
         item { QuickTile(stringResource(R.string.quick_photo), Icons.Filled.PhotoCamera, Bento.Yellow, onPhoto) }
@@ -800,6 +811,31 @@ private fun SearchResultCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun StarterPromptsRow(factDocTypes: Set<String>, onPrompt: (String) -> Unit) {
+    // Only questions about the kinds of item the person has saved, so a suggestion never opens on "not found".
+    val prompts = buildList {
+        if ("ticket" in factDocTypes) add(stringResource(R.string.prompt_chip_train))
+        if ("bill" in factDocTypes) {
+            add(stringResource(R.string.prompt_chip_bill_total))
+            add(stringResource(R.string.prompt_chip_latest_bill))
+        }
+        if (isEmpty()) add(stringResource(R.string.prompt_chip_due_soon))
+    }
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(prompts) { prompt ->
+            SuggestionChip(
+                onClick = { onPrompt(prompt) },
+                icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text(prompt, maxLines = 1) },
+            )
         }
     }
 }

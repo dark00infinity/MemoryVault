@@ -2,8 +2,11 @@ package com.memoryvault.app.ml.rag
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import com.memoryvault.app.ml.ocr.ImageOrientation
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * Generates a concise factual description for photos that contain little or no readable text,
@@ -30,7 +33,60 @@ object ImageCaptioning {
     const val MAX_SIDE = 896
     const val JPEG_QUALITY = 85
 
-    fun prepareJpeg(bytes: ByteArray, maxSide: Int = MAX_SIDE): ByteArray? {
+    fun prepareJpeg(bytes: ByteArray, maxSide: Int = MAX_SIDE): ByteArray? =
+        prepareUprightBitmap(bytes, maxSide) { upright ->
+            ByteArrayOutputStream().also { out ->
+                upright.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }.toByteArray()
+        }
+
+    /**
+     * Downscales, EXIF-rotates, and encodes [bytes] as an uncompressed 32-bit BGRA Top-Down TGA
+     * image (from Google AI Edge Gallery's ImageUtils) so vision Q&A and captioning receive
+     * lossless pixels without JPEG ringing on tiny text and digits.
+     */
+    fun prepareVisionBytes(bytes: ByteArray, maxSide: Int = MAX_SIDE): ByteArray? =
+        prepareUprightBitmap(bytes, maxSide, ::encodeTga)
+
+    /** Encodes [bitmap] into a Top-Down 32-bit BGRA TGA byte array, copying hardware bitmaps safely. */
+    fun encodeTga(bitmap: Bitmap): ByteArray {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE
+        if (isHardware) {
+            val software = checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) {
+                "Failed to copy hardware bitmap"
+            }
+            try {
+                software.getPixels(pixels, 0, width, 0, 0, width, height)
+            } finally {
+                software.recycle()
+            }
+        } else {
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        }
+
+        val tgaData = ByteArray(20 + width * height * 4)
+        val buffer = ByteBuffer.wrap(tgaData).order(ByteOrder.LITTLE_ENDIAN)
+        tgaData[0] = 2 // 2-byte dummy ID length for 4-byte pixel alignment
+        tgaData[2] = 2 // Uncompressed True-color
+        tgaData[12] = (width and 0xFF).toByte()
+        tgaData[13] = ((width shr 8) and 0xFF).toByte()
+        tgaData[14] = (height and 0xFF).toByte()
+        tgaData[15] = ((height shr 8) and 0xFF).toByte()
+        tgaData[16] = 32
+        tgaData[17] = 0x28 // Top-down, 8 alpha bits
+        buffer.position(20)
+        buffer.asIntBuffer().put(pixels)
+        return tgaData
+    }
+
+    private inline fun prepareUprightBitmap(
+        bytes: ByteArray,
+        maxSide: Int,
+        encode: (Bitmap) -> ByteArray,
+    ): ByteArray? {
         if (bytes.isEmpty()) return null
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -56,9 +112,7 @@ object ImageCaptioning {
             }
             val upright = ImageOrientation.of(bytes).apply(scaled)
             try {
-                ByteArrayOutputStream().also { out ->
-                    upright.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-                }.toByteArray()
+                encode(upright)
             } finally {
                 upright.recycle()
             }

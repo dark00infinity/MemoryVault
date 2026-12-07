@@ -13,10 +13,13 @@ import com.memoryvault.app.core.domain.repository.FileStorageRepository
 import com.memoryvault.app.core.domain.repository.MemoryRepository
 import com.memoryvault.app.core.domain.usecase.SearchMemoriesUseCase
 import com.memoryvault.app.feature_viewer.ShareRedactor
+import com.memoryvault.app.ml.facts.FactQueryEngine
 import com.memoryvault.app.ml.ocr.OcrTiling
+import com.memoryvault.app.ml.rag.AnswerLevel
 import com.memoryvault.app.ml.rag.AnswerRequest
 import com.memoryvault.app.ml.rag.LlmService
 import com.memoryvault.app.ml.rag.RetrievalPipeline
+import com.memoryvault.app.ml.rag.SlotCheck
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -59,6 +62,7 @@ class SearchViewModel @Inject constructor(
     private val memoryRepository: MemoryRepository? = null,
     private val fileStorageRepository: FileStorageRepository? = null,
     private val dateResolver: DateResolver? = null,
+    private val factQueryEngine: FactQueryEngine? = null,
 ) : ViewModel() {
 
     /** Keeps the question, the answer shown and which items stood behind it, so the person can report it. */
@@ -132,6 +136,11 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    fun askQuestion(question: String) {
+        onQueryChange(question)
+        askCurrentQuestion()
+    }
+
     fun askCurrentQuestion() {
         val question = _uiState.value.query.trim()
         if (question.isBlank() || _uiState.value.isAnswering) return
@@ -150,6 +159,37 @@ class SearchViewModel @Inject constructor(
                 answerLevel = null,
             )
             try {
+                // Fast deterministic path for multi-document sums, comparisons, and ledger counts.
+                val ledgerAnswer = if (factQueryEngine == null) null else {
+                    withContext(ioDispatcher) { runCatching { factQueryEngine.answer(question) }.getOrNull() }
+                }
+                if (ledgerAnswer != null) {
+                    val facts = if (factDao == null) emptyList() else {
+                        withContext(ioDispatcher) {
+                            ledgerAnswer.sources.take(2).flatMap { s -> runCatching { factDao.forMemory(s.fileId) }.getOrDefault(emptyList()) }
+                        }
+                    }
+                    val actions = AnswerActions.fromAnswerAndFacts(
+                        ledgerAnswer.text,
+                        facts,
+                        dateResolver,
+                        ledgerAnswer.sources.firstOrNull()?.filename.orEmpty(),
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        isAnswering = false,
+                        isRetrievingAnswer = false,
+                        isInspectingPhoto = false,
+                        inspectedPhotoDirectly = false,
+                        quickAnswer = ledgerAnswer.text,
+                        answerSources = ledgerAnswer.sources,
+                        highlightWords = ledgerAnswer.highlightWords,
+                        proofQuery = ledgerAnswer.proofQuery,
+                        answerActions = actions,
+                        answerLevel = AnswerLevel.FOUND,
+                    )
+                    return@launch
+                }
+
                 llmService.ensureModelLoaded()
                 val retrievalResult = retrievalPipeline.retrieve(question)
                 val prompt = retrievalResult.augmentedPrompt.ifBlank {
@@ -207,11 +247,17 @@ class SearchViewModel @Inject constructor(
                     }
                 }
 
-                val level = if (!inspectedPhoto && llmService.answerLevels && retrievalResult.listing == null && !retrievalResult.several && !notFound) {
-                    val slot = llmService.askedSlot(question)
-                    retrievalPipeline.answerLevel(slot, finalAnswer, retrievalResult.evidence, refused = false)
-                } else {
-                    null
+                val level = when {
+                    inspectedPhoto || retrievalResult.listing != null || retrievalResult.several || notFound -> null
+                    llmService.answerLevels -> {
+                        val slot = llmService.askedSlot(question)
+                        retrievalPipeline.answerLevel(slot, finalAnswer, retrievalResult.evidence, refused = false)
+                    }
+                    retrievalResult.evidence.isNotBlank() -> {
+                        val slot = SlotCheck.inferSlot(question)
+                        retrievalPipeline.answerLevel(slot, finalAnswer, retrievalResult.evidence, refused = false)
+                    }
+                    else -> null
                 }
                 val visibleSources = if (notFound) emptyList() else finalSources
                 val proofQuery = if (notFound) "" else {
@@ -261,6 +307,7 @@ class SearchViewModel @Inject constructor(
             proofQuery = "",
             answerActions = emptyList(),
             answerError = null,
+            answerLevel = null,
         )
     }
 

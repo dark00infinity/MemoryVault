@@ -119,4 +119,17 @@ class SlotCheckTest {
         assertTrue("Rs" in markers)
         assertFalse(markers.any { m -> m.any { it.isDigit() } })
     }
+
+    @Test
+    fun `inferSlot recognises plain amount date and id questions`() {
+        assertEquals(Slot.AMOUNT, SlotCheck.inferSlot("How much is my electricity premium?"))
+        assertEquals(Slot.DATE, SlotCheck.inferSlot("When does my policy expire?"))
+        assertEquals(Slot.ID, SlotCheck.inferSlot("What is my PNR?"))
+    }
+
+    @Test
+    fun `inferSlot leaves ambiguous questions unchecked`() {
+        assertEquals(Slot.OTHER, SlotCheck.inferSlot("Who paid the plumber?"))
+        assertEquals(Slot.OTHER, SlotCheck.inferSlot("What is the postal code of my office?"))
+    }
 }

@@ -215,8 +215,14 @@ interface FactDao {
     @Query("SELECT * FROM facts WHERE validTo IS NULL ORDER BY validFrom DESC LIMIT :limit")
     suspend fun allCurrent(limit: Int = 100): List<FactEntity>
 
+    @Query("SELECT * FROM facts ORDER BY validFrom DESC LIMIT :limit")
+    suspend fun recentAll(limit: Int = 1000): List<FactEntity>
+
     @Query("SELECT * FROM facts WHERE validTo IS NULL AND normalized IS NOT NULL AND role IN ('due_date', 'expiry_date', 'start_time') ORDER BY normalized ASC")
     fun observeUpcomingTimedFacts(): Flow<List<FactEntity>>
+
+    @Query("SELECT DISTINCT docType FROM facts WHERE validTo IS NULL")
+    fun observeDocTypes(): Flow<List<String>>
 
     @Query("SELECT DISTINCT memoryId FROM facts")
     suspend fun indexedMemoryIds(): List<String>

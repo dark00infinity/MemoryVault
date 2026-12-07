@@ -58,4 +58,28 @@ object DeviceSupport {
         Result.TOO_LITTLE_MEMORY -> UserMessage.DEVICE_LOW_MEMORY
         Result.UNSUPPORTED_CPU -> UserMessage.DEVICE_UNSUPPORTED_CPU
     }
+
+    /**
+     * True on legacy Mali / pre-Xclipse Exynos GPUs where long vision compute kernels can stall
+     * UI RenderThread EGL fences (adapted from Google AI Edge Gallery's HardwareUtils).
+     * Newer Pixel 9+ (Tensor G4+) and Samsung Xclipse GPUs are excluded.
+     */
+    fun isSlowMaliGpu(
+        hardware: String = Build.HARDWARE,
+        board: String = Build.BOARD,
+        socModel: String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else "",
+        model: String = Build.MODEL,
+    ): Boolean {
+        val lowerModel = model.lowercase(java.util.Locale.ROOT)
+        val lowerSoc = socModel.lowercase(java.util.Locale.ROOT)
+        val pixelGen = Regex("""pixel\s+(\d+)""").find(lowerModel)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val tensorGen = Regex("""tensor\s+g?(\d+)""").find(lowerSoc)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (pixelGen >= 9 || tensorGen >= 4) return false
+
+        val combined = "${hardware.lowercase(java.util.Locale.ROOT)} ${board.lowercase(java.util.Locale.ROOT)} $lowerSoc"
+        if ("mali" in combined) return true
+        // Exynos S24/modern RDNA Xclipse (s5e9925/s5e9935/s5e9945/s5e9955) are not Mali.
+        if ("exynos" in combined && "xclipse" !in combined && "s5e99" !in combined) return true
+        return false
+    }
 }

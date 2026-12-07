@@ -394,4 +394,45 @@ class SearchViewModelTest {
         assertEquals(NOT_FOUND, state.quickAnswer)
         coVerify(exactly = 0) { llm.answerImage(any(), any()) }
     }
+
+    @Test
+    fun `deterministic ledger engine answers totals without loading the LLM`() {
+        val engine = mockk<com.memoryvault.app.ml.facts.FactQueryEngine>()
+        val ledgerReply = com.memoryvault.app.ml.facts.FactQueryEngine.LedgerAnswer(
+            text = "Across 2 gas bills, the total is ₹1,996.18 (latest: ₹842.15, earliest: ₹1,154.03).",
+            sources = listOf(source),
+            highlightWords = listOf("gas"),
+            proofQuery = "842.15",
+        )
+        coEvery { engine.answer("how much total did I pay on gas bills?") } returns ledgerReply
+
+        val ledgerVm = SearchViewModel(search, pipeline, llm, mockk(relaxed = true), null, null, null, null, engine).apply {
+            searchDelayMs = 0
+            ioDispatcher = UnconfinedTestDispatcher()
+        }
+        ledgerVm.askQuestion("how much total did I pay on gas bills?")
+
+        val state = ledgerVm.uiState.value
+        assertEquals(ledgerReply.text, state.quickAnswer)
+        assertEquals(com.memoryvault.app.ml.rag.AnswerLevel.FOUND, state.answerLevel)
+        assertEquals(listOf(source), state.answerSources)
+        coVerify(exactly = 0) { llm.ensureModelLoaded() }
+    }
+
+    @Test
+    fun `slot inference flags mismatched date answer as CHECK without extra LLM call`() {
+        val evidenceText = "Gas bill amount Rs 842.15 due date 20 May 2026"
+        coEvery { pipeline.retrieve("when is the gas bill due?") } returns RetrievalResult(
+            chunks = emptyList(),
+            sources = listOf(source),
+            augmentedPrompt = "PROMPT",
+            evidence = evidenceText,
+        )
+        every { llm.answerLevels } returns false
+        every { pipeline.answerLevel(com.memoryvault.app.ml.rag.Slot.DATE, any(), evidenceText, false) } returns com.memoryvault.app.ml.rag.AnswerLevel.CHECK
+        every { llm.generateStream(any()) } returns flowOf("Your gas bill is Rs 842.15.")
+
+        vm.askQuestion("when is the gas bill due?")
+        assertEquals(com.memoryvault.app.ml.rag.AnswerLevel.CHECK, vm.uiState.value.answerLevel)
+    }
 }

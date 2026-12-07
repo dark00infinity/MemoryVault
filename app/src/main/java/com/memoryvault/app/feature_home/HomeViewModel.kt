@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -78,6 +79,10 @@ class HomeViewModel @Inject constructor(
     /** Null until the library has been read, so a returning person never sees the new-person welcome first. */
     val memoryCount: StateFlow<Int?> = memoryRepository.getMemoryCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** The kinds of document the ledger holds, so the suggested questions fit what the person has saved. */
+    val factDocTypes: StateFlow<Set<String>> = (factDao?.observeDocTypes()?.map { it.toSet() } ?: flowOf(emptySet()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     /** Upcoming or recently due dated facts from the bitemporal ledger (bills due, policies expiring, travel). */
     val upcomingFacts: StateFlow<List<UpcomingFactItem>> = if (factDao == null) {

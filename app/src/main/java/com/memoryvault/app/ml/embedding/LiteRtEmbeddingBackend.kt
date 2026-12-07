@@ -55,9 +55,20 @@ class LiteRtEmbeddingBackend private constructor(private val engine: EmbeddingEn
         fun tooLong(message: String?): Pair<Int, Int>? =
             message?.let { TOO_LONG.find(it) }?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
 
+        internal fun isolatedCacheDir(context: Context, model: File, maxInputTokens: Int): File {
+            val safeName = model.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            return File(context.cacheDir, "litert_embed/${safeName}_l$maxInputTokens").apply { mkdirs() }
+        }
+
         fun create(context: Context, model: File, maxInputTokens: Int): LiteRtEmbeddingBackend? = runCatching {
             val gpu = useGpuForTest
-            val config = EmbeddingEngineConfig(modelPath = model.absolutePath, backend = if (gpu) Backend.GPU() else Backend.CPU(cpuThreads, cpuThreads), cacheDir = context.cacheDir.path, maxInputLength = maxInputTokens)
+            val cacheDir = isolatedCacheDir(context, model, maxInputTokens).path
+            val config = EmbeddingEngineConfig(
+                modelPath = model.absolutePath,
+                backend = if (gpu) Backend.GPU() else Backend.CPU(cpuThreads, cpuThreads),
+                cacheDir = cacheDir,
+                maxInputLength = maxInputTokens,
+            )
             LiteRtEmbeddingBackend(EmbeddingEngine(config).also { it.initialize() }).also {
                 activeBackend = if (gpu) "GPU" else "CPU"
                 Log.i(TAG, "Embedding engine started on the $activeBackend" + if (gpu) "" else ", $cpuThreads threads")

@@ -17,16 +17,25 @@ import com.google.ai.edge.litertlm.Modality
 import com.google.ai.edge.litertlm.ModelInfo
 import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.memoryvault.app.BuildConfig
 import com.memoryvault.app.ml.model.DeviceSupport
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.memoryvault.app.core.data.repository.ModelCatalog
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Collections
 
 /**
  * Google's LiteRT-LM runtime (".litertlm" models). On a Galaxy S24 it answers in about two seconds
@@ -56,6 +65,31 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
 
     @Volatile
     private var visionRequested: Boolean = false
+
+    @Volatile
+    private var modelSupportsThinking: Boolean = false
+
+    private val ioCloseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingCloseJobs: MutableSet<Job> = Collections.synchronizedSet(mutableSetOf())
+
+    private fun closeConversationAsync(chat: Conversation) {
+        if (conversation === chat) conversation = null
+        // Offload native Conversation.close() onto IO so MessageCallback threads never
+        // self-join their own native LiteRT-LM worker thread (from Google AI Edge Gallery).
+        // Started lazily so the job is in the set before it can finish and remove itself.
+        val closeJob = ioCloseScope.launch(start = CoroutineStart.LAZY) {
+            runCatching { chat.cancelProcess() }
+            runCatching { chat.close() }
+        }
+        pendingCloseJobs.add(closeJob)
+        closeJob.invokeOnCompletion { pendingCloseJobs.remove(closeJob) }
+        closeJob.start()
+    }
+
+    /** The engine takes one conversation at a time: the previous one must be fully closed before a new one is made. */
+    private suspend fun awaitPendingCloses() {
+        for (job in pendingCloseJobs.toList()) job.join()
+    }
 
     override val supportsVision: Boolean get() = isLoaded && visionEnabled
 
@@ -145,35 +179,68 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         val visionCandidates = if (!withVision) {
             listOf<Backend?>(null)
         } else {
-            visionBackendsToTry(path, preferGpu = name == "gpu").ifEmpty { return null }
+            visionBackendsToTry(path, preferGpu = name == "gpu" && !DeviceSupport.isSlowMaliGpu()).ifEmpty { return null }
         }
         val type = activationDataType ?: if (name == "gpu" && android.os.Build.MODEL.equals("SM-F741B", ignoreCase = true) && ModelCatalog.isGpuOnly(path)) {
             com.google.ai.edge.litertlm.ActivationDataType.FLOAT32
         } else {
             null
         }
-        ExperimentalFlags.enableBenchmark = benchmark
-        speculativeDecoding?.let { ExperimentalFlags.enableSpeculativeDecoding = it }
+        var supportsThinking = false
+        var supportsSpeculative = false
+        var modelMaxTokens = 0
+        runCatching {
+            ModelInfo.from(path).use { info ->
+                modelMaxTokens = info.maxContextTokens()
+                if (info is ModelInfo.Llm) {
+                    supportsThinking = info.supportsThinking()
+                    supportsSpeculative = info.hasSpeculativeDecodingSupport()
+                }
+            }
+        }
+        val effectiveMaxTokens = if (modelMaxTokens in 1 until maxContextTokens) modelMaxTokens else maxContextTokens
+        val modelSpec = File(path).name
 
         for (visionBackend in visionCandidates) {
+            val isolatedCache = isolatedCacheDir(context, modelSpec, visionBackend != null, effectiveMaxTokens).path
             try {
+                val specConfig = speculativeDecoding?.let {
+                    SpeculativeDecodingConfig(
+                        if (it) SpeculativeDecodingMode.ON else SpeculativeDecodingMode.OFF,
+                    )
+                }
                 val config = EngineConfig(
                     modelPath = path,
                     backend = backend,
                     visionBackend = visionBackend,
-                    maxNumTokens = maxContextTokens,
+                    maxNumTokens = effectiveMaxTokens,
                     maxNumImages = if (visionBackend != null) 1 else null,
-                    cacheDir = context.cacheDir.path,
+                    cacheDir = isolatedCache,
                     activationDataType = type,
+                    speculativeDecodingConfig = specConfig,
                 )
                 val started = System.currentTimeMillis()
-                return Engine(config).also {
-                    it.initialize()
-                    engine = it
-                    backendInUse = name
-                    visionEnabled = visionBackend != null
-                    Log.i(TAG, "LiteRT-LM ready on the $name in ${System.currentTimeMillis() - started} ms (vision=$visionEnabled)")
+                ExperimentalFlags.enableBenchmark = benchmark
+                val initialized = Engine(config)
+                try {
+                    initialized.initialize()
+                } catch (t: Throwable) {
+                    runCatching { initialized.close() }
+                    throw t
+                } finally {
+                    ExperimentalFlags.enableBenchmark = false
                 }
+                engine = initialized
+                backendInUse = name
+                visionEnabled = visionBackend != null
+                modelSupportsThinking = supportsThinking
+                Log.i(
+                    TAG,
+                    "LiteRT-LM ready on the $name in ${System.currentTimeMillis() - started} ms " +
+                        "(vision=$visionEnabled, maxTokens=$effectiveMaxTokens, modelMax=$modelMaxTokens, " +
+                        "thinking=$supportsThinking, speculative=$supportsSpeculative)",
+                )
+                return initialized
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -184,13 +251,21 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
     }
 
     override suspend fun unload() = withContext(Dispatchers.IO) {
-        runCatching { conversation?.close() }
+        val activeChat = conversation
         conversation = null
+        if (activeChat != null) {
+            runCatching { activeChat.cancelProcess() }
+            runCatching { activeChat.close() }
+        }
+        for (job in pendingCloseJobs.toList()) {
+            runCatching { job.join() }
+        }
         runCatching { engine?.close() }
         engine = null
         backendInUse = ""
         visionEnabled = false
         visionRequested = false
+        modelSupportsThinking = false
     }
 
     override fun describeImage(system: String, jpegBytes: ByteArray, prompt: String, maxTokens: Int): Flow<String> = callbackFlow {
@@ -199,11 +274,13 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
             close()
             return@callbackFlow
         }
+        awaitPendingCloses()
         val chat = loaded.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(system),
                 samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0, seed = 0),
                 maxOutputToken = maxTokens,
+                thinkingConfig = if (modelSupportsThinking) ThinkingConfig(enableThinking = false) else null,
             ),
         )
         conversation = chat
@@ -224,16 +301,14 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                     close(throwable)
                 }
             },
+            extraContext = NO_THINKING_CONTEXT,
         )
-        awaitClose {
-            runCatching { chat.cancelProcess() }
-            runCatching { chat.close() }
-            if (conversation === chat) conversation = null
-        }
+        awaitClose { closeConversationAsync(chat) }
     }
 
     override fun generate(system: String, prompt: String, maxTokens: Int, greedy: Boolean, constraint: OutputConstraint?): Flow<String> = callbackFlow {
         val loaded = engine ?: throw IllegalStateException("The language model is not loaded")
+        awaitPendingCloses()
         val chat = loaded.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(system),
@@ -244,6 +319,7 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                     SamplerConfig(topK = TOP_K, topP = TOP_P, temperature = temperature, seed = 0)
                 },
                 maxOutputToken = maxTokens,
+                thinkingConfig = if (modelSupportsThinking) ThinkingConfig(enableThinking = false) else null,
                 // The library only sets up its constrained decoding when asked to, which costs a little at start.
                 enableResponseFormat = constraint != null,
             ),
@@ -273,13 +349,10 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
                     close(throwable)
                 }
             },
+            extraContext = NO_THINKING_CONTEXT,
             responseFormat = format,
         )
-        awaitClose {
-            runCatching { chat.cancelProcess() }
-            runCatching { chat.close() }
-            if (conversation === chat) conversation = null
-        }
+        awaitClose { closeConversationAsync(chat) }
     }
 
     override fun stop() {
@@ -303,6 +376,12 @@ class LiteRtGenerator(private val context: Context) : TextGenerator {
         const val TOP_K = 40
         const val TOP_P = 0.9
         const val TEMPERATURE = 0.3
+        private val NO_THINKING_CONTEXT: Map<String, Any> = mapOf("enable_thinking" to false)
+
+        internal fun isolatedCacheDir(context: Context, modelFileName: String, withVision: Boolean, maxTokens: Int): File {
+            val safeName = modelFileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            return File(context.cacheDir, "litert_llm/${safeName}_v${if (withVision) 1 else 0}_t$maxTokens").apply { mkdirs() }
+        }
 
         // Knobs for measuring (harness arguments -e temperature, -e maxTokens, -e speculative, -e bench). The app's own
         // values are the defaults; none of these is changed by the app itself.

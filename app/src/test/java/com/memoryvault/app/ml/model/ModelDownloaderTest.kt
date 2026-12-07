@@ -209,4 +209,49 @@ class ModelDownloaderTest {
         assertTrue(DownloadPolicy.isTransientHttp(408) && DownloadPolicy.isTransientHttp(429) && DownloadPolicy.isTransientHttp(503))
         assertFalse(DownloadPolicy.isTransientHttp(404) || DownloadPolicy.isTransientHttp(403) || DownloadPolicy.isTransientHttp(416))
     }
+
+    @Test
+    fun `slow connection detector ignores bursts before window elapses and flags sustained stalls`() {
+        val policy = SlowConnectionPolicy(minBytesPerSecond = 100_000L, windowMs = 10_000L, maxReconnects = 3)
+        val detector = SlowConnectionDetector(policy, startMs = 1_000L)
+        assertFalse(detector.onBytesRead(1_000L, 5_000L))
+        assertFalse(detector.onBytesRead(2_000L, 10_999L))
+        assertTrue(detector.onBytesRead(1_000L, 11_000L))
+    }
+
+    @Test
+    fun `fetchWithRetry reconnects a stalled resumable connection and finishes`() = runBlocking {
+        var nowMs = 0L
+        val fastDownloader = ModelDownloader(
+            slowConnectionPolicy = SlowConnectionPolicy(minBytesPerSecond = 100_000_000L, windowMs = 5_000L, maxReconnects = 2),
+            monotonicMs = {
+                nowMs += 6_000L
+                nowMs
+            },
+        )
+        var requests = 0
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                requests++
+                if (requests == 1) {
+                    return MockResponse().setResponseCode(200).setHeader("ETag", "\"v1\"").setBody(body(content))
+                }
+                val from = request.getHeader("Range")!!.removePrefix("bytes=").removeSuffix("-").toInt()
+                return MockResponse().setResponseCode(206).setBody(body(content.copyOfRange(from, content.size)))
+            }
+        }
+        val slowWaits = ArrayList<Long>()
+        // With maxReconnects=2, two slow sockets reconnect (1s each), then the 3rd attempt disables slow detection and finishes.
+        fastDownloader.fetchWithRetry(url(), part, content.size.toLong(), pause = { slowWaits.add(it) })
+        assertArrayEquals(content, part.readBytes())
+        assertTrue("at least one slow reconnect occurred", requests >= 2)
+        assertTrue("slow reconnects use 1s pause", slowWaits.all { it == 1L })
+    }
+
+    @Test
+    fun `isOutOfStorage detects ENOSPC and full disk IOExceptions including nested causes`() {
+        assertTrue(ModelDownloader.isOutOfStorage(java.io.IOException("write failed: ENOSPC (No space left on device)")))
+        assertTrue(ModelDownloader.isOutOfStorage(java.io.IOException("outer", java.io.IOException("Disk full"))))
+        assertFalse(ModelDownloader.isOutOfStorage(java.net.SocketTimeoutException("Read timed out")))
+    }
 }

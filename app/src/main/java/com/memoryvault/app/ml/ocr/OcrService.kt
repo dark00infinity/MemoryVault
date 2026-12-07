@@ -182,19 +182,26 @@ class OcrService @Inject constructor(
     suspend fun recognizeWithLayout(bytes: ByteArray): OcrLayoutResult = withContext(Dispatchers.IO) {
         if (bytes.isEmpty()) return@withContext OcrLayoutResult("")
         val decoded = decodeBounded(bytes) ?: throw UserFacingException(UserMessage.OCR_FAILED)
-        val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: throw UserFacingException(UserMessage.OCR_FAILED)
-        val (firstFormatted, firstLines) = OcrLayout.formatWithLines(first)
-        val firstResult = OcrLayoutResult(
-            text = firstFormatted,
-            lines = firstLines,
-            width = decoded.bitmap.width,
-            height = decoded.bitmap.height,
-        )
+        val firstResult: OcrLayoutResult
+        val lineHeightsPx: List<Int>
+        try {
+            val first = recognize(InputImage.fromBitmap(decoded.bitmap, 0)) ?: throw UserFacingException(UserMessage.OCR_FAILED)
+            val (firstFormatted, firstLines) = OcrLayout.formatWithLines(first)
+            lineHeightsPx = lineHeights(first)
+            firstResult = OcrLayoutResult(
+                text = firstFormatted,
+                lines = firstLines,
+                width = decoded.bitmap.width,
+                height = decoded.bitmap.height,
+            )
+        } finally {
+            decoded.bitmap.recycle()
+        }
         // Fine print: lines under about 16 pixels are read badly, and a photo that was shrunk to fit has more pixels per
         // character in the original. Read it again in tiles at full resolution and keep whichever reading has more text.
-        if (!OcrTiling.needsFullResolution(lineHeights(first), decoded.shrinkFactor)) return@withContext firstResult
+        if (!OcrTiling.needsFullResolution(lineHeightsPx, decoded.shrinkFactor)) return@withContext firstResult
         val tiled = recognizeInTiles(bytes, decoded.originalWidth, decoded.originalHeight, decoded.orientation)
-        if (tiled != null && OcrTiling.readableCharacters(tiled.text) > OcrTiling.readableCharacters(firstFormatted)) tiled else firstResult
+        if (tiled != null && OcrTiling.readableCharacters(tiled.text) > OcrTiling.readableCharacters(firstResult.text)) tiled else firstResult
     }
 
     /**

@@ -2,7 +2,9 @@ package com.memoryvault.app.ml.model
 
 import com.memoryvault.app.core.common.error.UserMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceSupportTest {
@@ -89,5 +91,16 @@ class DeviceSupportTest {
         assertEquals(DeviceSupport.Tier.ON_DEMAND, DeviceSupport.tier(DeviceSupport.MIN_RAM_BYTES, arrayOf("arm64-v8a")))
         assertEquals(DeviceSupport.Tier.ON_DEMAND, DeviceSupport.tier(DeviceSupport.WARM_RAM_BYTES - 1, arrayOf("arm64-v8a")))
         assertEquals(DeviceSupport.Tier.WARM, DeviceSupport.tier(DeviceSupport.WARM_RAM_BYTES, arrayOf("arm64-v8a")))
+    }
+
+    @Test
+    fun `isSlowMaliGpu flags legacy Mali and pre-Xclipse Exynos chips only`() {
+        assertTrue(DeviceSupport.isSlowMaliGpu(hardware = "exynos2100", board = "exynos2100", socModel = "", model = "SM-G991B"))
+        assertTrue(DeviceSupport.isSlowMaliGpu(hardware = "mt6893", board = "mali", socModel = "MT6893", model = "Phone"))
+        assertFalse(DeviceSupport.isSlowMaliGpu(hardware = "qcom", board = "pineapple", socModel = "SM8650", model = "SM-S921B"))
+        assertFalse(DeviceSupport.isSlowMaliGpu(hardware = "exynos", board = "s5e9945", socModel = "s5e9945", model = "SM-S921B"))
+        assertFalse(DeviceSupport.isSlowMaliGpu(hardware = "exynos", board = "exynos9945", socModel = "Xclipse 940", model = "SM-S921B"))
+        assertTrue(DeviceSupport.isSlowMaliGpu(hardware = "exynos", board = "exynos2200", socModel = "Tensor G3", model = "Pixel 8"))
+        assertFalse(DeviceSupport.isSlowMaliGpu(hardware = "exynos", board = "exynos", socModel = "Tensor G4", model = "Pixel 9"))
     }
 }

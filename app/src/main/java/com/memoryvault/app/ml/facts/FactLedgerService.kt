@@ -41,12 +41,7 @@ class FactLedgerService @Inject constructor(
             return@withContext emptyList()
         }
         val candidates = candidateExtractor.extract(text, capturedMillis)
-        if (candidates.isEmpty()) {
-            factDao.deleteForMemory(memoryId)
-            return@withContext emptyList()
-        }
-
-        val llmResult = if (useLlm && llmService.isModelLoaded()) {
+        val llmResult = if (useLlm && llmService.isModelLoaded() && candidates.isNotEmpty()) {
             val extractor = FactExtractor(candidateExtractor) { prompt, constraint ->
                 llmService.complete(prompt, maxTokens = 256, greedy = true, constraint = constraint)
             }
@@ -62,6 +57,10 @@ class FactLedgerService @Inject constructor(
             llmResult.facts + deterministic.facts.filter { it.candidate.id !in existingIds }
         } else {
             deterministic.facts
+        }
+        if (mergedFacts.isEmpty()) {
+            factDao.deleteForMemory(memoryId)
+            return@withContext emptyList()
         }
 
         val docMillis = resolvedDocumentMillis(mergedFacts, capturedMillis)
@@ -103,7 +102,41 @@ class FactLedgerService @Inject constructor(
                 facts.add(ExtractedFact(role, c))
             }
         }
+        if (facts.none { it.role == "amount_paid" || it.role == "amount_due" } &&
+            (docType == "bill" || docType == "receipt")
+        ) {
+            extractFallbackPaymentAmount(text, candidates)?.let { facts.add(it) }
+        }
         return Classification(docType, facts)
+    }
+
+    /**
+     * Recovers payment amounts from UPI / GPay screenshots where ML Kit drops the hero currency glyph
+     * (e.g. `842.15\nCompleted` or `78,250\nPaid`), strictly when accompanied by completed/paid markers.
+     */
+    private fun extractFallbackPaymentAmount(
+        text: String,
+        existingCandidates: List<Candidate>,
+    ): ExtractedFact? {
+        val paymentContext = Regex("""(?<![A-Za-z0-9])(?:completed|paid|payment\s+to)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+        if (!paymentContext.containsMatchIn(text)) return null
+        val occupied = existingCandidates.map { it.start until it.end }
+        val nextId = (existingCandidates.maxOfOrNull { it.id } ?: 0) + 1
+        for (m in UNPREFIXED_AMOUNT_REGEX.findAll(text)) {
+            val r = m.range
+            if (occupied.any { it.first <= r.last && r.first <= it.last }) continue
+            val ctxStart = maxOf(0, r.first - 48)
+            val ctxEnd = minOf(text.length, r.last + 48)
+            val window = text.substring(ctxStart, ctxEnd)
+            if (!paymentContext.containsMatchIn(window)) continue
+            val minor = CandidateExtractor.minorUnits(m.value) ?: continue
+            if (minor <= 0L) continue
+            return ExtractedFact(
+                role = "amount_paid",
+                candidate = Candidate(nextId, CandidateKind.AMOUNT, m.value, r.first, r.last + 1, minor),
+            )
+        }
+        return null
     }
 
     internal data class Classification(val docType: String, val facts: List<ExtractedFact>)
@@ -205,5 +238,6 @@ class FactLedgerService @Inject constructor(
         val POLICY_ROLE_REGEX = termsRegex("policy", "policy no", "policy number")
         val ACCOUNT_ROLE_REGEX = termsRegex("account", "bp no", "bp number", "consumer")
         val REF_ROLE_REGEX = termsRegex("pnr", "uhid", "bill no", "bill number", "booking", "transaction", "order", "invoice", "ref", "reference", "reference no", "reference number", "hip id")
+        val UNPREFIXED_AMOUNT_REGEX = Regex("""(?<![\d.])(?:\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d{1,7}\.\d{2})(?![\d.])""")
     }
 }

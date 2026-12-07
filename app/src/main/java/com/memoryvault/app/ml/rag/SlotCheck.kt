@@ -55,6 +55,38 @@ object SlotCheck {
         else -> AnswerLevel.FOUND
     }
 
+    /**
+     * Zero-latency deterministic slot inference from obvious question keywords so factual
+     * grounding & slot-type verification can run on every answer without waiting for a second LLM call.
+     */
+    fun inferSlot(question: String): Slot {
+        val q = question.trim()
+        return when {
+            ID_SLOT_REGEX.containsMatchIn(q) -> Slot.ID
+            DATE_SLOT_REGEX.containsMatchIn(q) -> Slot.DATE
+            AMOUNT_SLOT_REGEX.containsMatchIn(q) -> Slot.AMOUNT
+            NUMBER_SLOT_REGEX.containsMatchIn(q) -> Slot.NUMBER
+            else -> Slot.OTHER
+        }
+    }
+
+    private val ID_SLOT_REGEX = Regex(
+        """(?<![A-Za-z0-9])(?:pnr|policy\s+number|account\s+number|bill\s+number|bp\s+number|invoice\s+number|transaction\s+id|booking\s+id|reference\s+number|ref\s+no|uhid|ifsc|gst|password|passcode|pin)(?![A-Za-z0-9])""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DATE_SLOT_REGEX = Regex(
+        """(?<![A-Za-z0-9])(?:when|what\s+date|due\s+date|expiry|expires|valid\s+till|valid\s+until|renewal\s+date|deadline)(?![A-Za-z0-9])""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val AMOUNT_SLOT_REGEX = Regex(
+        """(?<![A-Za-z0-9])(?:how\s+much|price|cost|amount|fare|fee|premium|balance|salary)(?![A-Za-z0-9])""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NUMBER_SLOT_REGEX = Regex(
+        """(?<![A-Za-z0-9])(?:how\s+many|count\s+of)(?![A-Za-z0-9])""",
+        RegexOption.IGNORE_CASE,
+    )
+
     // ---- the checks ----
 
     private fun valueSupported(answer: String, evidence: String): Boolean {

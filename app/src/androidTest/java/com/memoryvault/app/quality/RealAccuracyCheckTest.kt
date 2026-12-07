@@ -172,6 +172,18 @@ class RealAccuracyCheckTest {
 
         assertTrue("Failed to load QA model ${qaModel.name}", llm.loadModel(qaModel.absolutePath))
 
+        val multimodalFile = File(modelsDir, "gemma-4-e2b-it-litertlm.litertlm")
+        if (multimodalFile.exists()) {
+            runCatching {
+                com.google.ai.edge.litertlm.ModelInfo.from(multimodalFile.absolutePath).use { info ->
+                    val mod = info.inputModalities()
+                    val audioBackends = info.supportedBackends(com.google.ai.edge.litertlm.Modality.AUDIO)
+                    val visionBackends = info.supportedBackends(com.google.ai.edge.litertlm.Modality.VISION)
+                    Log.i(TAG, "MODEL_CAPABILITIES ${multimodalFile.name}: vision=${mod.vision}($visionBackends) audio=${mod.audio}($audioBackends) text=${mod.text}")
+                }
+            }
+        }
+
         val pipeline = RetrievalPipeline(
             vectors,
             db.memoryDao(),
@@ -233,10 +245,17 @@ class RealAccuracyCheckTest {
         assertFalse("Photo Q&A should answer from visual caption: $photoAnswer", photoAnswer.contains("couldn't find", ignoreCase = true))
 
         // Verify newly wired modules end-to-end on device:
-        // 1) FactLedger extracted structured facts into Room
+        // 1) FactLedger extracted structured facts into Room + FactQueryEngine aggregates deterministically
         val totalFacts = db.factDao().count()
         Log.i(TAG, "FACT_LEDGER totalFacts=$totalFacts currentFacts=${db.factDao().allCurrent().size} superseded=${db.factDao().supersededOnlyMemoryIds()}")
         assertTrue("Expected structured facts extracted from real screenshots", totalFacts > 0)
+
+        val factQuery = com.memoryvault.app.ml.facts.FactQueryEngine(db.factDao(), db.memoryDao())
+        val trainCountAns = factQuery.answer("how many train tickets do I have?")
+        val gasTotalAns = factQuery.answer("how much total did I pay on gas bills?")
+        val gasCompareAns = factQuery.answer("compare my last two gas bills")
+        Log.i(TAG, "FACT_QUERY trainCount=${trainCountAns?.text} | gasTotal=${gasTotalAns?.text} | gasCompare=${gasCompareAns?.text}")
+        assertTrue("Expected deterministic train ticket count", trainCountAns != null && trainCountAns.text.contains("train ticket"))
 
         // 2) OcrBoxStore + ShareRedactor map answer values to pixel coordinates & PII redaction regions
         val irctcAug = allProcessed.first { it.filename.contains("20260730") }
