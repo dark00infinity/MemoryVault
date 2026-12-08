@@ -27,8 +27,21 @@ class ChunkKeywordSearch @Inject constructor(
         minShare: Double = MIN_SHARE_OF_BEST,
         ignoreCommonRule: Boolean = false,
     ): Result {
+        // Recover closed compounds of tiny adjacent tokens dropped individually by length rules
+        // ("to do" -> "todo", "wi fi" -> "wifi", "e mail" -> "email") without adding FTS noise.
+        val compounds = words.zipWithNext { a, b ->
+            val cleanA = a.lowercase()
+            val cleanB = b.lowercase()
+            val bothTinyLetters = cleanA.length in 1..2 && cleanB.length in 1..2
+            val singlePrefix = cleanA.length == 1 && cleanB.length in 2..4
+            if ((bothTinyLetters || singlePrefix) && cleanA.all(Char::isLetter) && cleanB.all(Char::isLetter)) {
+                cleanA + cleanB
+            } else {
+                null
+            }
+        }.filterNotNull()
         // A word with nothing searchable in it (only punctuation) is dropped before it costs a query.
-        val candidates = words.distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUESTION_WORDS)
+        val candidates = (words + compounds).distinct().filter { FtsQuery.term(it) != null }.take(MAX_QUESTION_WORDS)
         val total = chunkDao.getChunkCount()
         if (candidates.isEmpty() || total == 0) return Result(emptyList(), emptyList())
 

@@ -27,7 +27,9 @@ class FactQueryEngine @Inject constructor(
     private val dateResolver: DateResolver? = null,
 ) {
 
-    enum class QueryKind { SUM, COMPARE, COUNT, LOOKUP }
+    enum class QueryKind { SUM, COMPARE, COUNT, OVERDUE, LOOKUP }
+
+    internal var nowProvider: () -> Long = { System.currentTimeMillis() }
 
     data class DomainSpec(
         val key: String,
@@ -63,7 +65,7 @@ class FactQueryEngine @Inject constructor(
         val memories = memoryDao.getMemoriesByIds(factsByMemory.keys.toList())
         if (memories.isEmpty()) return null
 
-        val nowMillis = System.currentTimeMillis()
+        val nowMillis = nowProvider()
         fun resolvePeriodRange(queryText: String): LongRange? {
             dateResolver?.resolve(queryText, nowMillis)?.range?.let { return it }
             val monthByWord = mapOf(
@@ -137,6 +139,7 @@ class FactQueryEngine @Inject constructor(
             QueryKind.COUNT -> buildCountAnswer(ordered, factsByMemory, routed.domain)
             QueryKind.SUM -> buildSumAnswer(ordered, factsByMemory, routed.domain, allowSingle = expectsAggregateAcrossItems(clean))
             QueryKind.COMPARE -> buildCompareAnswer(ordered, factsByMemory, routed.domain)
+            QueryKind.OVERDUE -> buildOverdueAnswer(ordered, factsByMemory, routed.domain, nowMillis)
             QueryKind.LOOKUP -> null
         }
     }
@@ -144,12 +147,74 @@ class FactQueryEngine @Inject constructor(
     internal fun route(question: String): RoutedIntent {
         val kind = when {
             COMPARE_REGEX.containsMatchIn(question) -> QueryKind.COMPARE
+            OVERDUE_REGEX.containsMatchIn(question) -> QueryKind.OVERDUE
             SUM_REGEX.containsMatchIn(question) -> QueryKind.SUM
             COUNT_REGEX.containsMatchIn(question) -> QueryKind.COUNT
             else -> QueryKind.LOOKUP
         }
         val domain = DOMAINS.firstOrNull { (regex, _) -> regex.containsMatchIn(question) }?.second
         return RoutedIntent(kind, domain)
+    }
+
+    private fun buildOverdueAnswer(
+        ordered: List<MemoryEntity>,
+        factsByMemory: Map<String, List<FactEntity>>,
+        domain: DomainSpec?,
+        nowMillis: Long,
+    ): LedgerAnswer? {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val startOfToday = today.atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val withDue = ordered.mapNotNull { mem ->
+            val facts = factsByMemory[mem.id].orEmpty()
+            val due = facts.firstOrNull { it.role == "due_date" && it.normalized != null } ?: return@mapNotNull null
+            Triple(mem, facts, due)
+        }
+        if (withDue.isEmpty()) return null
+
+        val (targetMem, targetFacts, dueFact) = withDue.first()
+        val dueMillis = dueFact.normalized ?: return null
+        val dueDay = java.time.Instant.ofEpochMilli(dueMillis).atZone(zone).toLocalDate()
+
+        val docTime = effectiveTime(targetMem, targetFacts)
+        val hasLaterPaymentReceipt = ordered.any { other ->
+            if (other.id == targetMem.id) return@any false
+            val otherFacts = factsByMemory[other.id].orEmpty()
+            val paid = otherFacts.any { it.role == "amount_paid" && it.normalized != null }
+            paid && effectiveTime(other, otherFacts) >= docTime
+        }
+        val paidInline = targetFacts.any { it.role == "amount_paid" && it.normalized != null } &&
+            targetFacts.none { it.role == "amount_due" }
+
+        val amountFact = targetFacts.firstOrNull { it.role == "amount_due" && it.normalized != null }
+            ?: targetFacts.firstOrNull { it.role == "amount_paid" && it.normalized != null }
+        val amountClause = amountFact?.normalized?.let {
+            " (${formatMoney(currencyPrefix(amountFact.valueText), it)})"
+        }.orEmpty()
+        val noun = domain?.label ?: targetMem.title.ifBlank { targetMem.filename }
+        val dueDateLabel = formatDate(dueMillis)
+
+        val text = when {
+            hasLaterPaymentReceipt || paidInline ->
+                "No, your $noun due on $dueDateLabel appears to be paid$amountClause."
+            dueMillis < startOfToday && dueDay.isBefore(today) -> {
+                val days = java.time.temporal.ChronoUnit.DAYS.between(dueDay, today).coerceAtLeast(1L)
+                val unit = if (days == 1L) "day" else "days"
+                "Yes, your $noun was due on $dueDateLabel ($days $unit overdue)$amountClause."
+            }
+            dueDay.isEqual(today) ->
+                "No, your $noun is not overdue; it is due today ($dueDateLabel)$amountClause."
+            else ->
+                "No, your $noun is not overdue; it is due on $dueDateLabel$amountClause."
+        }
+        val proofTerms = listOfNotNull(dueFact.valueText, amountFact?.valueText).distinct()
+        return LedgerAnswer(
+            text = text,
+            sources = listOf(toSource(targetMem, targetFacts, "${dueFact.role.replace('_', ' ')}: $dueDateLabel")),
+            highlightWords = (proofTerms + domain?.keywords.orEmpty()).distinct().take(6),
+            proofQuery = (proofTerms + dueDateLabel).distinct().joinToString("|"),
+        )
     }
 
     private fun buildCountAnswer(
@@ -411,6 +476,10 @@ class FactQueryEngine @Inject constructor(
             """(?<![A-Za-z0-9])how\s+many\s+(?:[A-Za-z]+\s+){0,2}(?:tickets?|bills?|receipts?|polic(?:y|ies)|trips?|flights?|trains?|bookings?|invoices?|records?|rides?|bills?|visits?)(?![A-Za-z0-9])""",
             RegexOption.IGNORE_CASE,
         )
+        val OVERDUE_REGEX = Regex(
+            """(?<![A-Za-z0-9])(?:overdue|past\s+due|still\s+due|late\s+(?:bill|payment|fee))(?!\s*[a-z])(?![A-Za-z0-9])""",
+            RegexOption.IGNORE_CASE,
+        )
         val MULTI_ITEM_HINT = Regex(
             """(?<![A-Za-z0-9])(?:bills|tickets|receipts|policies|rides|trips|flights|trains|all|ever|altogether|spent)(?![A-Za-z0-9])""",
             RegexOption.IGNORE_CASE,
@@ -423,6 +492,10 @@ class FactQueryEngine @Inject constructor(
                 DomainSpec("electricity", "bill", "electricity bill", "electricity bills", listOf("electricity", "power", "bses", "tatapower")),
             Regex("""(?<![A-Za-z0-9])(?:water\s+bill|water)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE) to
                 DomainSpec("water", "bill", "water bill", "water bills", listOf("water")),
+            Regex("""(?<![A-Za-z0-9])(?:phone|mobile|postpaid|airtel|vodafone)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE) to
+                DomainSpec("phone", "bill", "phone bill", "phone bills", listOf("phone", "mobile", "postpaid", "airtel", "vodafone")),
+            Regex("""(?<![A-Za-z0-9])(?:broadband|wifi|internet|fiber|fibre|jiofiber)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE) to
+                DomainSpec("broadband", "bill", "broadband bill", "broadband bills", listOf("broadband", "wifi", "internet", "fiber", "fibre", "jiofiber")),
             Regex("""(?<![A-Za-z0-9])uber(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE) to
                 DomainSpec("uber", "receipt", "Uber ride", "Uber rides", listOf("uber")),
             Regex("""(?<![A-Za-z0-9])(?:train|trains|irctc|rail|railway|shatabdi|shtbdi|rajdhani|vandebharat)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE) to

@@ -56,6 +56,30 @@ object SlotCheck {
     }
 
     /**
+     * Detects non-numeric entity swaps such as answering a question about "USA" roaming with a
+     * "UAE" pack: returns true when the question names an uppercase acronym (>= 3 letters) that is
+     * missing from [evidence] while [answer] introduces a different acronym from the context.
+     */
+    fun hasConflictingAcronym(question: String, answer: String, evidence: String): Boolean {
+        if (evidence.isBlank()) return false
+        val qAcronyms = ACRONYM_REGEX.findAll(question)
+            .map { it.value }
+            .filter { it !in COMMON_ACRONYMS }
+            .toList()
+        if (qAcronyms.isEmpty()) return false
+        val missingInEvidence = qAcronyms.any { acronym ->
+            !Regex("""(?<![A-Za-z0-9])${Regex.escape(acronym)}(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(evidence)
+        }
+        if (!missingInEvidence) return false
+        val aAcronyms = ACRONYM_REGEX.findAll(answer)
+            .map { it.value }
+            .filter { it !in COMMON_ACRONYMS && it !in qAcronyms }
+            .toList()
+        return aAcronyms.isNotEmpty()
+    }
+
+    /**
      * Zero-latency deterministic slot inference from obvious question keywords so factual
      * grounding & slot-type verification can run on every answer without waiting for a second LLM call.
      */
@@ -141,6 +165,8 @@ object SlotCheck {
     }
 
     private const val PUNCTUATION = ",;:!?()\"'"
+    private val ACRONYM_REGEX = Regex("""\b[A-Z]{3,6}\b""")
+    private val COMMON_ACRONYMS = setOf("PDF", "SMS", "OTP", "PIN", "PAN", "GST", "EMI", "UPI", "ATM", "FAQ", "URL", "DOB", "PNR", "MRP")
 
     private fun hasDigit(symbol: String) = symbol.any { it.isDigit() }
 }

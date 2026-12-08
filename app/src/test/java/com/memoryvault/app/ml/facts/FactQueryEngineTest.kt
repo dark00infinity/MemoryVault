@@ -162,6 +162,29 @@ class FactQueryEngineTest {
     }
 
     @Test
+    fun `answers overdue bill status deterministically from due dates`() = runTest {
+        val nov3 = 1793664000000L // 2026-11-03 00:00 UTC
+        val nov5 = nov3 + 2L * 24 * 60 * 60 * 1000 // 2026-11-05 (today)
+        val nov9 = nov3 + 6L * 24 * 60 * 60 * 1000 // 2026-11-09 (future)
+
+        addBill("phone", "Airtel postpaid bill\nDue date: 3 November 2026\nAmount due: ₹799", nov3)
+        addBill("broadband", "JioFiber broadband bill\nDue date: 9 November 2026\nAmount due: ₹1,180", nov5)
+        engine.nowProvider = { nov5 + 12L * 60 * 60 * 1000 } // 5 Nov noon
+
+        val phoneOverdue = engine.answer("is my phone bill overdue?")
+        assertNotNull(phoneOverdue)
+        assertTrue(phoneOverdue!!.text, phoneOverdue.text.startsWith("Yes,"))
+        assertTrue(phoneOverdue.text, phoneOverdue.text.contains("overdue"))
+        assertTrue(phoneOverdue.text, phoneOverdue.text.contains("₹799"))
+
+        val broadbandOverdue = engine.answer("is my broadband bill overdue?")
+        assertNotNull(broadbandOverdue)
+        assertTrue(broadbandOverdue!!.text, broadbandOverdue.text.startsWith("No,"))
+        assertTrue(broadbandOverdue.text, broadbandOverdue.text.contains("due on"))
+        assertTrue(broadbandOverdue.text, broadbandOverdue.text.contains("₹1,180"))
+    }
+
+    @Test
     fun `comparing two different kinds of bill is left to the normal answer path`() = runTest {
         val sepMillis = 1759017600000L
         val mayMillis = 1777939200000L

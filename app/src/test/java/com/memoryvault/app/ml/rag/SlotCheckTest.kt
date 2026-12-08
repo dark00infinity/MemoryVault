@@ -132,4 +132,23 @@ class SlotCheckTest {
         assertEquals(Slot.OTHER, SlotCheck.inferSlot("Who paid the plumber?"))
         assertEquals(Slot.OTHER, SlotCheck.inferSlot("What is the postal code of my office?"))
     }
+
+    @Test
+    fun `hasConflictingAcronym catches entity swaps like USA vs UAE while allowing matching acronyms`() {
+        val evidence = "Roaming UAE pack Rs 2,799.00 active on Airtel"
+        assertTrue(
+            SlotCheck.hasConflictingAcronym(
+                question = "What is the charge for roaming in the USA?",
+                answer = "The charge for roaming in the UAE pack is Rs 2,799.00.",
+                evidence = evidence,
+            ),
+        )
+        assertFalse(
+            SlotCheck.hasConflictingAcronym(
+                question = "What is the charge for roaming in the UAE?",
+                answer = "The charge for roaming in the UAE pack is Rs 2,799.00.",
+                evidence = evidence,
+            ),
+        )
+    }
 }

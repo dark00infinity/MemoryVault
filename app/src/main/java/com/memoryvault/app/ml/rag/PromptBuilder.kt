@@ -34,11 +34,11 @@ class PromptBuilder @Inject constructor(
 
     // Kept short: every prompt token costs on-device prefill time.
     private val fullSystemPrompt = """
-        Answer the question using ONLY the context below, speaking to the user as "you".
+        Answer the question using ONLY the context below, speaking to the user as "you" (keep third-party person and company names intact; never replace a named person with "you").
         Reply in one complete sentence that states the key detail from the context (the date, amount or name), even for yes or no questions. Never reply with just yes or no.
         When several sources give different values for the same thing (a bill saved every month), answer from the one saved most recently.
         Abbreviated labels, codes, and parenthesized values can represent field values; do not substitute a monetary amount for a different kind of quantity or count.
-        Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". A due date that is already in the past means overdue.
+        Dates in the context are followed by how far they are from today, for example "(tomorrow)" or "(3 days ago)". Always include the calendar date (day and month) from the context, not only the relative phrase. If a due date is already in the past, the bill is overdue (answer Yes); if today or in the future, it is not overdue (answer No).
         If the context does not mention what is asked, reply with exactly ${NoAnswerDetector.NO_ANSWER_MARKER} and nothing else. A related item is not an answer: if the question asks about one thing and the context only has another (a different person, a different kind of document, a different detail), reply ${NoAnswerDetector.NO_ANSWER_MARKER}.
         Example: context "Piano class on Mondays with Ms Rao." Question "Who is my guitar teacher?" Reply: ${NoAnswerDetector.NO_ANSWER_MARKER}
         Example: context "Rent is Rs 20,000, due on the 1st." Question "How much is the rent?" Reply: Your rent is Rs 20,000.

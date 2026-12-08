@@ -247,7 +247,7 @@ class SearchViewModel @Inject constructor(
                     }
                 }
 
-                val level = when {
+                val rawLevel = when {
                     inspectedPhoto || retrievalResult.listing != null || retrievalResult.several || notFound -> null
                     llmService.answerLevels -> {
                         val slot = llmService.askedSlot(question)
@@ -258,6 +258,11 @@ class SearchViewModel @Inject constructor(
                         retrievalPipeline.answerLevel(slot, finalAnswer, retrievalResult.evidence, refused = false)
                     }
                     else -> null
+                }
+                val level = if (rawLevel == AnswerLevel.FOUND && SlotCheck.hasConflictingAcronym(question, finalAnswer, retrievalResult.evidence)) {
+                    AnswerLevel.CHECK
+                } else {
+                    rawLevel
                 }
                 val visibleSources = if (notFound) emptyList() else finalSources
                 val proofQuery = if (notFound) "" else {

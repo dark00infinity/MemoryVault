@@ -475,7 +475,7 @@ class RetrievalPipeline @Inject constructor(
         const val CONTENT_DATED_CHUNKS = 12
         const val MAX_LIST_ITEMS = 12
         const val CONTEXT_CHAR_BUDGET = 4000
-        const val DEFAULT_CONTEXT_TOKENS = 1_600
+        const val DEFAULT_CONTEXT_TOKENS = 2_200
         const val MAX_OTHER_CHUNKS_WITH_DATE = 2
         const val DEFAULT_PER_FILE_LIMIT = 2
     }

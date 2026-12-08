@@ -926,4 +926,15 @@ class RetrievalPipelineIntegrationTest {
         val latest = factPipeline.retrieve("when was my last train travel ?")
         assertEquals("train_oct", latest.chunks.first().fileId)
     }
+
+    @Test
+    fun `compound keyword matches two-word queries against joined filenames and notes`() = runTest {
+        memory("todo_1", "todo.txt")
+        chunk("c_todo", "todo_1", "Todo: renew driving licence and buy birthday gift")
+        memory("m_other", "meeting.txt")
+        chunk("c_other", "m_other", "Meeting checklist for Mr Khanna")
+
+        val res = pipeline.retrieve("what is on my to do list")
+        assertEquals("todo_1", res.chunks.first().fileId)
+    }
 }
